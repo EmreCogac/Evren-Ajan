@@ -1,0 +1,152 @@
+# PLAN.md — Evren AI Ajan (Gayriresmi)
+
+Bu dosya projenin faz faz yol haritasıdır. Her faz bitmeden bir sonrakine geçilmez. Bir görev bittiğinde kutucuğunu işaretle, faz bittiğinde AGENTS.md'deki tabloyu güncelle.
+
+**Referans:** `reference/opencode` = sst/opencode (TypeScript, MIT). Yalnızca okunur, kod kopyalanmaz, davranış incelenip Rust'ta yeniden tasarlanır.
+
+---
+
+## Faz 0 — Hazırlık
+
+**Amaç:** Temiz, kuralları belli bir repo.
+
+- [ ] GitHub reposunu oluştur
+- [ ] `reference/opencode` olarak sst/opencode'u git submodule ekle
+- [ ] MIT `LICENSE` ekle, OpenCode telif notunu `NOTICE` dosyasında koru
+- [ ] `README.md`: proje amacı, **"Bu proje resmi değildir"** uyarısı, EVREN ile ilişkisinin açıklaması
+- [ ] Cargo workspace ve boş crate'leri oluştur: `evren-client`, `core`, `policy`, `masking`, `mcp-office`
+- [ ] `AGENTS.md`, `CLAUDE.md`, `docs/PLAN.md` dosyalarını ekle
+- [ ] GitHub Actions: `fmt`, `clippy`, `test`, `cargo audit` (Windows + Linux)
+- [ ] `SECURITY.md`: güvenlik açığı bildirme yolu
+
+**Bitti sayılır:** Boş workspace CI'da yeşil.
+
+---
+
+## Faz 1 — Rust çekirdek (arayüzsüz)
+
+**Amaç:** Terminalden çalışan, güvenli, EVREN'e bağlanan bir ajan.
+
+### 1.1 `policy`
+- [ ] `policy.toml` okuyucu (kullanıcı ayarı + yönetici dosyası; yönetici kilidi her zaman kazanır)
+  - Windows: `C:\ProgramData\evren-ajan\policy.toml`
+  - Linux: `/etc/evren-ajan/policy.toml`
+- [ ] Mod: `secure` (varsayılan) / `open`
+- [ ] Host allowlist'li tek HTTP istemcisi; listede olmayan istek gönderilmeden reddedilir
+- [ ] Kurumsal proxy ve özel CA sertifikası desteği
+- [ ] Onay seviyeleri: okuma (otomatik), yazma/silme/komut (kullanıcı onayı)
+- [ ] Denetim kaydı (zaman, araç, hedef; içerik yazılmaz)
+
+### 1.2 `evren-client`
+- [ ] `/v1/models`, `/v1/models/{id}`, `/v1/quota`
+- [ ] Terms akışı: status → text → kullanıcı onayı → accept
+- [ ] `/v1/chat/completions` SSE istemcisi (`reasoning` / `reasoning_content`, keep-alive yorumlarını atlama, 120 sn zaman aşımı)
+- [ ] Araç çağrısı (tool calls) ayrıştırma
+- [ ] Hata tipleri `error.code` üzerinden; `Retry-After` desteği; `execution_unknown` için tekrar denememe
+- [ ] `keyring` ile anahtar saklama
+- [ ] `wiremock` ile testler
+
+### 1.3 `core`
+- [ ] Ajan döngüsü: mesaj → model → araç çağrısı → onay → çalıştırma → sonuç → model
+- [ ] Sabit sistem istemi ve araç tanımları (önbellek için)
+- [ ] Temel araçlar: dosya listele, oku, yaz, düzenle
+- [ ] Oturum geçmişi (yerel, şifreli)
+- [ ] Değişiklikleri geri alma (dosya anlık görüntüsü)
+- [ ] Basit CLI: `evren-ajan login`, `evren-ajan chat`
+
+**Bitti sayılır:** CLI'dan giriş yapılıyor, şartlar onaylanıyor, ajan bir klasördeki dosyayı okuyup düzenleyebiliyor, allowlist dışı istek engelleniyor, testler geçiyor.
+
+---
+
+## Faz 2 — Ofis araçları
+
+**Amaç:** Memur ve öğretmenin günlük dosyalarıyla çalışabilmek.
+
+### 2.1 `masking`
+- [ ] TC kimlik no (sağlama algoritmasıyla doğrulanmış)
+- [ ] IBAN (mod-97 doğrulaması), telefon, e-posta
+- [ ] Maskele → modele gönder → yanıtta geri çöz
+- [ ] Yönetici politikasıyla açılıp kapatılabilir
+
+### 2.2 `mcp-office` (yerleşik MCP sunucusu)
+- [ ] Excel oku/yaz: `umya-spreadsheet`, hızlı okuma için `calamine`
+- [ ] Formül, biçim ve sayfa işlemleri
+- [ ] `.ods` desteği (Pardus / LibreOffice)
+- [ ] Word oku/yaz: `docx-rs`
+- [ ] PDF metin çıkarma; taranmış PDF için EVREN `/v1/ocr`
+- [ ] Ajan bu araçları MCP üzerinden kullanıyor
+
+**Bitti sayılır:** "Bu Excel'deki öğrencilerin ortalamasını hesapla, yeni sütuna yaz" gibi bir görev uçtan uca çalışıyor, kişisel veriler maskeli gidiyor.
+
+---
+
+## Faz 3 — Masaüstü uygulama
+
+**Amaç:** Terminal bilmeyen biri kullanabilsin.
+
+- [ ] Tauri uygulama iskeleti, çekirdeğe bağlantı
+- [ ] Kurulum sihirbazı:
+  - [ ] Portalı tarayıcıda aç, e-Devlet ile giriş yapılmasını anlat
+  - [ ] Panoda `evren_llm_` anahtarını otomatik algıla
+  - [ ] Yanlış anahtar türü uyarısı (`evren_plt_`)
+  - [ ] Şartları göster, kullanıcı onayı al
+  - [ ] Adım adım görseller, "Takıldım" yardımı
+- [ ] "Resmileşmesine destek ol" ekranı → EVREN Forum / Oylama Merkezi / Sorun Panosu
+- [ ] Sohbet ekranı, dosya sürükle-bırak
+- [ ] Onay pencereleri (ne yapılacağı sade dille)
+- [ ] Durum çubuğu: 🔒 Güvenli Mod rozeti, kalan kota, kredi, yoğun saat uyarısı
+- [ ] Bağlantı hatası: "EVREN'e erişilemiyor… Sorun sürerse BT birimine veya amirine bildir."
+- [ ] Tam Türkçe arayüz
+
+**Bitti sayılır:** Teknik olmayan bir test kullanıcısı yardım almadan kurulumu bitirip bir Excel işini yaptırabiliyor.
+
+---
+
+## Faz 4 — Skill sistemi
+
+**Amaç:** Hazır iş kalıpları ve kullanıcının kendi skill'lerini ekleyebilmesi.
+
+- [ ] SKILL.md formatında skill yükleyici (OpenCode / Claude ile uyumlu)
+- [ ] Skill ekleme / kaldırma arayüzü
+- [ ] Hazır skiller:
+  - [ ] Resmi yazı (Resmi Yazışma Yönetmeliği'ne uygun)
+  - [ ] Dilekçe
+  - [ ] Tutanak
+  - [ ] Toplantı tutanağı / karar defteri
+  - [ ] Not çizelgesi ve sınıf listeleri
+  - [ ] BEP hazırlama
+- [ ] Skill'ler ağ erişimi isteyemez (policy kontrolü)
+
+---
+
+## Faz 5 — Açık Mod
+
+**Amaç:** İsteyen kullanıcı başka modelleri de kullanabilsin.
+
+- [ ] Diğer sağlayıcılar `open-providers` Cargo feature'ı arkasında
+- [ ] Varsayılan kapalı; yönetici kilidi varsa açılamaz
+- [ ] Açık Moda geçişte net uyarı: "Verileriniz yurt dışındaki sunuculara gidebilir."
+- [ ] Kamu derlemesi bu feature olmadan yapılır
+
+---
+
+## Faz 6 — Dağıtım
+
+**Amaç:** İmzalı, güvenilir ve kolay kurulum.
+
+- [ ] GitHub Actions ile sürüm derleme
+- [ ] Sigstore / cosign imzası, SLSA provenance
+- [ ] Windows kod imzası (SignPath Foundation başvurusu)
+- [ ] Windows MSI, Pardus / Debian `.deb`
+- [ ] İmza doğrulamalı otomatik güncelleme (yalnızca GitHub Releases)
+- [ ] SBOM üretimi
+- [ ] BT birimleri için kurulum ve `policy.toml` kılavuzu
+- [ ] GPO ile toplu dağıtım dokümanı
+
+---
+
+## Sürekli işler (her fazda)
+
+- Güvenlik gözden geçirmesi: yeni ağ çağrısı, yeni araç, yeni bağımlılık
+- Türkçe araç çağrısı test seti: hangi EVREN modelinin tutarlı çalıştığını ölç (`glm-5.3`, `deepseek-v4.1-flash`, `qwen3.8-flash-next`)
+- Dokümantasyon ve kullanıcı kılavuzu
