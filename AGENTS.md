@@ -49,6 +49,26 @@ evren-ajan/
 └── CLAUDE.md
 ```
 
+### Referans klasörü eksikse
+
+`reference/opencode` bir git submodule'üdür. Klasör **yoksa veya boşsa** ve görevin için gerekiyorsa, repo kökünde şunu çalıştır (klasörü kendisi oluşturur):
+
+```
+git submodule update --init --depth 1 reference/opencode
+```
+
+`.gitmodules` dosyası veya içindeki `reference/opencode` kaydı yoksa:
+
+```
+git submodule add --depth 1 https://github.com/anomalyco/opencode.git reference/opencode
+```
+
+Bu ikinci komut repoyu değiştirir (`.gitmodules`); görev işine karıştırma, kullanıcıya bildir.
+
+- İndirme, `reference/` altına yazma yasağının tek istisnasıdır; indirilen dosyalar yine salt okunurdur.
+- Klasör doluysa hiçbir şey yapma. Sürümü yükseltme (`--remote` kullanma).
+- Klasör dolu ama bozuksa veya komut hata verirse **hiçbir şeyi silme**; dur ve kullanıcıya sor.
+
 ---
 
 ## 4. Faz planı

@@ -87,7 +87,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
 - [~] **T0.10** — `reference/opencode` klasörünü git submodule olarak kaydet — Ajan: claude-code/sonnet-5.5 · 2026-12-03
   - Yer: `.gitmodules`, `.gitignore`, git index
   - Bağımlı: T0.1, T0.6
-  - Not: Klasör şu an yalnızca yerel bir klon; başka bilgisayardaki ajanlar göremez. Başlamadan önce Ö1'in yanıtını al.
+  - Not: Ö1 yanıtlandı (submodule). Kullanıcı isteğiyle T0.1'den önce yapıldı.
   - Bitti sayılır: `git submodule status` `20828e9` (veya kullanıcının seçtiği) commit'i gösteriyor; temiz klonda `git submodule update --init` çalışıyor; `.gitignore`'daki `/reference/opencode/` satırı kaldırılmış; `reference/` içindeki dosyalar değişmemiş.
 
 ### Orta
@@ -698,7 +698,7 @@ Aşağıdakiler karar bekliyor. Hiçbir görev silinmedi, `docs/PLAN.md` değiş
 
 ### Sorular (görevlerle ilgili)
 
-- **Ö1.** `reference/opencode` submodule olsun mu (T0.10)? Olmayacaksa T0.10 kaldırılıp `PLAN.md` maddesi "yerel klon" yapılmalı. Öneri: submodule.
+- **Ö1.** *(Yanıtlandı 2026-12-03: submodule olsun, T0.10.)*
 - **Ö2.** T2.16–T2.17: Ofis araçları MCP üzerinden mi, doğrudan Rust çağrısıyla mı bağlansın? Doğrudan çağrı daha basit ve saldırı yüzeyi küçük; MCP `PLAN.md`'de yazıyor.
 - **Ö3.** T1.26 (şifreli geçmiş) Faz 1 için gerekli mi, Faz 3'e ertelensin mi? Ertelenirse o zamana kadar geçmiş hiç saklanmamalı.
 - **Ö4.** T1.34 (model ölçüm seti) Faz 1 kapanışını beklemeli mi, yoksa isteğe bağlı mı olsun?
