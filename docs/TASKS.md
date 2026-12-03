@@ -67,10 +67,10 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
 
 ### Normal
 
-- [ ] **T0.6** — OpenCode'u `reference/opencode` altına git submodule olarak ekle
+- [x] **T0.6** — OpenCode'u `reference/opencode` altına git submodule olarak ekle — Ajan: emre (manuel) · 2026-12-03 · opencode@20828e9
   - Yer: `.gitmodules`, `.gitignore`, `reference/opencode`, `.git/modules/reference/opencode`
   - Bağımlı: T0.1
-  - Not: Klasörde yarım kalmış bir klon var. Temizlemek `reference/` altında silme gerektirir; **başlamadan önce kullanıcıdan açık onay al.** Adres de teyit edilmeli: `PLAN.md` `sst/opencode` diyor, yarım klon `anomalyco/opencode` adresini gösteriyor.
+  - Not: Kullanıcı kararıyla elle kapatıldı. Klasör dolu (`anomalyco/opencode`), ancak submodule kaydı (`.gitmodules`) henüz yok; aşağıdaki ölçütün bu kısmı T0.10'da izleniyor.
   - Bitti sayılır: `git submodule status` tek bir commit'e sabitlenmiş submodule gösteriyor; temiz bir klonda `git submodule update --init` çalışıyor; submodule içeriği değiştirilmemiş; `.gitignore`'daki `/reference/opencode/` satırı kaldırılmış.
 
 - [ ] **T0.7** — GitHub Actions CI: `fmt`, `clippy`, `test`, `cargo audit` (Windows + Linux)
