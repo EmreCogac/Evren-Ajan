@@ -79,7 +79,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T0.1
   - Bitti sayılır: Boş workspace iki işletim sisteminde de CI'da yeşil; `main` ve `task/**` dallarında çalışıyor; iş akışı izinleri salt okunur; submodule indirilmiyor; gizli anahtar kullanılmıyor.
 
-- [~] **T0.9** — `reference/opencode` inceleme notları ve tüm fazların görev gözden geçirmesi — Ajan: claude-code/sonnet-5.5 · 2026-12-03
+- [x] **T0.9** — `reference/opencode` inceleme notları ve tüm fazların görev gözden geçirmesi — Ajan: claude-code/sonnet-5.5 · 2026-12-03 · ac0af86
   - Yer: `docs/REFERENCE_NOTES.md`, `docs/TASKS.md`, `docs/notes/T0.9.md`, `AGENTS.md`
   - Bağımlı: T0.6
   - Bitti sayılır: Ajan döngüsü, araç sistemi, izinler, MCP, skill yükleyici, oturum saklama, sağlayıcı katmanı ve arayüz dosya yollarıyla anlatılmış; her biri crate ve fazla eşlenmiş; Güvenli Modda taşınmayacaklar listelenmiş; Faz 0–6 görevleri ve öneriler `TASKS.md`'de; `reference/` değiştirilmemiş.
