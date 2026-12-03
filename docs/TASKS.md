@@ -84,7 +84,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T0.6
   - Bitti sayılır: Ajan döngüsü, araç sistemi, izinler, MCP, skill yükleyici, oturum saklama, sağlayıcı katmanı ve arayüz dosya yollarıyla anlatılmış; her biri crate ve fazla eşlenmiş; Güvenli Modda taşınmayacaklar listelenmiş; Faz 0–6 görevleri ve öneriler `TASKS.md`'de; `reference/` değiştirilmemiş.
 
-- [ ] **T0.10** — `reference/opencode` klasörünü git submodule olarak kaydet
+- [~] **T0.10** — `reference/opencode` klasörünü git submodule olarak kaydet — Ajan: claude-code/sonnet-5.5 · 2026-12-03
   - Yer: `.gitmodules`, `.gitignore`, git index
   - Bağımlı: T0.1, T0.6
   - Not: Klasör şu an yalnızca yerel bir klon; başka bilgisayardaki ajanlar göremez. Başlamadan önce Ö1'in yanıtını al.
