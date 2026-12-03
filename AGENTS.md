@@ -42,6 +42,8 @@ evren-ajan/
 ├── skills/                 # Hazır skiller (SKILL.md formatı)
 ├── docs/
 │   ├── PLAN.md             # Faz planı ve ilerleme
+│   ├── REFERENCE_NOTES.md  # OpenCode inceleme notları
+│   ├── notes/              # Görev notları (bkz. §9)
 │   └── TASKS.md            # Görev listesi ve durumları (bkz. §9)
 ├── AGENTS.md
 └── CLAUDE.md
@@ -136,7 +138,7 @@ Bir faz bittiğinde bu tabloyu ve `docs/PLAN.md` dosyasını güncelle.
 ## 8. Çalışma şekli
 
 1. `git pull --rebase origin main` çalıştır, `docs/TASKS.md` dosyasını oku.
-2. "Görev akışı"na (§9) göre **tek bir** görev seç, aktif fazda olduğunu doğrula, sahiplen ve görev dalını aç.
+2. "Görev akışı"na (§9) göre **tek bir** görev seç, aktif fazda olduğunu doğrula, sahiplen, bağımlı olduğu görevlerin notlarını oku ve görev dalını aç.
 3. Gerekirse `reference/opencode` içinde ilgili kısmı oku ve davranışı anla. Kodu kopyalama, Rust'a uygun şekilde yeniden tasarla.
 4. Küçük ve test edilebilir adımlarla ilerle.
 5. Bitirince format, clippy ve testleri çalıştır; görevi §9'a göre kapat.
@@ -163,6 +165,8 @@ Birden fazla ajan aynı repoda çalışabilir. Görevler `docs/TASKS.md` dosyas�
 
 `docs/TASKS.md`'de dosya sırasına göre; **aktif fazda** olan, boşta (`[ ]`) ve tüm bağımlılıkları `[x]` olan **ilk** görevi al. Uygun görev yoksa dur ve kullanıcıya bildir.
 
+Yeni göreve başlarken **yalnızca bağımlı olduğu görevlerin** notlarını (`docs/notes/<görev-kimliği>.md`) oku; tüm notları okuma. Notu olmayan bağımlılık atlanır.
+
 ### 2. Sahiplenme (`main` üzerinde)
 
 1. `git switch main` ve `git pull --rebase origin main`.
@@ -184,15 +188,37 @@ Her görev için ayrı dal aç: `task/T1.4-kisa-ad`. Kod değişiklikleri doğru
 **Kolay ve Normal → `[x]`**
 
 1. `git switch main`, `git pull --rebase origin main`, `git merge --ff-only task/...` (ileri sarma olmuyorsa dala dönüp 3. adımı tekrarla).
-2. İş commit'inin hash'ini al; görevi `[x]` yap: `— Ajan: <ajan-adı> · <tarih> · <commit hash>`.
-3. Commit et (`chore(tasks): complete T1.4`), `git pull --rebase origin main`, `git push origin main`.
-4. Rebase iş commit'inin hash'ini değiştirdiyse `TASKS.md`'deki hash'i ek bir commit ile düzelt.
+2. İş commit'inin hash'ini al; görevi `[x]` yap: `— Ajan: <ajan-adı> · <tarih> · <commit hash>`. Görev notunu yaz.
+3. İkisini aynı commit'te gönder (`chore(tasks): complete T1.4`), `git pull --rebase origin main`, `git push origin main`.
+4. Rebase iş commit'inin hash'ini değiştirdiyse `TASKS.md` ve nottaki hash'i ek bir commit ile düzelt.
 
 **Orta → `[!]` (insan onayı gerekir)**
 
 1. Dalı push et: `git push -u origin task/...`. **Kod `main`'e birleştirilmez.**
-2. `main`'e dön, `git pull --rebase origin main`; yalnızca `TASKS.md`'de görevi `[!]` yap: `— Ajan: <ajan-adı> · <tarih> · <commit hash>`.
-3. Commit et (`chore(tasks): request approval T1.4`), `git pull --rebase origin main`, `git push origin main`.
+2. `main`'e dön, `git pull --rebase origin main`; `TASKS.md`'de görevi `[!]` yap: `— Ajan: <ajan-adı> · <tarih> · <commit hash>`. Görev notunu yaz. `main`'e yalnızca bu iki dosya girer.
+3. İkisini aynı commit'te gönder (`chore(tasks): request approval T1.4`), `git pull --rebase origin main`, `git push origin main`.
 4. Kullanıcıya hangi dalı incelemesi gerektiğini bildir ve dur.
 
 Bir ajan kendi başına `[!]` görevi onaylayamaz. İnsan açıkça onaylayınca dal `main`'e birleştirilir (`git merge --no-ff`) ve görev `[x]` yapılır; ajan adı korunur. Düzeltme istenirse aynı dalda çalışılır. Push edilmiş dal rebase edilmez (force push gerektirir); dalı güncellemek için `git pull --no-rebase origin main` kullan. Bu, "her düzenlemeden önce" kuralının tek istisnasıdır.
+
+### 5. Görev notu
+
+Her görev bitiminde ajan `docs/notes/<görev-kimliği>.md` dosyasına kısa bir not yazar (örn. `docs/notes/T1.4.md`).
+
+- **Sınır:** en fazla 25 satır, her satır en fazla 100 karakter.
+- Madde madde yaz; gereksiz açıklama yok.
+- Boş kalan başlık yazılmaz.
+- Kod kopyalanmaz, yalnızca dosya yolu verilir.
+- Not, görevin `[x]` / `[!]` işaretiyle **aynı commit'te** gönderilir.
+
+Sabit şablon:
+
+```markdown
+# T1.4 — <görev adı>
+Ajan: <ajan-adı> · <tarih> · <commit hash>
+## Yapılan
+## Değişen dosyalar
+## Kararlar
+## Eksik / risk
+## Sonraki ajan için
+```

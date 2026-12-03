@@ -2,7 +2,7 @@
 
 Bu dosya, ajanların hangi işi aldığını ve bitirdiğini izlediği listedir. Kurallar `AGENTS.md` → **"Görev akışı"** bölümündedir; görev almadan önce onu oku.
 
-Faz planı `docs/PLAN.md` dosyasındadır. Burada yalnızca aktif faz (Faz 0) ve bir sonraki faz (Faz 1) vardır; sonraki fazların görevleri o faz aktif olunca eklenir. **Faz 1 görevleri, T0.8 `[x]` olmadan alınamaz.**
+Faz planı `docs/PLAN.md` dosyasındadır; burada tüm fazların (0–6) görevleri vardır. **Yalnızca `AGENTS.md`'de aktif olan fazın görevi alınır.** Her faz, öncekinin kapanış görevi `[x]` olmadan başlamaz (T0.8, T1.29, T2.20, T3.19, T4.12, T5.9). OpenCode incelemesi `docs/REFERENCE_NOTES.md`'dedir; öneriler ve açık sorular dosyanın sonundadır.
 
 ## Durum işaretleri
 
@@ -22,6 +22,7 @@ Faz planı `docs/PLAN.md` dosyasındadır. Burada yalnızca aktif faz (Faz 0) ve
 - **Kolay:** tek dosya, bağımsız, kısa sürer. (Modülü bağlamak için `lib.rs`'ye `mod` satırı eklemek serbesttir.)
 - **Normal:** tek crate veya tek konu, birkaç dosya, test gerektirir.
 - **Orta:** birden fazla modülü etkiler veya güvenlik açısından kritiktir. Bitince `[!]` olur ve **insan onayı** gerekir.
+- Fazın sonradan eklenen görevlerinde kimlik sırası dosya sırasından farklı olabilir; seçimde dosya sırası geçerlidir.
 
 ## Tüm görevler için ortak "bitti" koşulları
 
@@ -83,11 +84,17 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T0.6
   - Bitti sayılır: Ajan döngüsü, araç sistemi, izinler, MCP, skill yükleyici, oturum saklama, sağlayıcı katmanı ve arayüz dosya yollarıyla anlatılmış; her biri crate ve fazla eşlenmiş; Güvenli Modda taşınmayacaklar listelenmiş; Faz 0–6 görevleri ve öneriler `TASKS.md`'de; `reference/` değiştirilmemiş.
 
+- [ ] **T0.10** — `reference/opencode` klasörünü git submodule olarak kaydet
+  - Yer: `.gitmodules`, `.gitignore`, git index
+  - Bağımlı: T0.1, T0.6
+  - Not: Klasör şu an yalnızca yerel bir klon; başka bilgisayardaki ajanlar göremez. Başlamadan önce Ö1'in yanıtını al.
+  - Bitti sayılır: `git submodule status` `20828e9` (veya kullanıcının seçtiği) commit'i gösteriyor; temiz klonda `git submodule update --init` çalışıyor; `.gitignore`'daki `/reference/opencode/` satırı kaldırılmış; `reference/` içindeki dosyalar değişmemiş.
+
 ### Orta
 
 - [ ] **T0.8** — Faz 0 kapanışı: doğrula, `PLAN.md` ve `AGENTS.md` faz tablosunu güncelle, Faz 1'i aktif yap
   - Yer: `docs/PLAN.md`, `AGENTS.md`, `docs/TASKS.md`
-  - Bağımlı: T0.1, T0.2, T0.3, T0.4, T0.5, T0.6, T0.7
+  - Bağımlı: T0.1, T0.2, T0.3, T0.4, T0.5, T0.6, T0.7, T0.9, T0.10
   - Bitti sayılır: `main` üzerinde CI yeşil; Faz 0 kutucukları işaretli; faz tablosunda Faz 0 bitti, Faz 1 "⏳ Aktif"; insan onayı verilmiş.
 
 ---
@@ -121,6 +128,11 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T0.8
   - Bitti sayılır: İstem her çağrıda bayt bayt aynı (tarih, kullanıcı adı gibi değişken içermiyor); projeyi resmi gibi tanıtmıyor; testli.
 
+- [ ] **T1.31** — Uzun araç çıktısını sınırlama (satır ve bayt üst sınırı)
+  - Yer: `crates/core/src/output.rs`
+  - Bağımlı: T0.8
+  - Bitti sayılır: Sınır aşılınca çıktı kırpılıyor ve kırpıldığı belirtiliyor; UTF-8 karakteri bölünmüyor; tam çıktı diske yazılmıyor; testli.
+
 ### Normal
 
 - [ ] **T1.6** — Hata tipleri: karar `error.code` üzerinden, `Retry-After` ayrıştırma
@@ -150,7 +162,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
 
 - [ ] **T1.11** — Okuma araçları: dosya listele, dosya oku
   - Yer: `crates/core/src/tools/`
-  - Bağımlı: T1.10, T1.18, T1.23
+  - Bağımlı: T1.10, T1.18, T1.23, T1.31, T1.33
   - Bitti sayılır: Onay seviyesi "okuma"; klasör dışına erişim reddediliyor; büyük ve ikili dosyalar anlaşılır Türkçe hatayla ele alınıyor; her işlem denetim kaydına yazılıyor; testli.
 
 - [ ] **T1.12** — Dosya anlık görüntüsü ve değişiklikleri geri alma
@@ -162,6 +174,16 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Yer: `crates/cli/` (yeni crate; `AGENTS.md` §3 klasör yapısına eklenir)
   - Bağımlı: T0.8
   - Bitti sayılır: `--help` Türkçe; `anyhow` ve `tracing` kurulu; log çıktısı yalnızca yerelde; alt komutlar "henüz hazır değil" diyor; testli.
+
+- [ ] **T1.33** — Metin kodlaması ve satır sonlarını koruma (UTF-8, BOM, CRLF, Windows-1254)
+  - Yer: `crates/core/src/text.rs`
+  - Bağımlı: T0.8
+  - Bitti sayılır: Okunup yazılan dosyanın kodlaması ve satır sonu değişmiyor; Türkçe karakterler testli; tanınmayan kodlamada dosya bozulmadan Türkçe hata veriliyor.
+
+- [ ] **T1.34** — Türkçe araç çağrısı test seti ve ölçüm aracı
+  - Yer: `crates/cli/src/eval/`, `docs/`
+  - Bağımlı: T1.9, T1.20, T1.22
+  - Bitti sayılır: Senaryolar sahte veri içeriyor; otomatik testler `wiremock` kullanıyor; gerçek ölçümü yalnızca kullanıcı kendi anahtarıyla elle başlatıyor; model bazında sonuç raporu üretiliyor.
 
 ### Orta
 
@@ -237,10 +259,463 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
 
 - [ ] **T1.28** — CLI `chat`: akışlı sohbet, onay soruları, geri alma
   - Yer: `crates/cli/src/`
-  - Bağımlı: T1.24, T1.25, T1.26, T1.27
+  - Bağımlı: T1.24, T1.25, T1.26, T1.27, T1.32
   - Bitti sayılır: Seçilen klasörde dosya okunup onayla düzenlenebiliyor ve geri alınabiliyor; yalnızca araç destekli modeller kullanılıyor; kalan kota gösteriliyor; `wiremock` ile testli.
+
+- [ ] **T1.30** — Bağlam sınırı yönetimi: uzun sohbette eski araç çıktılarını kısaltma / özetleme
+  - Yer: `crates/core/src/context.rs`
+  - Bağımlı: T1.25
+  - Bitti sayılır: Model sınırı aşılmadan önce devreye giriyor; sistem istemi ve araç tanımları değişmiyor; sığmıyorsa Türkçe hata; sahte model ile testli.
+
+- [ ] **T1.32** — Durdurma (iptal) ve yarım kalan araç çağrılarını güvenli kapatma
+  - Yer: `crates/core/src/`
+  - Bağımlı: T1.25, T1.26
+  - Bitti sayılır: Kullanıcı durdurunca akış ve araçlar kesiliyor; yeniden açılışta yarım çağrılar "kesildi" işaretleniyor ve asla otomatik tekrar çalıştırılmıyor; testli.
 
 - [ ] **T1.29** — Faz 1 kapanışı: uçtan uca doğrulama ve belge güncellemesi
   - Yer: `docs/PLAN.md`, `AGENTS.md`, `docs/TASKS.md`
-  - Bağımlı: T1.1, T1.2, T1.3, T1.4, T1.5, T1.6, T1.7, T1.8, T1.9, T1.10, T1.11, T1.12, T1.13, T1.14, T1.15, T1.16, T1.17, T1.18, T1.19, T1.20, T1.21, T1.22, T1.23, T1.24, T1.25, T1.26, T1.27, T1.28
-  - Bitti sayılır: `PLAN.md`'deki Faz 1 "bitti sayılır" maddeleri tek tek gösterilmiş (gerçek EVREN denemesini kullanıcı kendi anahtarıyla yapar); CI yeşil; faz tablosu güncel; Faz 2 görevleri eklenmiş; insan onayı verilmiş.
+  - Bağımlı: T1.1, T1.2, T1.3, T1.4, T1.5, T1.6, T1.7, T1.8, T1.9, T1.10, T1.11, T1.12, T1.13, T1.14, T1.15, T1.16, T1.17, T1.18, T1.19, T1.20, T1.21, T1.22, T1.23, T1.24, T1.25, T1.26, T1.27, T1.28, T1.30, T1.31, T1.32, T1.33, T1.34
+  - Bitti sayılır: `PLAN.md`'deki Faz 1 "bitti sayılır" maddeleri tek tek gösterilmiş (gerçek EVREN denemesini kullanıcı kendi anahtarıyla yapar); CI yeşil; faz güvenlik gözden geçirmesi yapılmış; faz tablosu güncel; Faz 2 görevleri gözden geçirilmiş; insan onayı verilmiş.
+
+---
+
+## Faz 2 — Ofis araçları
+
+### Kolay
+
+- [ ] **T2.1** — TC kimlik no bulucu (sağlama algoritmasıyla)
+  - Yer: `crates/masking/src/tckn.rs`
+  - Bağımlı: T1.29
+  - Bitti sayılır: Geçerli numaralar bulunuyor, sağlaması tutmayanlar atlanıyor; yalnızca üretilmiş sahte veriyle testli.
+
+- [ ] **T2.2** — IBAN bulucu (mod-97)
+  - Yer: `crates/masking/src/iban.rs`
+  - Bağımlı: T1.29
+  - Bitti sayılır: Boşluklu ve bitişik yazım testli; mod-97 tutmayan dizi eşleşmiyor.
+
+- [ ] **T2.3** — Telefon numarası bulucu
+  - Yer: `crates/masking/src/phone.rs`
+  - Bağımlı: T1.29
+  - Bitti sayılır: Yaygın Türkiye yazımları testli; TC kimlik no ve tutarlar telefon sanılmıyor.
+
+- [ ] **T2.4** — E-posta bulucu
+  - Yer: `crates/masking/src/email.rs`
+  - Bağımlı: T1.29
+  - Bitti sayılır: Türkçe metin içinde noktalama ile biten adresler testli.
+
+### Normal
+
+- [ ] **T2.5** — Sahte verili örnek ofis dosyaları (xlsx, ods, docx, pdf)
+  - Yer: `crates/mcp-office/tests/fixtures/`
+  - Bağımlı: T1.29
+  - Bitti sayılır: Dosyalarda gerçek kişisel veri yok; Türkçe karakter, formül ve çok sayfa örnekleri var; bir test hepsini buluyor.
+
+- [ ] **T2.6** — Excel okuma (`calamine`)
+  - Yer: `crates/mcp-office/src/excel/read.rs`
+  - Bağımlı: T2.5, T2.18
+  - Bitti sayılır: Sayfa listesi ve hücre aralığı okunuyor; büyük dosya sınırlı çıktı veriyor; testli.
+
+- [ ] **T2.7** — Excel yazma: hücre ve yeni sütun (`umya-spreadsheet`)
+  - Yer: `crates/mcp-office/src/excel/write.rs`
+  - Bağımlı: T2.6
+  - Bitti sayılır: Onay seviyesi "yazma"; yazmadan önce anlık görüntü; dokunulmayan hücre, biçim ve sayfalar korunuyor; testli.
+
+- [ ] **T2.8** — Excel formül, biçim ve sayfa işlemleri
+  - Yer: `crates/mcp-office/src/excel/`
+  - Bağımlı: T2.7
+  - Bitti sayılır: Formül yazma, temel biçim, sayfa ekleme / adlandırma / silme onaylı çalışıyor; testli.
+
+- [ ] **T2.9** — `.ods` okuma ve yazma
+  - Yer: `crates/mcp-office/src/ods.rs`
+  - Bağımlı: T2.5, T2.18
+  - Bitti sayılır: LibreOffice örneği okunup yazılıyor; kaybolabilecek özellik varsa kullanıcı uyarılıyor; testli.
+
+- [ ] **T2.10** — Word okuma (`docx-rs`)
+  - Yer: `crates/mcp-office/src/word/read.rs`
+  - Bağımlı: T2.5, T2.18
+  - Bitti sayılır: Paragraf, başlık ve tablo metni okunuyor; testli.
+
+- [ ] **T2.11** — Word oluşturma ve düzenleme
+  - Yer: `crates/mcp-office/src/word/write.rs`
+  - Bağımlı: T2.10
+  - Bitti sayılır: Onay ve anlık görüntü var; Türkçe karakter ve tablo testli; korunamayan içerik varsa özgün dosyanın üzerine yazılmıyor.
+
+- [ ] **T2.12** — PDF metin çıkarma
+  - Yer: `crates/mcp-office/src/pdf.rs`
+  - Bağımlı: T2.5, T2.18
+  - Bitti sayılır: Metinli PDF okunuyor; taranmış PDF ayırt ediliyor; hiçbir ağ çağrısı yok; testli.
+
+### Orta
+
+- [ ] **T2.13** — Maskeleme motoru: maskele ve yanıtta geri çöz
+  - Yer: `crates/masking/src/engine.rs`
+  - Bağımlı: T2.1, T2.2, T2.3, T2.4
+  - Bitti sayılır: Aynı değer aynı yer tutucuyu alıyor; akışta bölünmüş yer tutucu çözülüyor; eşleme tablosu loglanmıyor ve düz metin saklanmıyor; testli.
+
+- [ ] **T2.14** — Maskelemenin yönetici politikasıyla açılıp kapatılması
+  - Yer: `crates/policy/src/config.rs`, `crates/masking`
+  - Bağımlı: T2.13
+  - Bitti sayılır: Varsayılan açık; yönetici kilidi kazanıyor; bozuk ayarda açık kalıyor; testli.
+
+- [ ] **T2.15** — Modele giden tüm metinleri maskeleme katmanından geçirme
+  - Yer: `crates/core`, `crates/masking`
+  - Bağımlı: T2.13, T2.14
+  - Bitti sayılır: Kullanıcı mesajı, araç sonucu ve geçmiş maskeli gidiyor; araç argümanları dosyaya yazılmadan çözülüyor; giden istek gövdesi `wiremock` ile denetleniyor.
+
+- [ ] **T2.16** — `mcp-office` yerleşik MCP sunucusu ve onay seviyeleri
+  - Yer: `crates/mcp-office/src/server.rs`
+  - Bağımlı: T2.8, T2.9, T2.11, T2.12
+  - Bitti sayılır: Her aracın onay seviyesi var; ağ portu açılmıyor; araç tanımları sabit sırada; testli.
+
+- [ ] **T2.17** — Çekirdeğin MCP istemcisi: yalnızca yerleşik sunucu
+  - Yer: `crates/core/src/mcp.rs`
+  - Bağımlı: T2.15, T2.16
+  - Bitti sayılır: Dış MCP sunucusu eklenemiyor; onay ve denetim kaydı uygulanıyor; sunucu hatası ajanı çökertmiyor; testli.
+
+- [ ] **T2.18** — Güvenilmeyen dosyalara karşı sınırlar
+  - Yer: `crates/mcp-office/src/limits.rs`
+  - Bağımlı: T1.29
+  - Bitti sayılır: Boyut ve açılmış boyut sınırı (zip bombası), XML dış varlıkları kapalı, makrolar asla çalıştırılmıyor; kötü örneklerle testli.
+
+- [ ] **T2.19** — Taranmış PDF için EVREN `/v1/ocr`
+  - Yer: `crates/evren-client/src/ocr.rs`, `crates/mcp-office/src/pdf.rs`
+  - Bağımlı: T2.12, T2.15
+  - Bitti sayılır: Görüntü maskelenemediği için her gönderimde açık uyarı ve onay; yalnızca base64 data URI; `policy` istemcisi; `wiremock` ile testli.
+
+- [ ] **T2.20** — Faz 2 kapanışı: doğrulama, güvenlik gözden geçirmesi, belge güncellemesi
+  - Yer: `docs/PLAN.md`, `AGENTS.md`, `docs/TASKS.md`
+  - Bağımlı: T2.1, T2.2, T2.3, T2.4, T2.5, T2.6, T2.7, T2.8, T2.9, T2.10, T2.11, T2.12, T2.13, T2.14, T2.15, T2.16, T2.17, T2.18, T2.19
+  - Bitti sayılır: `PLAN.md` Faz 2 örnek görevi (ortalama hesapla, yeni sütuna yaz) maskeli veriyle uçtan uca gösterilmiş. CI yeşil; yeni ağ çağrısı, araç ve bağımlılıklar gözden geçirilmiş; faz tablosu güncel; Faz 3 görevleri gözden geçirilmiş; insan onayı verilmiş.
+
+---
+
+## Faz 3 — Masaüstü uygulama
+
+### Kolay
+
+- [ ] **T3.1** — Arayüzün Türkçe metin dosyası
+  - Yer: `app/src/i18n/tr`
+  - Bağımlı: T3.12
+  - Bitti sayılır: Görünen tüm metinler tek dosyadan geliyor; sade, suçlamayan dil; resmiyet izlenimi yok.
+
+- [ ] **T3.2** — Güvenli Mod rozeti bileşeni
+  - Yer: `app/src/components/`
+  - Bağımlı: T3.13
+  - Bitti sayılır: Rozet gerçek çekirdek modunu gösteriyor; kapatılamıyor; testli.
+
+- [ ] **T3.3** — Bağlantı hatası ekranı
+  - Yer: `app/src/components/`
+  - Bağımlı: T3.12
+  - Bitti sayılır: Metin `AGENTS.md` §6 ile uyumlu; "tekrar dene" düğmesi var; testli.
+
+- [ ] **T3.4** — Yanlış anahtar türü uyarısı (`evren_plt_`)
+  - Yer: `app/src/components/`
+  - Bağımlı: T3.13
+  - Bitti sayılır: Doğrulama çekirdekteki anahtar tipinden geliyor; Türkçe uyarı; anahtar loglanmıyor.
+
+- [ ] **T3.5** — "Resmileşmesine destek ol" ekranı (Forum, Oylama Merkezi, Sorun Panosu)
+  - Yer: `app/src/screens/`
+  - Bağımlı: T3.12
+  - Bitti sayılır: Adresler kullanıcıdan alınmış; yalnızca tıklamayla tarayıcıda açılıyor; projenin resmi olmadığı yazıyor.
+
+- [ ] **T3.6** — Kullanıcı kılavuzu
+  - Yer: `docs/KILAVUZ.md`
+  - Bağımlı: T3.16
+  - Bitti sayılır: Teknik olmayan dil; kurulumdan ilk Excel işine kadar adım adım; kişisel veri uyarıları var.
+
+### Normal
+
+- [ ] **T3.7** — Kurulum sihirbazı: portalı açma, e-Devlet girişini anlatma, bağlantı testi
+  - Yer: `app/src/wizard/`
+  - Bağımlı: T3.13
+  - Bitti sayılır: e-Devlet bilgisi veya çerez istenmiyor; portal kullanıcının tarayıcısında açılıyor; bağlantı testi Türkçe sonuç veriyor.
+
+- [ ] **T3.8** — Sihirbaz görselleri ve "Takıldım" yardımı
+  - Yer: `app/src/wizard/`
+  - Bağımlı: T3.7
+  - Bitti sayılır: Her adımda görsel ve yardım var; görseller uygulama içinde, ağdan yüklenmiyor.
+
+- [ ] **T3.9** — Sohbet ekranı: akışlı yanıt, düşünme, durdurma
+  - Yer: `app/src/chat/`
+  - Bağımlı: T3.13, T3.16
+  - Bitti sayılır: Yanıt akarak görünüyor; durdurma çalışıyor; testli.
+
+- [ ] **T3.10** — Durum çubuğu: kalan kota, kredi, yoğun saat uyarısı
+  - Yer: `app/src/status/`
+  - Bağımlı: T3.2, T3.13
+  - Bitti sayılır: Kota başlıktan güncelleniyor; veri kaynağı belli olmayan bilgi gösterilmiyor (bkz. Ö7); testli.
+
+- [ ] **T3.11** — Arayüzde değişikliği geri alma
+  - Yer: `app/src/chat/`
+  - Bağımlı: T3.9, T3.15
+  - Bitti sayılır: Son değişiklik hangi dosya olduğu gösterilerek tek tıkla geri alınıyor; testli.
+
+### Orta
+
+- [ ] **T3.12** — Tauri iskeleti ve güvenli yapılandırma
+  - Yer: `app/`, `Cargo.toml`
+  - Bağımlı: T2.20
+  - Bitti sayılır: Sıkı CSP; uzak içerik yok; en az yetki; Tauri HTTP, shell ve updater eklentileri yok; Windows ve Linux'ta açılıyor.
+
+- [ ] **T3.13** — Arayüz ile çekirdek bağlantısı (Tauri komutları ve olayları)
+  - Yer: `app/src-tauri/`
+  - Bağımlı: T3.12
+  - Bitti sayılır: Komut listesi dar; anahtar arayüze geri döndürülmüyor; yerel HTTP sunucusu yok; testli.
+
+- [ ] **T3.14** — Panodan `evren_llm_` anahtarını algılama
+  - Yer: `app/src-tauri/`
+  - Bağımlı: T3.4, T3.7
+  - Bitti sayılır: Pano yalnızca sihirbazın o adımında okunuyor; başka içerik saklanmıyor; kaydetmeden önce kullanıcı onaylıyor.
+
+- [ ] **T3.15** — Onay pencereleri (sade dille ne yapılacağı)
+  - Yer: `app/src/approval/`
+  - Bağımlı: T3.13
+  - Bitti sayılır: Dosya yolu ve değişiklik gösteriliyor; kapatmak "ret" sayılıyor; onaysız işlem çalışmıyor; testli.
+
+- [ ] **T3.16** — Kullanım şartları ekranı ve sihirbazın tamamlanması
+  - Yer: `app/src/wizard/`
+  - Bağımlı: T3.7, T3.13, T3.14
+  - Bitti sayılır: Şart metni tam gösteriliyor; kutu önceden işaretli değil; onaysız ilerlenemiyor; testli.
+
+- [ ] **T3.17** — Model çıktısını güvenli gösterme
+  - Yer: `app/src/chat/`
+  - Bağımlı: T3.9
+  - Bitti sayılır: Ham HTML çalışmıyor; uzak görsel yüklenmiyor; bağlantılar adresi gösterilip onayla açılıyor; kötü örneklerle testli.
+
+- [ ] **T3.18** — Çalışma klasörü seçimi ve dosya sürükle-bırak
+  - Yer: `app/`, `crates/core/src/paths.rs`
+  - Bağımlı: T3.9, T3.15
+  - Bitti sayılır: Yalnızca kullanıcının seçtiği dosya ve klasöre erişiliyor; kapsam ekranda görünüyor; testli.
+
+- [ ] **T3.19** — Faz 3 kapanışı: doğrulama, güvenlik gözden geçirmesi, belge güncellemesi
+  - Yer: `docs/PLAN.md`, `AGENTS.md`, `docs/TASKS.md`
+  - Bağımlı: T3.1, T3.2, T3.3, T3.4, T3.5, T3.6, T3.7, T3.8, T3.9, T3.10, T3.11, T3.12, T3.13, T3.14, T3.15, T3.16, T3.17, T3.18
+  - Bitti sayılır: Teknik olmayan bir test kullanıcısı yardım almadan kurulumu bitirip bir Excel işi yaptırmış. CI yeşil; yeni ağ çağrısı, araç ve bağımlılıklar gözden geçirilmiş; faz tablosu güncel; Faz 4 görevleri gözden geçirilmiş; insan onayı verilmiş.
+
+---
+
+## Faz 4 — Skill sistemi
+
+### Kolay
+
+- [ ] **T4.1** — Hazır skill: resmi yazı
+  - Yer: `skills/resmi-yazi/SKILL.md`
+  - Bağımlı: T4.7
+  - Bitti sayılır: Resmi Yazışma Yönetmeliği'nin güncel metni kaynak gösterilmiş ve kullanıcıyla doğrulanmış. Yükleyici hatasız okuyor; örneklerde gerçek kişisel veri yok; belge resmi ürün izlenimi vermiyor.
+
+- [ ] **T4.2** — Hazır skill: dilekçe
+  - Yer: `skills/dilekce/SKILL.md`
+  - Bağımlı: T4.7
+  - Bitti sayılır: Zorunlu alanlar eksikse kullanıcıya soruluyor. Yükleyici hatasız okuyor; örneklerde gerçek kişisel veri yok; belge resmi ürün izlenimi vermiyor.
+
+- [ ] **T4.3** — Hazır skill: tutanak
+  - Yer: `skills/tutanak/SKILL.md`
+  - Bağımlı: T4.7
+  - Bitti sayılır: Tarih, yer, katılanlar ve imza alanları var. Yükleyici hatasız okuyor; örneklerde gerçek kişisel veri yok; belge resmi ürün izlenimi vermiyor.
+
+- [ ] **T4.4** — Hazır skill: toplantı tutanağı / karar defteri
+  - Yer: `skills/toplanti-karar/SKILL.md`
+  - Bağımlı: T4.7
+  - Bitti sayılır: Gündem ve karar numaralandırması var. Yükleyici hatasız okuyor; örneklerde gerçek kişisel veri yok; belge resmi ürün izlenimi vermiyor.
+
+- [ ] **T4.5** — Hazır skill: not çizelgesi ve sınıf listeleri
+  - Yer: `skills/not-cizelgesi/SKILL.md`
+  - Bağımlı: T4.7
+  - Bitti sayılır: Ofis araçlarıyla örnek çizelge üretilebiliyor. Yükleyici hatasız okuyor; örneklerde gerçek kişisel veri yok; belge resmi ürün izlenimi vermiyor.
+
+- [ ] **T4.6** — Hazır skill: BEP hazırlama
+  - Yer: `skills/bep/SKILL.md`
+  - Bağımlı: T4.7
+  - Bitti sayılır: Özel nitelikli veri uyarısı var (bkz. Ö9). Yükleyici hatasız okuyor; örneklerde gerçek kişisel veri yok; belge resmi ürün izlenimi vermiyor.
+
+### Normal
+
+- [ ] **T4.7** — `SKILL.md` ayrıştırıcı (OpenCode / Claude uyumlu üst bilgi)
+  - Yer: `crates/core/src/skills/parse.rs`
+  - Bağımlı: T3.19
+  - Bitti sayılır: Geçerli, eksik ve bozuk dosyalar testli; bilinmeyen alanlar hata vermiyor.
+
+- [ ] **T4.8** — `skill` aracı: gerektiğinde tam içeriği yükleme
+  - Yer: `crates/core/src/skills/`
+  - Bağımlı: T4.9
+  - Bitti sayılır: Bağlama yalnızca ad ve açıklama giriyor; sıra sabit (önbellek); yükleme denetim kaydına yazılıyor; testli.
+
+### Orta
+
+- [ ] **T4.9** — Skill keşfi ve güvenli yükleme (yalnızca yerel klasörler)
+  - Yer: `crates/core/src/skills/`
+  - Bağımlı: T4.7
+  - Bitti sayılır: URL kaynağı yok; klasör dışı yol ve sembolik bağlantı reddediliyor; boyut sınırı var; testli.
+
+- [ ] **T4.10** — Skill'lerin ağ erişimi ve ek yetki alamaması
+  - Yer: `crates/policy`, `crates/core`
+  - Bağımlı: T4.8
+  - Bitti sayılır: Skill içeriği allowlist'i, onay seviyesini ve modu değiştiremiyor; betik çalıştırılmıyor; kötü niyetli örnekle testli.
+
+- [ ] **T4.11** — Skill ekleme / kaldırma arayüzü
+  - Yer: `app/`, `crates/core`
+  - Bağımlı: T4.9, T4.10
+  - Bitti sayılır: Eklemeden önce içerik ve güven uyarısı gösteriliyor; yalnızca yerel dosyadan ekleniyor; yerleşik skiller silinemiyor; testli.
+
+- [ ] **T4.12** — Faz 4 kapanışı: doğrulama, güvenlik gözden geçirmesi, belge güncellemesi
+  - Yer: `docs/PLAN.md`, `AGENTS.md`, `docs/TASKS.md`
+  - Bağımlı: T4.1, T4.2, T4.3, T4.4, T4.5, T4.6, T4.7, T4.8, T4.9, T4.10, T4.11
+  - Bitti sayılır: Hazır skillerin her biri arayüzden bir örnek belge üretmiş. CI yeşil; yeni ağ çağrısı, araç ve bağımlılıklar gözden geçirilmiş; faz tablosu güncel; Faz 5 görevleri gözden geçirilmiş; insan onayı verilmiş.
+
+---
+
+## Faz 5 — Açık Mod
+
+### Kolay
+
+- [ ] **T5.1** — Açık Moda geçiş uyarı metni
+  - Yer: `app/src/i18n/tr`
+  - Bağımlı: T4.12
+  - Bitti sayılır: "Verileriniz yurt dışındaki sunuculara gidebilir." cümlesi aynen yer alıyor.
+
+- [ ] **T5.2** — "Açık Mod" durum rozeti
+  - Yer: `app/src/components/`
+  - Bağımlı: T5.6
+  - Bitti sayılır: Açık Modda sürekli ve belirgin görünüyor; testli.
+
+### Normal
+
+- [ ] **T5.3** — OpenAI uyumlu ek sağlayıcı
+  - Yer: `crates/providers/`
+  - Bağımlı: T5.5
+  - Not: Sağlayıcı listesi için bkz. Ö8.
+  - Bitti sayılır: Yalnızca `open-providers` ile derleniyor; `policy` istemcisi kullanılıyor; `wiremock` ile testli.
+
+- [ ] **T5.4** — Anthropic uyumlu ek sağlayıcı
+  - Yer: `crates/providers/`
+  - Bağımlı: T5.5
+  - Not: Sağlayıcı listesi için bkz. Ö8.
+  - Bitti sayılır: Akış ve araç çağrısı `wiremock` ile testli; yalnızca `open-providers` ile derleniyor.
+
+### Orta
+
+- [ ] **T5.5** — Sağlayıcı soyutlaması ve `open-providers` Cargo feature'ı
+  - Yer: `crates/core`, `crates/evren-client`, `crates/providers/`
+  - Bağımlı: T4.12
+  - Bitti sayılır: Varsayılan derlemede feature kapalı; EVREN davranışı değişmiyor; mevcut testler geçiyor.
+
+- [ ] **T5.6** — Mod değiştirme, yönetici kilidi ve açık onay
+  - Yer: `crates/policy`, `app/`
+  - Bağımlı: T5.1, T5.5
+  - Bitti sayılır: Varsayılan güvenli; kilit varken açılamıyor; uyarı onaylanmadan geçilmiyor; geçiş denetim kaydında; testli.
+
+- [ ] **T5.7** — Sağlayıcı ayarları, anahtar saklama ve allowlist
+  - Yer: `crates/policy`, `crates/providers/`, `app/`
+  - Bağımlı: T5.3, T5.4, T5.6
+  - Bitti sayılır: Anahtarlar `keyring`'de; yalnızca kullanıcının eklediği sağlayıcının adresine izin; güvenli moda dönünce kapanıyor; testli.
+
+- [ ] **T5.8** — Kamu derlemesinin feature'sız olduğunu CI'da doğrulama
+  - Yer: `.github/workflows/`
+  - Bağımlı: T5.5
+  - Bitti sayılır: Her iki derleme CI'da; kamu derlemesine sağlayıcı kodu veya adresi girerse CI kırılıyor.
+
+- [ ] **T5.9** — Faz 5 kapanışı: doğrulama, güvenlik gözden geçirmesi, belge güncellemesi
+  - Yer: `docs/PLAN.md`, `AGENTS.md`, `docs/TASKS.md`
+  - Bağımlı: T5.1, T5.2, T5.3, T5.4, T5.5, T5.6, T5.7, T5.8
+  - Bitti sayılır: Kamu derlemesinde Açık Mod'un erişilemez olduğu gösterilmiş. CI yeşil; yeni ağ çağrısı, araç ve bağımlılıklar gözden geçirilmiş; faz tablosu güncel; Faz 6 görevleri gözden geçirilmiş; insan onayı verilmiş.
+
+---
+
+## Faz 6 — Dağıtım
+
+### Kolay
+
+- [ ] **T6.1** — SBOM üretimi
+  - Yer: `.github/workflows/sbom.yml`
+  - Bağımlı: T6.6
+  - Bitti sayılır: Her sürüme SBOM ekleniyor; Rust ve arayüz bağımlılıkları dahil.
+
+- [ ] **T6.2** — BT birimleri için kurulum ve `policy.toml` kılavuzu
+  - Yer: `docs/BT_KILAVUZU.md`
+  - Bağımlı: T6.7, T6.8
+  - Bitti sayılır: Her ayar örnekle anlatılmış; örnek dosya çekirdeğin okuyucusuyla doğrulanmış; proxy ve CA adımları var.
+
+- [ ] **T6.3** — GPO ile toplu dağıtım dokümanı
+  - Yer: `docs/GPO.md`
+  - Bağımlı: T6.7
+  - Bitti sayılır: MSI ve `policy.toml` dağıtımı adım adım; bir Windows alan ortamında denenmiş veya denenmediği açıkça yazılmış.
+
+- [ ] **T6.4** — SignPath Foundation başvuru hazırlığı
+  - Yer: `docs/SIGNPATH.md`
+  - Bağımlı: T5.9
+  - Bitti sayılır: Başvuru metni ve gereken koşullar listelenmiş; başvuruyu kullanıcı kendisi gönderiyor.
+
+### Normal
+
+- [ ] **T6.5** — Lisans ve bağımlılık denetimi (`cargo-deny`)
+  - Yer: `deny.toml`, `.github/workflows/`
+  - Bağımlı: T5.9
+  - Bitti sayılır: Uyumsuz lisans ve bilinen açık CI'ı kırıyor.
+
+- [ ] **T6.6** — GitHub Actions ile sürüm derleme
+  - Yer: `.github/workflows/release.yml`
+  - Bağımlı: T6.5
+  - Bitti sayılır: Etiketle Windows ve Linux çıktıları üretiliyor; kamu derlemesi `open-providers` olmadan.
+
+- [ ] **T6.7** — Windows MSI paketi
+  - Yer: `app/src-tauri/`
+  - Bağımlı: T6.6
+  - Bitti sayılır: Temiz Windows'ta kurulup kaldırılıyor; yönetici `policy.toml` dosyası korunuyor.
+
+- [ ] **T6.8** — Pardus / Debian `.deb` paketi
+  - Yer: `app/src-tauri/`
+  - Bağımlı: T6.6
+  - Bitti sayılır: Temiz Pardus'ta kurulup kaldırılıyor; anahtar zinciri çalışıyor.
+
+### Orta
+
+- [ ] **T6.9** — Sigstore / cosign imzası ve SLSA provenance
+  - Yer: `.github/workflows/release.yml`
+  - Bağımlı: T6.7, T6.8
+  - Bitti sayılır: İmza ve provenance belgelenen komutla doğrulanıyor; iş akışı en az yetkiyle.
+
+- [ ] **T6.10** — Windows kod imzası
+  - Yer: `.github/workflows/release.yml`
+  - Bağımlı: T6.4, T6.7
+  - Bitti sayılır: MSI ve çalıştırılabilir dosya imzalı; imza sırrı depoda veya logda yok.
+
+- [ ] **T6.11** — İmza doğrulamalı güncelleme (yalnızca GitHub Releases)
+  - Yer: `crates/policy`, `app/`
+  - Bağımlı: T6.9
+  - Not: **Ö10 yanıtlanmadan başlanmaz:** GitHub'a istek, Güvenli Mod ilkesiyle çelişiyor.
+  - Bitti sayılır: İmzasız veya eski sürüm reddediliyor; kullanıcı onayı olmadan kurulmuyor; yönetici kapatabiliyor; testli.
+
+- [ ] **T6.12** — Faz 6 kapanışı: doğrulama, güvenlik gözden geçirmesi, belge güncellemesi
+  - Yer: `docs/PLAN.md`, `AGENTS.md`, `docs/TASKS.md`
+  - Bağımlı: T6.1, T6.2, T6.3, T6.4, T6.5, T6.6, T6.7, T6.8, T6.9, T6.10, T6.11
+  - Bitti sayılır: İmzalı sürüm iki işletim sisteminde temiz makineye kurulmuş. CI yeşil; yeni ağ çağrısı, araç ve bağımlılıklar gözden geçirilmiş; faz tablosu güncel; insan onayı verilmiş.
+
+---
+
+## Gözden geçirme önerileri
+
+Aşağıdakiler karar bekliyor. Hiçbir görev silinmedi, `docs/PLAN.md` değiştirilmedi.
+
+### Sorular (görevlerle ilgili)
+
+- **Ö1.** `reference/opencode` submodule olsun mu (T0.10)? Olmayacaksa T0.10 kaldırılıp `PLAN.md` maddesi "yerel klon" yapılmalı. Öneri: submodule.
+- **Ö2.** T2.16–T2.17: Ofis araçları MCP üzerinden mi, doğrudan Rust çağrısıyla mı bağlansın? Doğrudan çağrı daha basit ve saldırı yüzeyi küçük; MCP `PLAN.md`'de yazıyor.
+- **Ö3.** T1.26 (şifreli geçmiş) Faz 1 için gerekli mi, Faz 3'e ertelensin mi? Ertelenirse o zamana kadar geçmiş hiç saklanmamalı.
+- **Ö4.** T1.34 (model ölçüm seti) Faz 1 kapanışını beklemeli mi, yoksa isteğe bağlı mı olsun?
+- **Ö5.** Dosya arama (grep / glob) ve dosya silme aracı istiyor musun? `PLAN.md`'de yok, görev açmadım.
+- **Ö6.** Faz 3 arayüz teknolojisi ne olsun (düz TypeScript, Svelte, SolidJS, React veya Rust tabanlı)? T3.12'den önce karar gerekli.
+- **Ö7.** Kredi bakiyesi ve "yoğun saat" bilgisi hangi EVREN uç noktasından geliyor? `AGENTS.md` §6'da yalnızca günlük token başlığı var.
+- **Ö8.** Faz 5'te hangi sağlayıcılar desteklensin? T5.3–T5.4 yalnızca OpenAI ve Anthropic uyumlu genel istemcileri kapsıyor.
+- **Ö9.** BEP, öğrencilerin sağlık ve engellilik bilgisini içerir; `masking` bunları tanımaz. Ad, adres ve sağlık verisi için uyarı yeterli mi, ek maskeleme görevi açılsın mı?
+- **Ö10.** Güncelleme denetimi GitHub'a istek demek; "Güvenli Modda veri yalnızca EVREN'e gider" ilkesiyle çelişiyor. Seçenekler: güvenli modda kapalı (BT elle günceller) / yalnızca kullanıcı isteyince, veri göndermeden / yönetici izniyle.
+
+### PLAN.md için önerilen değişiklikler
+
+- Faz 0: `sst/opencode` adresi `anomalyco/opencode` olarak güncellensin (`AGENTS.md` §3 de).
+- Faz 1.2: `GET /v1/requests/{id}` durum sorgusu eklensin.
+- Faz 1.3: bağlam sınırı yönetimi, durdurma, araç çıktısı sınırı ve metin kodlaması maddeleri eklensin (T1.30–T1.33).
+- Faz 1.3: "onay kayıt defterinde merkezi olarak uygulanır" ilkesi yazılsın (`docs/REFERENCE_NOTES.md` §2–3).
+- Faz 2: güvenilmeyen dosya sınırları (T2.18) ve OCR için açık onay (T2.19) eklensin; maskelemenin neleri kapsamadığı yazılsın.
+- Faz 3: model çıktısını güvenli gösterme (T3.17) ve geri alma düğmesi (T3.11) eklensin.
+- Faz 6: `cargo-deny` denetimi (T6.5) eklensin; güncelleme maddesi Ö10 kararına göre netleşsin.
+- "Sürekli işler": faz güvenlik gözden geçirmesi, kapanış görevlerinin koşulu olarak anılsın.
