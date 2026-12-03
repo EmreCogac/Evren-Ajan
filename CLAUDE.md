@@ -4,6 +4,12 @@ Bu projenin tüm talimatları AGENTS.md dosyasındadır. Her oturumun başında 
 
 @AGENTS.md
 
+## Her oturumun başında
+
+1. `git pull --rebase origin main` çalıştır.
+2. `docs/TASKS.md` dosyasını oku ve AGENTS.md'deki "Görev akışı" bölümüne göre çalış.
+3. Kendi ajan adını kullan: `AGENT_NAME` ortam değişkeni tanımlıysa onu, değilse `claude-code/<model>` biçimini (örn. `claude-code/opus-5.5`; çalışan gerçek modeli yaz).
+
 ## Claude Code'a özel notlar
 
 - AGENTS.md ile bu dosya çelişirse AGENTS.md geçerlidir.

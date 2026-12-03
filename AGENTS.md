@@ -41,7 +41,8 @@ evren-ajan/
 ├── app/                    # Tauri masaüstü arayüzü (Faz 3)
 ├── skills/                 # Hazır skiller (SKILL.md formatı)
 ├── docs/
-│   └── PLAN.md             # Faz planı ve ilerleme
+│   ├── PLAN.md             # Faz planı ve ilerleme
+│   └── TASKS.md            # Görev listesi ve durumları (bkz. §9)
 ├── AGENTS.md
 └── CLAUDE.md
 ```
@@ -134,10 +135,64 @@ Bir faz bittiğinde bu tabloyu ve `docs/PLAN.md` dosyasını güncelle.
 
 ## 8. Çalışma şekli
 
-1. Görevi al, aktif fazla ilgili olduğunu doğrula.
-2. Gerekirse `reference/opencode` içinde ilgili kısmı oku ve davranışı anla. Kodu kopyalama, Rust'a uygun şekilde yeniden tasarla.
-3. Küçük ve test edilebilir adımlarla ilerle.
-4. Bitirince format, clippy ve testleri çalıştır.
-5. Ne yaptığını, neyi test ettiğini ve açık kalan konuları kısa bir özetle bildir.
+1. `git pull --rebase origin main` çalıştır, `docs/TASKS.md` dosyasını oku.
+2. "Görev akışı"na (§9) göre **tek bir** görev seç, aktif fazda olduğunu doğrula, sahiplen ve görev dalını aç.
+3. Gerekirse `reference/opencode` içinde ilgili kısmı oku ve davranışı anla. Kodu kopyalama, Rust'a uygun şekilde yeniden tasarla.
+4. Küçük ve test edilebilir adımlarla ilerle.
+5. Bitirince format, clippy ve testleri çalıştır; görevi §9'a göre kapat.
+6. Ne yaptığını, neyi test ettiğini ve açık kalan konuları kısa bir özetle bildir.
 
 Emin olmadığın bir güvenlik veya kapsam kararında tahmin yürütme, **sor**.
+
+---
+
+## 9. Görev akışı
+
+Birden fazla ajan aynı repoda çalışabilir. Görevler `docs/TASKS.md` dosyasındadır; durum işaretleri ve zorluk seviyeleri de orada açıklanır.
+
+### Genel kurallar
+
+- **Her düzenlemeden önce ZORUNLU:** `git pull --rebase origin main`. Kaydedilmemiş değişiklik varken `--autostash` ekle.
+- Bir oturumda **tek görev** üzerinde çalış.
+- **Asla force push yapma** (`--force`, `--force-with-lease` dahil). Çakışmayı güvenle çözemiyorsan dur ve kullanıcıya sor.
+- Ajan adı biçimi `<araç>/<model>` şeklindedir (örn. `claude-code/opus-5.5`, `opencode/glm-5.3`, `codex/deepseek-v4.1-flash`). `AGENT_NAME` ortam değişkeni tanımlıysa onu kullan.
+- Her görev commit'inin (sahiplenme ve kapatma dahil) sonuna şu satırı ekle: `Agent: <ajan-adı>`
+- Görev sırasında yeni bir iş fark edersen **kendin yapma**; `docs/TASKS.md`'ye sıradaki kimlikle, tüm alanlarıyla yeni görev olarak ekle.
+
+### 1. Görev seçme
+
+`docs/TASKS.md`'de dosya sırasına göre; **aktif fazda** olan, boşta (`[ ]`) ve tüm bağımlılıkları `[x]` olan **ilk** görevi al. Uygun görev yoksa dur ve kullanıcıya bildir.
+
+### 2. Sahiplenme (`main` üzerinde)
+
+1. `git switch main` ve `git pull --rebase origin main`.
+2. Görevi hemen `[~]` yap, satır sonuna `— Ajan: <ajan-adı> · <tarih>` yaz.
+3. **Yalnızca bu değişikliği** commit et (`chore(tasks): claim T1.4`) ve `git push origin main`.
+4. Push reddedilirse `git pull --rebase origin main` yap. Sonra `git show origin/main:docs/TASKS.md` ile görevin durumuna bak. Görev artık `[ ]` değilse (yazan ajan adı seninkiyle aynı olsa bile) görev başkasınındır: rebase çakışmayla durduysa `git rebase --skip` ile yalnızca kendi sahiplenme commit'ini bırak ve başka görev seç. Görev hâlâ boştaysa tekrar push et.
+
+### 3. Çalışma (görev dalında)
+
+Her görev için ayrı dal aç: `task/T1.4-kisa-ad`. Kod değişiklikleri doğrudan `main`'e yazılmaz.
+
+### 4. Bitirme
+
+1. `cargo fmt`, `cargo clippy -- -D warnings`, `cargo test` çalıştır. Biri başarısızsa görev bitmemiştir.
+2. İşi görev dalında commit et. Görevin bir `docs/PLAN.md` maddesini tamamen bitiriyorsa o kutucuğu da işaretle.
+3. `git pull --rebase origin main`; yeni commit geldiyse kontrolleri yeniden çalıştır.
+4. Zorluk seviyesine göre kapat:
+
+**Kolay ve Normal → `[x]`**
+
+1. `git switch main`, `git pull --rebase origin main`, `git merge --ff-only task/...` (ileri sarma olmuyorsa dala dönüp 3. adımı tekrarla).
+2. İş commit'inin hash'ini al; görevi `[x]` yap: `— Ajan: <ajan-adı> · <tarih> · <commit hash>`.
+3. Commit et (`chore(tasks): complete T1.4`), `git pull --rebase origin main`, `git push origin main`.
+4. Rebase iş commit'inin hash'ini değiştirdiyse `TASKS.md`'deki hash'i ek bir commit ile düzelt.
+
+**Orta → `[!]` (insan onayı gerekir)**
+
+1. Dalı push et: `git push -u origin task/...`. **Kod `main`'e birleştirilmez.**
+2. `main`'e dön, `git pull --rebase origin main`; yalnızca `TASKS.md`'de görevi `[!]` yap: `— Ajan: <ajan-adı> · <tarih> · <commit hash>`.
+3. Commit et (`chore(tasks): request approval T1.4`), `git pull --rebase origin main`, `git push origin main`.
+4. Kullanıcıya hangi dalı incelemesi gerektiğini bildir ve dur.
+
+Bir ajan kendi başına `[!]` görevi onaylayamaz. İnsan açıkça onaylayınca dal `main`'e birleştirilir (`git merge --no-ff`) ve görev `[x]` yapılır; ajan adı korunur. Düzeltme istenirse aynı dalda çalışılır. Push edilmiş dal rebase edilmez (force push gerektirir); dalı güncellemek için `git pull --no-rebase origin main` kullan. Bu, "her düzenlemeden önce" kuralının tek istisnasıdır.
