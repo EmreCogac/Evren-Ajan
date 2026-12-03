@@ -1,0 +1,4 @@
+[submodule "reference/opencode"]
+	path = reference/opencode
+	url = https://github.com/anomalyco/opencode.git
+	shallow = true
