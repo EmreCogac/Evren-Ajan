@@ -7,7 +7,7 @@
 
 use std::{future::Future, pin::Pin};
 
-use evren_policy::http::{HeaderMap, HttpError, Method, PolicyHttpClient};
+use evren_policy::http::{HeaderMap, HttpError, HttpResponse, Method, PolicyHttpClient};
 
 pub(crate) struct TransportRequest {
     pub(crate) method: Method,
@@ -46,8 +46,29 @@ impl From<HttpError> for TransportError {
 pub(crate) type TransportFuture<'a> =
     Pin<Box<dyn Future<Output = Result<TransportResponse, TransportError>> + Send + 'a>>;
 
+/// A response whose body has not been read yet.
+pub(crate) struct TransportStream {
+    pub(crate) status: u16,
+    pub(crate) headers: HeaderMap,
+    pub(crate) body: Box<dyn BodyStream>,
+}
+
+pub(crate) type StreamFuture<'a> =
+    Pin<Box<dyn Future<Output = Result<TransportStream, TransportError>> + Send + 'a>>;
+
+pub(crate) type ChunkFuture<'a> =
+    Pin<Box<dyn Future<Output = Result<Option<Vec<u8>>, TransportError>> + Send + 'a>>;
+
+/// Pull-based response body. `Ok(None)` means the server closed the body.
+pub(crate) trait BodyStream: Send {
+    fn next_chunk(&mut self) -> ChunkFuture<'_>;
+}
+
 pub(crate) trait Transport: Send + Sync {
     fn send<'a>(&'a self, request: TransportRequest) -> TransportFuture<'a>;
+
+    /// Sends a request and returns as soon as the response headers arrive.
+    fn send_stream<'a>(&'a self, request: TransportRequest) -> StreamFuture<'a>;
 }
 
 /// The production transport: every request passes through the policy client.
@@ -85,14 +106,47 @@ impl Transport for PolicyTransport {
             })
         })
     }
+
+    fn send_stream<'a>(&'a self, request: TransportRequest) -> StreamFuture<'a> {
+        Box::pin(async move {
+            let response = self
+                .client
+                .send(request.method, &request.url, request.headers, request.body)
+                .await
+                .map_err(TransportError::from)?;
+            Ok(TransportStream {
+                status: response.status().as_u16(),
+                headers: response.headers().clone(),
+                body: Box::new(PolicyBody { response }),
+            })
+        })
+    }
 }
 
-/// A loopback-friendly transport for unit tests only. It bypasses the policy
-/// allowlist so `wiremock` servers can be reached; it is never compiled into
-/// release builds.
+struct PolicyBody {
+    response: HttpResponse,
+}
+
+impl BodyStream for PolicyBody {
+    fn next_chunk(&mut self) -> ChunkFuture<'_> {
+        Box::pin(async move {
+            self.response
+                .chunk()
+                .await
+                .map(|chunk| chunk.map(|bytes| bytes.to_vec()))
+                .map_err(TransportError::from)
+        })
+    }
+}
+
 #[cfg(test)]
-pub(crate) mod testing {
-    use super::{Transport, TransportError, TransportFuture, TransportRequest, TransportResponse};
+pub(crate) mod test_support {
+    //! Transports for unit tests: a real HTTP one for `wiremock`, and a
+    //! scripted one that delivers chosen chunks, drops and stalls.
+
+    use std::{collections::VecDeque, sync::Mutex, time::Duration};
+
+    use super::*;
 
     pub(crate) struct ReqwestTransport {
         client: reqwest::Client,
@@ -113,29 +167,171 @@ pub(crate) mod testing {
     impl Transport for ReqwestTransport {
         fn send<'a>(&'a self, request: TransportRequest) -> TransportFuture<'a> {
             Box::pin(async move {
-                let mut builder = self
-                    .client
-                    .request(request.method, &request.url)
-                    .headers(request.headers);
-                if let Some(body) = request.body {
-                    builder = builder.body(body);
+                let TransportStream {
+                    status,
+                    headers,
+                    mut body,
+                } = reqwest_stream(&self.client, request).await?;
+                let mut bytes = Vec::new();
+                while let Some(chunk) = body.next_chunk().await? {
+                    bytes.extend_from_slice(&chunk);
                 }
-                let response = builder
-                    .send()
-                    .await
-                    .map_err(|_| TransportError::Connection)?;
-                let status = response.status().as_u16();
-                let headers = response.headers().clone();
-                let body = response
-                    .bytes()
-                    .await
-                    .map_err(|_| TransportError::ResponseRead)?
-                    .to_vec();
                 Ok(TransportResponse {
                     status,
                     headers,
-                    body,
+                    body: bytes,
                 })
+            })
+        }
+
+        fn send_stream<'a>(&'a self, request: TransportRequest) -> StreamFuture<'a> {
+            reqwest_stream(&self.client, request)
+        }
+    }
+
+    pub(crate) fn reqwest_stream(
+        client: &reqwest::Client,
+        request: TransportRequest,
+    ) -> StreamFuture<'_> {
+        Box::pin(async move {
+            let mut builder = client
+                .request(request.method, &request.url)
+                .headers(request.headers);
+            if let Some(body) = request.body {
+                builder = builder.body(body);
+            }
+            let response = builder
+                .send()
+                .await
+                .map_err(|_| TransportError::Connection)?;
+            Ok(TransportStream {
+                status: response.status().as_u16(),
+                headers: response.headers().clone(),
+                body: Box::new(ReqwestBody { response }),
+            })
+        })
+    }
+
+    struct ReqwestBody {
+        response: reqwest::Response,
+    }
+
+    impl BodyStream for ReqwestBody {
+        fn next_chunk(&mut self) -> ChunkFuture<'_> {
+            Box::pin(async move {
+                self.response
+                    .chunk()
+                    .await
+                    .map(|chunk| chunk.map(|bytes| bytes.to_vec()))
+                    .map_err(|_| TransportError::ResponseRead)
+            })
+        }
+    }
+
+    /// One scripted body event. After the last step the body ends cleanly.
+    pub(crate) enum Step {
+        Chunk(Vec<u8>),
+        /// A read error, like a dropped connection.
+        Fail,
+        /// Never delivers anything again.
+        Hang,
+        /// Waits, then continues with the next step.
+        Delay(Duration),
+    }
+
+    /// What a request looked like when it reached the transport.
+    pub(crate) struct SeenRequest {
+        pub(crate) url: String,
+        pub(crate) body: Option<Vec<u8>>,
+    }
+
+    pub(crate) struct ScriptedTransport {
+        status: u16,
+        content_type: &'static str,
+        steps: Mutex<Option<VecDeque<Step>>>,
+        seen: Mutex<Vec<SeenRequest>>,
+        fail_connect: bool,
+    }
+
+    impl ScriptedTransport {
+        pub(crate) fn new(status: u16, steps: Vec<Step>) -> Self {
+            Self {
+                status,
+                content_type: "text/event-stream; charset=utf-8",
+                steps: Mutex::new(Some(steps.into())),
+                seen: Mutex::new(Vec::new()),
+                fail_connect: false,
+            }
+        }
+
+        /// A transport that cannot connect at all.
+        pub(crate) fn failing() -> Self {
+            Self {
+                fail_connect: true,
+                ..Self::new(200, Vec::new())
+            }
+        }
+
+        pub(crate) fn with_content_type(mut self, content_type: &'static str) -> Self {
+            self.content_type = content_type;
+            self
+        }
+
+        pub(crate) fn seen(&self) -> std::sync::MutexGuard<'_, Vec<SeenRequest>> {
+            self.seen.lock().expect("test lock")
+        }
+    }
+
+    impl Transport for ScriptedTransport {
+        fn send<'a>(&'a self, _request: TransportRequest) -> TransportFuture<'a> {
+            Box::pin(async { Err(TransportError::Connection) })
+        }
+
+        fn send_stream<'a>(&'a self, request: TransportRequest) -> StreamFuture<'a> {
+            Box::pin(async move {
+                self.seen.lock().expect("test lock").push(SeenRequest {
+                    url: request.url,
+                    body: request.body,
+                });
+                if self.fail_connect {
+                    return Err(TransportError::Connection);
+                }
+                let steps = self
+                    .steps
+                    .lock()
+                    .expect("test lock")
+                    .take()
+                    .expect("a scripted transport answers one request");
+                let mut headers = HeaderMap::new();
+                headers.insert(
+                    evren_policy::http::header::CONTENT_TYPE,
+                    evren_policy::http::header::HeaderValue::from_static(self.content_type),
+                );
+                Ok(TransportStream {
+                    status: self.status,
+                    headers,
+                    body: Box::new(ScriptedBody { steps }),
+                })
+            })
+        }
+    }
+
+    struct ScriptedBody {
+        steps: VecDeque<Step>,
+    }
+
+    impl BodyStream for ScriptedBody {
+        fn next_chunk(&mut self) -> ChunkFuture<'_> {
+            Box::pin(async move {
+                loop {
+                    match self.steps.pop_front() {
+                        None => return Ok(None),
+                        Some(Step::Chunk(bytes)) => return Ok(Some(bytes)),
+                        Some(Step::Fail) => return Err(TransportError::ResponseRead),
+                        Some(Step::Hang) => std::future::pending::<()>().await,
+                        Some(Step::Delay(wait)) => tokio::time::sleep(wait).await,
+                    }
+                }
             })
         }
     }
