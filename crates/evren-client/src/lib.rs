@@ -8,4 +8,5 @@ pub mod models;
 pub mod quota;
 mod sse;
 pub mod terms;
+pub mod tool_calls;
 mod transport;

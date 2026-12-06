@@ -16,8 +16,9 @@
 //! A stream only ends cleanly when the `[DONE]` sentinel arrives. A closed
 //! connection, a read error, or a timeout before that is reported as an error,
 //! never as a normal end, so a cut-off answer cannot be mistaken for a full
-//! one. Tool call fragments are passed through untouched; assembling them is
-//! a separate step.
+//! one. Tool call fragments are passed through untouched; they are put
+//! together by [`crate::tool_calls`]. A fragment without an `index` is a
+//! malformed stream, because the position in a chunk cannot identify a call.
 //!
 //! No `Debug` or error output contains message text, stream content, or the
 //! API key.
@@ -409,6 +410,12 @@ impl ChatStream {
         self.remaining_tokens
     }
 
+    /// True once the `[DONE]` sentinel was read. A failed or cut-off stream is
+    /// never done.
+    pub fn is_done(&self) -> bool {
+        matches!(self.state, State::Done)
+    }
+
     /// Returns the next chunk, `Ok(None)` after the `[DONE]` sentinel, or an
     /// error. After an error every further call returns the same error.
     pub async fn next_delta(&mut self) -> Result<Option<ChatDelta>, ChatError> {
@@ -544,23 +551,24 @@ fn interpret(data: &str) -> Result<Parsed, ChatError> {
     };
     let delta = choice.delta.unwrap_or_default();
 
+    // The index is the only thing that ties a fragment to its call. Guessing
+    // it from the position in the chunk could glue two calls together, so a
+    // fragment without one makes the stream malformed.
     let tool_calls = delta
         .tool_calls
         .unwrap_or_default()
         .into_iter()
-        .enumerate()
-        .map(|(position, call)| {
+        .map(|call| {
+            let index = call.index.ok_or(ChatError::Malformed)?;
             let function = call.function;
-            ToolCallDelta {
-                index: call
-                    .index
-                    .unwrap_or_else(|| u32::try_from(position).unwrap_or(u32::MAX)),
+            Ok(ToolCallDelta {
+                index,
                 id: non_empty(call.id),
                 name: non_empty(function.as_ref().and_then(|function| function.name.clone())),
                 arguments: non_empty(function.and_then(|function| function.arguments)),
-            }
+            })
         })
-        .collect::<Vec<_>>();
+        .collect::<Result<Vec<_>, ChatError>>()?;
 
     let parsed = ChatDelta {
         content: non_empty(delta.content),
@@ -1288,6 +1296,38 @@ mod tests {
         assert_eq!(stream.next_delta().await, Err(ChatError::Interrupted));
         assert!(dropped.load(std::sync::atomic::Ordering::SeqCst));
         assert_eq!(stream.next_delta().await, Err(ChatError::Interrupted));
+    }
+
+    #[tokio::test]
+    async fn only_the_done_sentinel_makes_a_stream_done() {
+        let (client, _) = scripted(vec![
+            Step::Chunk(chunk(json!({ "content": "x" }))),
+            Step::Chunk(sse("[DONE]")),
+        ]);
+        let mut stream = client.chat_stream(&request()).await.unwrap();
+        assert!(!stream.is_done());
+        assert!(stream.next_delta().await.unwrap().is_some());
+        assert!(!stream.is_done());
+        assert_eq!(stream.next_delta().await, Ok(None));
+        assert!(stream.is_done());
+
+        let (client, _) = scripted(vec![Step::Chunk(chunk(json!({ "content": "x" })))]);
+        let mut stream = client.chat_stream(&request()).await.unwrap();
+        let (_, end) = collect(&mut stream).await;
+        assert_eq!(end, Err(ChatError::Interrupted));
+        assert!(!stream.is_done());
+    }
+
+    #[tokio::test]
+    async fn a_tool_call_fragment_without_an_index_is_malformed() {
+        let (client, _) = scripted(vec![
+            Step::Chunk(chunk(json!({ "tool_calls": [
+                { "id": "call_1", "function": { "name": "read", "arguments": "{}" } }
+            ] }))),
+            Step::Chunk(sse("[DONE]")),
+        ]);
+        let mut stream = client.chat_stream(&request()).await.unwrap();
+        assert_eq!(stream.next_delta().await, Err(ChatError::Malformed));
     }
 
     #[test]

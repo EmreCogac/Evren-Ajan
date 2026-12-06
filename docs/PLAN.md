@@ -42,7 +42,7 @@ Bu dosya projenin faz faz yol haritasıdır. Her faz bitmeden bir sonrakine geç
 - [x] `/v1/models`, `/v1/models/{id}`, `/v1/quota`
 - [x] Terms akışı: status → text → kullanıcı onayı → accept
 - [x] `/v1/chat/completions` SSE istemcisi (`reasoning` / `reasoning_content`, keep-alive yorumlarını atlama, 120 sn zaman aşımı)
-- [ ] Araç çağrısı (tool calls) ayrıştırma
+- [x] Araç çağrısı (tool calls) ayrıştırma
 - [ ] Hata tipleri `error.code` üzerinden; `Retry-After` desteği; `execution_unknown` için tekrar denememe
 - [ ] `keyring` ile anahtar saklama
 - [ ] `wiremock` ile testler
