@@ -156,7 +156,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T1.2, T1.3, T1.6, T1.7, T1.15
   - Bitti sayılır: Tüm istekler `policy` istemcisinden geçiyor; yalnızca tek kimlik başlığı gönderiliyor; üç uç nokta `wiremock` ile testli.
 
-- [~] **T1.9** — Akıştaki araç çağrısı (tool call) parçalarını birleştirme — Ajan: claude-code/sonnet-5.5 · 2026-12-07
+- [x] **T1.9** — Akıştaki araç çağrısı (tool call) parçalarını birleştirme — Ajan: claude-code/sonnet-5.5 · 2026-12-07 · 093f7ff9e0c8dd1a4b45a641c6ad9bb2526c49f3
   - Yer: `crates/evren-client/src/tool_calls.rs`
   - Bağımlı: T1.20
   - Bitti sayılır: Parçalı argümanlar, birden fazla çağrı ve bozuk JSON testli; eksik çağrı çalıştırılabilir olarak dönmüyor.
