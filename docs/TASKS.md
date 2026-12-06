@@ -66,6 +66,11 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T0.6
   - Bitti sayılır: Telif satırı ve MIT izin metni `reference/opencode/LICENSE` dosyasından aynen alınmış; projenin OpenCode'u yalnızca referans aldığı belirtilmiş.
 
+- [x] **T0.11** — `README.md` lisans satırını mevcut kök `LICENSE` dosyasına bağla ("hazırlık aşamasındadır" ifadesini kaldır) — Ajan: claude-code/haiku-5.5 · 2026-12-06 · 898d8194881a15fa0349f12cde9b7ef11b274a33
+  - Yer: `README.md`
+  - Bağımlı: T0.2, T0.3
+  - Bitti sayılır: "Lisans dosyası hazırlık aşamasındadır" cümlesi kalkmış; README kök `LICENSE` (MIT) dosyasına doğru bağlanıyor; etkin lisansın depodaki dosya olduğu yazıyor, uygulamanın yayımlandığı iddia edilmiyor; diğer README içeriği aynen korunmuş.
+
 ### Normal
 
 - [x] **T0.6** — OpenCode'u `reference/opencode` altına git submodule olarak ekle — Ajan: emre (manuel) · 2026-12-03 · opencode@20828e9

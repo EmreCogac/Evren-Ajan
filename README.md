@@ -43,7 +43,7 @@ Bu ilkeler projenin tasarım hedefleridir; kodlama sırasında da bu hedefler es
 
 ## Lisans ve referanslar
 
-- Proje MIT lisansıyla yayımlanacaktır. Lisans dosyası hazırlık aşamasındadır.
+- Proje MIT lisansı altındadır. Etkin lisans, depodaki kök [`LICENSE`](LICENSE) dosyasıdır.
 - [OpenCode](https://github.com/anomalyco/opencode) (MIT) bir referans olarak incelenmektedir. OpenCode'un kodu kopyalanmaz; davranışı Rust ile yeniden tasarlanır. Referans kopyası `reference/opencode` klasöründe salt okunur olarak tutulur.
 
 Referans klasörünü indirmek için (isteğe bağlı):
