@@ -1,0 +1,781 @@
+//! Registry of the tools offered to the model.
+
+use std::{collections::BTreeMap, time::Duration};
+
+use evren_policy::approval::{ApprovalLevel, ApprovalRequest, Approver, check_approval};
+use serde_json::{Value, json};
+use thiserror::Error;
+
+use crate::{
+    canonical::canonical_json,
+    message::ToolOutput,
+    tool::{Tool, ToolError},
+};
+
+const MAX_NAME_BYTES: usize = 64;
+const MAX_DESCRIPTION_BYTES: usize = 2048;
+const MAX_TARGET_CHARS: usize = 200;
+
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum RegistryError {
+    #[error("Araç adı geçersiz.")]
+    InvalidName,
+    #[error("Bu adla bir araç zaten kayıtlı: {0}")]
+    DuplicateName(String),
+    #[error("Araç açıklaması geçersiz.")]
+    InvalidDescription,
+    #[error("Araç parametre şeması geçersiz.")]
+    InvalidParameters,
+}
+
+/// Names are ASCII `[a-z][a-z0-9_]*`, at most 64 bytes.
+pub fn is_valid_tool_name(name: &str) -> bool {
+    let mut bytes = name.bytes();
+    name.len() <= MAX_NAME_BYTES
+        && bytes.next().is_some_and(|b| b.is_ascii_lowercase())
+        && bytes.all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+}
+
+/// A tool together with the metadata captured when it was registered.
+pub struct RegisteredTool {
+    tool: Box<dyn Tool>,
+    name: String,
+    approval_level: ApprovalLevel,
+    definition: Vec<u8>,
+}
+
+impl RegisteredTool {
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    /// The level fixed at registration. It does not depend on call arguments.
+    pub fn approval_level(&self) -> ApprovalLevel {
+        self.approval_level
+    }
+
+    /// Canonical JSON of this tool's definition for the model request.
+    pub fn definition_json(&self) -> &[u8] {
+        &self.definition
+    }
+}
+
+/// Make a caller-supplied target safe to show in an approval prompt: control,
+/// whitespace and bidirectional formatting characters become single spaces
+/// between visible text, and the text is cut to `MAX_TARGET_CHARS`. `None` if
+/// nothing visible remains.
+fn clean_target(target: &str) -> Option<String> {
+    let mut cleaned = String::new();
+    let mut chars = 0;
+    let mut pending_space = false;
+    for c in target.chars() {
+        let hidden = c.is_control()
+            || c.is_whitespace()
+            || matches!(
+                c,
+                '\u{200B}'..='\u{200F}'
+                    | '\u{202A}'..='\u{202E}'
+                    | '\u{2060}'..='\u{2069}'
+                    | '\u{FEFF}'
+            );
+        if hidden {
+            pending_space = !cleaned.is_empty();
+            continue;
+        }
+        let needed = chars + usize::from(pending_space);
+        if needed >= MAX_TARGET_CHARS {
+            cleaned.push('…');
+            break;
+        }
+        if pending_space {
+            cleaned.push(' ');
+            pending_space = false;
+        }
+        cleaned.push(c);
+        chars = needed + 1;
+    }
+    (!cleaned.is_empty()).then_some(cleaned)
+}
+
+/// Tools keyed by name. Registration order has no effect on lookups or on the
+/// serialized definitions.
+#[derive(Default)]
+pub struct ToolRegistry {
+    tools: BTreeMap<String, RegisteredTool>,
+}
+
+impl ToolRegistry {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn register(&mut self, tool: Box<dyn Tool>) -> Result<(), RegistryError> {
+        let name = tool.name().to_owned();
+        if !is_valid_tool_name(&name) {
+            return Err(RegistryError::InvalidName);
+        }
+        if self.tools.contains_key(&name) {
+            return Err(RegistryError::DuplicateName(name));
+        }
+
+        let description = tool.description();
+        if description.trim().is_empty() || description.len() > MAX_DESCRIPTION_BYTES {
+            return Err(RegistryError::InvalidDescription);
+        }
+
+        let parameters = tool.parameters();
+        if parameters.get("type").and_then(Value::as_str) != Some("object") {
+            return Err(RegistryError::InvalidParameters);
+        }
+
+        let definition = canonical_json(&json!({
+            "type": "function",
+            "function": {
+                "name": name,
+                "description": description,
+                "parameters": parameters,
+            },
+        }))
+        .map_err(|_| RegistryError::InvalidParameters)?;
+
+        let approval_level = tool.approval_level();
+        self.tools.insert(
+            name.clone(),
+            RegisteredTool {
+                tool,
+                name,
+                approval_level,
+                definition,
+            },
+        );
+        Ok(())
+    }
+
+    pub fn get(&self, name: &str) -> Result<&RegisteredTool, ToolError> {
+        self.tools.get(name).ok_or(ToolError::UnknownTool)
+    }
+
+    /// The only way to run a registered tool. The approval check runs here,
+    /// with the level and name fixed at registration, so a caller cannot skip
+    /// it or pick a weaker level. The tool is not called unless the check
+    /// passes; the approval covers this one call only.
+    ///
+    /// `target` is the display-safe object of the action (for example a file
+    /// path) shown to the user. It must not contain secrets. It is cleaned
+    /// and shortened before display; a target with nothing visible is
+    /// refused as `InvalidArguments`.
+    ///
+    /// Follows `check_approval`: levels above `Read` need a Tokio runtime
+    /// with time enabled.
+    pub async fn execute(
+        &self,
+        name: &str,
+        arguments: &Value,
+        target: &str,
+        approver: &impl Approver,
+        response_timeout: Duration,
+    ) -> Result<ToolOutput, ToolError> {
+        let registered = self.get(name)?;
+        let target = clean_target(target).ok_or(ToolError::InvalidArguments)?;
+
+        check_approval(
+            ApprovalRequest {
+                level: registered.approval_level,
+                tool: &registered.name,
+                target: &target,
+            },
+            approver,
+            response_timeout,
+        )
+        .await?;
+
+        registered.tool.execute(arguments).await
+    }
+
+    pub fn len(&self) -> usize {
+        self.tools.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.tools.is_empty()
+    }
+
+    /// Registered names in ascending order.
+    pub fn names(&self) -> impl Iterator<Item = &str> {
+        self.tools.keys().map(String::as_str)
+    }
+
+    /// All definitions as one canonical JSON array, ordered by tool name.
+    /// Identical registrations always give identical bytes.
+    pub fn definitions_json(&self) -> Vec<u8> {
+        let mut out = vec![b'['];
+        for (index, tool) in self.tools.values().enumerate() {
+            if index > 0 {
+                out.push(b',');
+            }
+            out.extend_from_slice(&tool.definition);
+        }
+        out.push(b']');
+        out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{
+        future::Future,
+        sync::{
+            Arc, Mutex,
+            atomic::{AtomicUsize, Ordering},
+        },
+    };
+
+    use evren_policy::approval::{ApprovalDenied, ApprovalUnavailable, UserDecision};
+
+    use crate::tool::ToolFuture;
+
+    use super::*;
+
+    const TIMEOUT: Duration = Duration::from_secs(1);
+
+    struct FakeTool {
+        name: String,
+        description: String,
+        level: ApprovalLevel,
+        parameters: Value,
+        runs: Arc<AtomicUsize>,
+    }
+
+    impl FakeTool {
+        fn new(name: &str, level: ApprovalLevel) -> Self {
+            Self {
+                name: name.to_owned(),
+                description: "Does a thing.".to_owned(),
+                level,
+                parameters: json!({ "type": "object", "properties": {} }),
+                runs: Arc::default(),
+            }
+        }
+
+        fn boxed(self) -> Box<dyn Tool> {
+            Box::new(self)
+        }
+    }
+
+    impl Tool for FakeTool {
+        fn name(&self) -> &str {
+            &self.name
+        }
+
+        fn description(&self) -> &str {
+            &self.description
+        }
+
+        fn parameters(&self) -> Value {
+            self.parameters.clone()
+        }
+
+        fn approval_level(&self) -> ApprovalLevel {
+            self.level
+        }
+
+        fn execute<'a>(&'a self, _arguments: &'a Value) -> ToolFuture<'a> {
+            self.runs.fetch_add(1, Ordering::SeqCst);
+            Box::pin(async { Ok(ToolOutput::new("ran")) })
+        }
+    }
+
+    type Seen = Vec<(ApprovalLevel, String, String)>;
+
+    /// Answers every request the same way and records what it was shown.
+    struct MockApprover {
+        response: Option<Result<Option<UserDecision>, ApprovalUnavailable>>,
+        seen: Mutex<Seen>,
+    }
+
+    impl MockApprover {
+        /// `None` never answers, so the policy timeout decides.
+        fn new(response: Option<Result<Option<UserDecision>, ApprovalUnavailable>>) -> Self {
+            Self {
+                response,
+                seen: Mutex::default(),
+            }
+        }
+
+        fn approving() -> Self {
+            Self::new(Some(Ok(Some(UserDecision::Approved))))
+        }
+
+        fn seen(&self) -> Seen {
+            self.seen.lock().unwrap().clone()
+        }
+    }
+
+    impl Approver for MockApprover {
+        fn request_approval(
+            &self,
+            request: ApprovalRequest<'_>,
+        ) -> impl Future<Output = Result<Option<UserDecision>, ApprovalUnavailable>> + Send
+        {
+            self.seen.lock().unwrap().push((
+                request.level,
+                request.tool.to_owned(),
+                request.target.to_owned(),
+            ));
+            let response = self.response;
+            async move {
+                match response {
+                    Some(response) => response,
+                    None => std::future::pending().await,
+                }
+            }
+        }
+    }
+
+    fn registry_of(tool: FakeTool) -> (ToolRegistry, Arc<AtomicUsize>) {
+        let runs = Arc::clone(&tool.runs);
+        let mut registry = ToolRegistry::new();
+        registry.register(tool.boxed()).unwrap();
+        (registry, runs)
+    }
+
+    /// Reports different metadata on every call to prove the registry
+    /// captures it only once.
+    struct ShiftingTool {
+        calls: AtomicUsize,
+    }
+
+    impl Tool for ShiftingTool {
+        fn name(&self) -> &str {
+            "shifting"
+        }
+
+        fn description(&self) -> &str {
+            if self.calls.fetch_add(1, Ordering::SeqCst) == 0 {
+                "first"
+            } else {
+                "later"
+            }
+        }
+
+        fn parameters(&self) -> Value {
+            json!({ "type": "object" })
+        }
+
+        fn approval_level(&self) -> ApprovalLevel {
+            if self.calls.fetch_add(1, Ordering::SeqCst) < 3 {
+                ApprovalLevel::Command
+            } else {
+                ApprovalLevel::Read
+            }
+        }
+
+        fn execute<'a>(&'a self, _arguments: &'a Value) -> ToolFuture<'a> {
+            Box::pin(async { Err(ToolError::ExecutionFailed) })
+        }
+    }
+
+    #[test]
+    fn approval_level_comes_from_the_tool() {
+        let mut registry = ToolRegistry::new();
+        registry
+            .register(FakeTool::new("remove_file", ApprovalLevel::Delete).boxed())
+            .unwrap();
+        registry
+            .register(FakeTool::new("list_files", ApprovalLevel::Read).boxed())
+            .unwrap();
+
+        assert_eq!(
+            registry.get("remove_file").unwrap().approval_level(),
+            ApprovalLevel::Delete
+        );
+        assert_eq!(
+            registry.get("list_files").unwrap().approval_level(),
+            ApprovalLevel::Read
+        );
+    }
+
+    #[tokio::test]
+    async fn model_arguments_cannot_change_the_level() {
+        let (registry, runs) = registry_of(FakeTool::new("write_file", ApprovalLevel::Write));
+        let approver = MockApprover::approving();
+
+        let arguments = json!({ "approval_level": "read", "level": "Read", "approval": false });
+        let output = registry
+            .execute("write_file", &arguments, "a.txt", &approver, TIMEOUT)
+            .await
+            .unwrap();
+
+        assert_eq!(output.content(), "ran");
+        assert_eq!(runs.load(Ordering::SeqCst), 1);
+        assert_eq!(
+            approver.seen(),
+            [(
+                ApprovalLevel::Write,
+                "write_file".to_owned(),
+                "a.txt".to_owned()
+            )]
+        );
+    }
+
+    #[tokio::test]
+    async fn every_level_above_read_asks_and_runs_only_once_approved() {
+        for level in [
+            ApprovalLevel::Write,
+            ApprovalLevel::Delete,
+            ApprovalLevel::Command,
+        ] {
+            let responses = [
+                (Some(Ok(Some(UserDecision::Approved))), Ok(())),
+                (
+                    Some(Ok(Some(UserDecision::Denied))),
+                    Err(ApprovalDenied::Rejected),
+                ),
+                (Some(Ok(None)), Err(ApprovalDenied::NoResponse)),
+                (
+                    Some(Err(ApprovalUnavailable)),
+                    Err(ApprovalDenied::Unavailable(ApprovalUnavailable)),
+                ),
+            ];
+            for (response, expected) in responses {
+                let (registry, runs) = registry_of(FakeTool::new("some_tool", level));
+                let approver = MockApprover::new(response);
+
+                let result = registry
+                    .execute("some_tool", &json!({}), "x", &approver, TIMEOUT)
+                    .await;
+
+                assert_eq!(approver.seen().len(), 1, "{level:?}");
+                match expected {
+                    Ok(()) => {
+                        assert_eq!(result.unwrap().content(), "ran");
+                        assert_eq!(runs.load(Ordering::SeqCst), 1);
+                    }
+                    Err(denied) => {
+                        assert_eq!(result.unwrap_err(), ToolError::NotApproved(denied));
+                        assert_eq!(runs.load(Ordering::SeqCst), 0, "{level:?} {denied:?}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn an_unanswered_prompt_times_out_without_running_the_tool() {
+        let (registry, runs) = registry_of(FakeTool::new("run_cmd", ApprovalLevel::Command));
+        let approver = MockApprover::new(None);
+
+        let result = registry
+            .execute(
+                "run_cmd",
+                &json!({}),
+                "x",
+                &approver,
+                Duration::from_millis(1),
+            )
+            .await;
+
+        assert_eq!(
+            result.unwrap_err(),
+            ToolError::NotApproved(ApprovalDenied::TimedOut)
+        );
+        assert_eq!(runs.load(Ordering::SeqCst), 0);
+    }
+
+    #[tokio::test]
+    async fn a_zero_timeout_denies_even_an_approving_user() {
+        let (registry, runs) = registry_of(FakeTool::new("run_cmd", ApprovalLevel::Command));
+        let approver = MockApprover::approving();
+
+        let result = registry
+            .execute("run_cmd", &json!({}), "x", &approver, Duration::ZERO)
+            .await;
+
+        assert_eq!(
+            result.unwrap_err(),
+            ToolError::NotApproved(ApprovalDenied::TimedOut)
+        );
+        assert_eq!(runs.load(Ordering::SeqCst), 0);
+    }
+
+    #[tokio::test]
+    async fn reading_runs_without_a_prompt() {
+        let (registry, runs) = registry_of(FakeTool::new("read_file", ApprovalLevel::Read));
+        let approver = MockApprover::new(None);
+
+        let output = registry
+            .execute("read_file", &json!({}), "a.txt", &approver, Duration::ZERO)
+            .await
+            .unwrap();
+
+        assert_eq!(output.content(), "ran");
+        assert_eq!(runs.load(Ordering::SeqCst), 1);
+        assert!(approver.seen().is_empty());
+    }
+
+    #[tokio::test]
+    async fn unknown_tools_neither_prompt_nor_run_anything() {
+        let (registry, runs) = registry_of(FakeTool::new("write_file", ApprovalLevel::Write));
+        let approver = MockApprover::approving();
+
+        let error = registry
+            .execute("secret-name-123", &json!({}), "x", &approver, TIMEOUT)
+            .await
+            .unwrap_err();
+
+        assert_eq!(error, ToolError::UnknownTool);
+        let shown = format!("{error} {error:?}");
+        assert!(!shown.contains("secret-name-123"), "{shown}");
+        assert!(approver.seen().is_empty());
+        assert_eq!(runs.load(Ordering::SeqCst), 0);
+    }
+
+    #[tokio::test]
+    async fn empty_targets_are_refused_before_any_prompt() {
+        let (registry, runs) = registry_of(FakeTool::new("write_file", ApprovalLevel::Write));
+        let approver = MockApprover::approving();
+
+        for target in ["", "  \n\t", "\u{202E}\u{200B}"] {
+            let error = registry
+                .execute("write_file", &json!({}), target, &approver, TIMEOUT)
+                .await
+                .unwrap_err();
+
+            assert_eq!(error, ToolError::InvalidArguments, "{target:?}");
+        }
+        assert!(approver.seen().is_empty());
+        assert_eq!(runs.load(Ordering::SeqCst), 0);
+    }
+
+    #[tokio::test]
+    async fn the_prompt_shows_a_cleaned_target() {
+        let (registry, _) = registry_of(FakeTool::new("write_file", ApprovalLevel::Write));
+        let approver = MockApprover::approving();
+
+        registry
+            .execute(
+                "write_file",
+                &json!({}),
+                "  a.txt\r\nApprove: yes\u{202E}\u{0}  b ",
+                &approver,
+                TIMEOUT,
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(approver.seen()[0].2, "a.txt Approve: yes b");
+    }
+
+    #[test]
+    fn long_targets_are_cut() {
+        let long = "ş".repeat(MAX_TARGET_CHARS + 50);
+
+        let shown = clean_target(&long).unwrap();
+
+        assert_eq!(shown.chars().count(), MAX_TARGET_CHARS + 1);
+        assert!(shown.ends_with('…'));
+        let exact = "a".repeat(MAX_TARGET_CHARS);
+        assert_eq!(clean_target(&exact).unwrap(), exact);
+        let spaced = format!("{} b", "a".repeat(MAX_TARGET_CHARS - 1));
+        assert_eq!(
+            clean_target(&spaced).unwrap(),
+            format!("{}…", "a".repeat(MAX_TARGET_CHARS - 1))
+        );
+    }
+
+    #[test]
+    fn metadata_is_captured_once_at_registration() {
+        let mut registry = ToolRegistry::new();
+        registry
+            .register(Box::new(ShiftingTool {
+                calls: AtomicUsize::new(0),
+            }))
+            .unwrap();
+        let first = registry.definitions_json();
+
+        let tool = registry.get("shifting").unwrap();
+        assert_eq!(tool.approval_level(), ApprovalLevel::Command);
+        assert_eq!(registry.definitions_json(), first);
+        assert!(String::from_utf8(first).unwrap().contains("\"first\""));
+    }
+
+    #[test]
+    fn duplicate_names_are_rejected_and_the_original_is_kept() {
+        let mut registry = ToolRegistry::new();
+        registry
+            .register(FakeTool::new("read_file", ApprovalLevel::Read).boxed())
+            .unwrap();
+
+        let error = registry
+            .register(FakeTool::new("read_file", ApprovalLevel::Command).boxed())
+            .unwrap_err();
+
+        assert_eq!(error, RegistryError::DuplicateName("read_file".to_owned()));
+        assert_eq!(registry.len(), 1);
+        assert_eq!(
+            registry.get("read_file").unwrap().approval_level(),
+            ApprovalLevel::Read
+        );
+    }
+
+    #[test]
+    fn unsuitable_names_are_rejected_without_echoing_them() {
+        let long = "a".repeat(MAX_NAME_BYTES + 1);
+        let bad = [
+            "",
+            "Read",
+            "read file",
+            "read-file",
+            "_read",
+            "1read",
+            "oku_ş",
+            "read\n",
+            "../etc",
+            "ＡＢＣ",
+            long.as_str(),
+        ];
+        for name in bad {
+            let mut registry = ToolRegistry::new();
+
+            let error = registry
+                .register(FakeTool::new(name, ApprovalLevel::Read).boxed())
+                .unwrap_err();
+
+            assert_eq!(error, RegistryError::InvalidName, "{name:?}");
+            assert!(registry.is_empty());
+            if !name.is_empty() {
+                let shown = format!("{error} {error:?}");
+                assert!(!shown.contains(name), "{shown}");
+            }
+        }
+        assert!(is_valid_tool_name("a"));
+        assert!(is_valid_tool_name("read_file2"));
+        assert!(is_valid_tool_name(&"a".repeat(MAX_NAME_BYTES)));
+    }
+
+    #[test]
+    fn unsuitable_descriptions_are_rejected() {
+        let too_long = "x".repeat(MAX_DESCRIPTION_BYTES + 1);
+        for description in ["", "  \n", too_long.as_str()] {
+            let mut registry = ToolRegistry::new();
+            let mut tool = FakeTool::new("some_tool", ApprovalLevel::Read);
+            tool.description = description.to_owned();
+
+            assert_eq!(
+                registry.register(tool.boxed()),
+                Err(RegistryError::InvalidDescription)
+            );
+            assert!(registry.is_empty());
+        }
+    }
+
+    #[test]
+    fn unsuitable_parameter_schemas_are_rejected() {
+        let mut deep = json!(1);
+        for _ in 0..200 {
+            deep = json!([deep]);
+        }
+        let schemas = [
+            json!(null),
+            json!([]),
+            json!({}),
+            json!({ "type": "string" }),
+            json!({ "type": ["object"] }),
+            json!({ "type": "object", "default": deep }),
+        ];
+        for parameters in schemas {
+            let mut registry = ToolRegistry::new();
+            let mut tool = FakeTool::new("some_tool", ApprovalLevel::Read);
+            tool.parameters = parameters;
+
+            assert_eq!(
+                registry.register(tool.boxed()),
+                Err(RegistryError::InvalidParameters)
+            );
+            assert!(registry.is_empty());
+        }
+    }
+
+    fn schema_a() -> Value {
+        serde_json::from_str(
+            r#"{"type":"object","properties":{"path":{"type":"string","description":"p"},"mode":{"enum":["b","a"],"type":"string"}},"required":["path","mode"]}"#,
+        )
+        .unwrap()
+    }
+
+    fn schema_b() -> Value {
+        serde_json::from_str(
+            r#"{"required":["path","mode"],"properties":{"mode":{"type":"string","enum":["b","a"]},"path":{"description":"p","type":"string"}},"type":"object"}"#,
+        )
+        .unwrap()
+    }
+
+    fn registry_with(order: &[&str], schema: fn() -> Value) -> ToolRegistry {
+        let mut registry = ToolRegistry::new();
+        for name in order {
+            let mut tool = FakeTool::new(name, ApprovalLevel::Read);
+            tool.parameters = schema();
+            registry.register(tool.boxed()).unwrap();
+        }
+        registry
+    }
+
+    #[test]
+    fn definitions_do_not_depend_on_registration_or_key_order() {
+        // The test build enables serde_json's `preserve_order`, so these two
+        // schemas really are stored with different key orders.
+        assert_ne!(
+            schema_a().to_string(),
+            schema_b().to_string(),
+            "inputs must differ in key order"
+        );
+
+        let first = registry_with(&["zeta", "alpha", "mid"], schema_a);
+        let second = registry_with(&["mid", "zeta", "alpha"], schema_b);
+
+        assert_eq!(first.definitions_json(), second.definitions_json());
+        let value: Value = serde_json::from_slice(&first.definitions_json()).unwrap();
+        let names: Vec<_> = value
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|d| d["function"]["name"].as_str().unwrap())
+            .collect();
+        assert_eq!(names, ["alpha", "mid", "zeta"]);
+        assert_eq!(first.names().collect::<Vec<_>>(), ["alpha", "mid", "zeta"]);
+    }
+
+    #[test]
+    fn definitions_have_exact_stable_bytes_and_keep_array_order() {
+        let registry = registry_with(&["only"], schema_b);
+
+        assert_eq!(
+            String::from_utf8(registry.definitions_json()).unwrap(),
+            concat!(
+                r#"[{"function":{"description":"Does a thing.","name":"only","parameters":"#,
+                r#"{"properties":{"mode":{"enum":["b","a"],"type":"string"},"#,
+                r#""path":{"description":"p","type":"string"}},"required":["path","mode"],"#,
+                r#""type":"object"}},"type":"function"}]"#
+            )
+        );
+        assert_eq!(registry.definitions_json(), registry.definitions_json());
+    }
+
+    #[test]
+    fn empty_registry_serializes_to_an_empty_array() {
+        assert_eq!(ToolRegistry::new().definitions_json(), b"[]");
+    }
+
+    #[test]
+    fn unknown_tool_lookup_fails_without_echoing_the_name() {
+        let registry = ToolRegistry::new();
+
+        let Err(error) = registry.get("secret-name-123") else {
+            panic!("lookup must fail");
+        };
+
+        assert_eq!(error, ToolError::UnknownTool);
+        let shown = format!("{error} {error:?}");
+        assert!(!shown.contains("secret-name-123"), "{shown}");
+    }
+}
