@@ -198,7 +198,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T0.8
   - Bitti sayılır: Windows ve Linux yönetici yolları `cfg` ile ayrılmış; yönetici kilidi her zaman kazanıyor; dosya yoksa mod `secure`; bozuk yönetici dosyası güvenli tarafta kalıyor; testli.
 
-- [~] **T1.15** — Host allowlist'li tek HTTP istemcisi — Ajan: codex/gpt-6.2-sol · 2026-12-06
+- [!] **T1.15** — Host allowlist'li tek HTTP istemcisi — Ajan: codex/gpt-6.2-sol · 2026-12-06 · 28cea056083f99108eec2b793ab183985711c5ed
   - Yer: `crates/policy/src/http.rs`
   - Bağımlı: T1.14
   - Bitti sayılır: Liste dışı istek ağa çıkmadan reddediliyor; yönlendirmeler de denetleniyor; güvenli modda yalnızca EVREN'e HTTPS; `reqwest` rustls; alt alan adı ve URL hileleri testli.
