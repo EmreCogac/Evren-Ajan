@@ -97,7 +97,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
 
 ### Orta
 
-- [!] **T0.8** — Faz 0 kapanışı: doğrula, `PLAN.md` ve `AGENTS.md` faz tablosunu güncelle, Faz 1'i aktif yap — Ajan: opencode/deepseek-v4.1-flash · 2026-12-06 · cd3ac2c9e488dcb1e1b78b9c890fa455871cbcb7
+- [x] **T0.8** — Faz 0 kapanışı: doğrula, `PLAN.md` ve `AGENTS.md` faz tablosunu güncelle, Faz 1'i aktif yap — Ajan: opencode/deepseek-v4.1-flash · 2026-12-06 · cd3ac2c9e488dcb1e1b78b9c890fa455871cbcb7
   - Yer: `docs/PLAN.md`, `AGENTS.md`, `docs/TASKS.md`
   - Bağımlı: T0.1, T0.2, T0.3, T0.5, T0.6, T0.7, T0.9, T0.10
   - Not: T0.4 (`SECURITY.md`) önkoşulu 2026-12-06 kullanıcı kararıyla açık devredildi; `SECURITY.md` kutusu açıkken kalan Faz 0 ölçütleri doğrulanacak.
