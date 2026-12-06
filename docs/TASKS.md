@@ -134,7 +134,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T0.8
   - Bitti sayılır: İstem her çağrıda bayt bayt aynı (tarih, kullanıcı adı gibi değişken içermiyor); projeyi resmi gibi tanıtmıyor; testli.
 
-- [ ] **T1.31** — Uzun araç çıktısını sınırlama (satır ve bayt üst sınırı)
+- [~] **T1.31** — Uzun araç çıktısını sınırlama (satır ve bayt üst sınırı) — Ajan: codex/gpt-5.6-luna · 2026-12-06
   - Yer: `crates/core/src/output.rs`
   - Bağımlı: T0.8
   - Bitti sayılır: Sınır aşılınca çıktı kırpılıyor ve kırpıldığı belirtiliyor; UTF-8 karakteri bölünmüyor; tam çıktı diske yazılmıyor; testli.
