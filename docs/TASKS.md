@@ -228,7 +228,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T1.1, T1.8
   - Bitti sayılır: `reasoning` ve `reasoning_content` okunuyor; `:` satırları atlanıyor; okuma zaman aşımı en az 120 sn; düşünen modellerde `max_tokens` en az 2048; bölünmüş parçalar, kopan akış ve `<think>` kaçışı testli.
 
-- [ ] **T1.21** — Tekrar deneme kuralları ve `GET /v1/requests/{id}` durum sorgusu
+- [~] **T1.21** — Tekrar deneme kuralları ve `GET /v1/requests/{id}` durum sorgusu — Ajan: claude-code/sonnet-5.5 · 2026-12-07
   - Yer: `crates/evren-client/src/retry.rs`
   - Bağımlı: T1.8, T1.20
   - Bitti sayılır: `429` `Retry-After` kadar bekliyor; `model_capacity_exhausted` / `service_busy` sınırlı sayıda deneniyor; `execution_unknown` asla otomatik tekrar edilmiyor; testli.
