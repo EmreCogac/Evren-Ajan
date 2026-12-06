@@ -109,7 +109,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
 
 ### Kolay
 
-- [~] **T1.1** — İçerikteki `<think>` / `</think>` etiketlerini kaçışlayan fonksiyon — Ajan: codex/gpt-6-luna · 2026-12-06
+- [x] **T1.1** — İçerikteki `<think>` / `</think>` etiketlerini kaçışlayan fonksiyon — Ajan: codex/gpt-6-luna · 2026-12-06 · 40a94b19ab1a33e54bb19aa4c3b078918791d9c3
   - Yer: `crates/evren-client/src/escape.rs`
   - Bağımlı: T0.8
   - Bitti sayılır: Açılış ve kapanış etiketleri `AGENTS.md` §6'ya uygun kaçışlanıyor; etiketsiz metin değişmiyor; birim testleri var.
