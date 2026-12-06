@@ -151,7 +151,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T0.8
   - Bitti sayılır: `evren_llm_` kabul, `evren_plt_` ve diğerleri anlaşılır hatayla ret; `Debug` çıktısı ve hata mesajları anahtarı içermiyor; testli.
 
-- [~] **T1.8** — İstemci temeli ve `/v1/models`, `/v1/models/{id}`, `/v1/quota` — Ajan: opencode/deepseek-v4.1-flash · 2026-12-06
+- [x] **T1.8** — İstemci temeli ve `/v1/models`, `/v1/models/{id}`, `/v1/quota` — Ajan: opencode/deepseek-v4.1-flash · 2026-12-06 · 6f7021773692b98cee8abc6755752995d2136148
   - Yer: `crates/evren-client/src/`
   - Bağımlı: T1.2, T1.3, T1.6, T1.7, T1.15
   - Bitti sayılır: Tüm istekler `policy` istemcisinden geçiyor; yalnızca tek kimlik başlığı gönderiliyor; üç uç nokta `wiremock` ile testli.
