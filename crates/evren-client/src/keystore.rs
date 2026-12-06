@@ -145,7 +145,7 @@ fn native_backend() -> Result<KeyStore, KeyStoreError> {
 #[cfg(target_os = "linux")]
 fn native_backend() -> Result<KeyStore, KeyStoreError> {
     KeyStore::from_store(
-        zbus_secret_service_keyring_store::Store::new().map(|store| store as Arc<CredentialStore>),
+        dbus_secret_service_keyring_store::Store::new().map(|store| store as Arc<CredentialStore>),
         HashMap::new(),
     )
 }
