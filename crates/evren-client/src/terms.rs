@@ -15,21 +15,14 @@
 //!   the user has answered, the flow fails with
 //!   [`TermsError::VersionChanged`] and sends nothing.
 //!
-//! # Response shapes (assumptions)
+//! # Response fields
 //!
-//! `AGENTS.md` documents the three endpoints and the `{"version": n}` request
-//! body, but not the response bodies, and no verifiable EVREN documentation
-//! is available in this repository. The parser therefore assumes the
-//! smallest shape that makes the flow possible, and fails closed (no consent
-//! prompt, no `accept`) when a body does not match:
+//! The [published gateway examples][gateway-examples] use `current_version`
+//! and `accepted` for status, `version` and `content` for the terms text, and
+//! `accepted_version` to confirm acceptance. The latter must match the
+//! version the user approved. Response bodies are never stored in errors or logs.
 //!
-//! - status: JSON object with an integer `version`, and a boolean `accepted`
-//!   (missing means `false`, so a surprising reply can only cause an extra
-//!   prompt, never a skipped one);
-//! - text: JSON object with an integer `version` and a string `text`.
-//!
-//! Response bodies are never stored in errors or logs. Replace these
-//! assumptions once the gateway's real shapes are confirmed.
+//! [gateway-examples]: https://github.com/zakcali/evren-chat/blob/main/evren-api-documentation.txt
 
 use std::fmt;
 use std::future::Future;
@@ -139,6 +132,12 @@ pub enum TermsError {
     #[error("EVREN'in kullanım şartları yanıtı anlaşılamadı. Onay verilmedi.")]
     InvalidResponse,
 
+    /// The gateway did not confirm the version after the consent was sent.
+    #[error(
+        "EVREN, onaylanan sürümü doğrulamadı. Yeniden onaylamadan önce kullanım şartlarının durumunu kontrol et."
+    )]
+    AcceptanceUnconfirmed,
+
     /// The terms version changed before the answer could be applied.
     #[error(
         "Kullanım şartları sen okurken değişti. Onay gönderilmedi; yeni metni okuyup yeniden onaylaman gerekir."
@@ -166,15 +165,19 @@ impl From<EvrenError> for TermsError {
 
 #[derive(Deserialize)]
 struct StatusBody {
-    version: u64,
-    #[serde(default)]
+    current_version: u64,
     accepted: bool,
 }
 
 #[derive(Deserialize)]
 struct TextBody {
     version: u64,
-    text: String,
+    content: String,
+}
+
+#[derive(Deserialize)]
+struct AcceptanceBody {
+    accepted_version: u64,
 }
 
 #[derive(Serialize)]
@@ -200,12 +203,12 @@ impl EvrenClient {
         let status = self.fetch_terms_status().await?;
         if status.accepted {
             return Ok(TermsOutcome::AlreadyAccepted {
-                version: status.version,
+                version: status.current_version,
             });
         }
 
         let prompt = self.fetch_terms_text().await?;
-        if prompt.version() != status.version {
+        if prompt.version() != status.current_version {
             return Err(TermsError::VersionChanged);
         }
 
@@ -220,12 +223,12 @@ impl EvrenClient {
         // The user may have read for a long time; confirm the answer still
         // applies to the current version before sending it.
         let latest = self.fetch_terms_status().await?;
-        if latest.version != ticket.version {
+        if latest.current_version != ticket.version {
             return Err(TermsError::VersionChanged);
         }
         if latest.accepted {
             return Ok(TermsOutcome::AlreadyAccepted {
-                version: latest.version,
+                version: latest.current_version,
             });
         }
 
@@ -244,10 +247,10 @@ impl EvrenClient {
         let response = self.get("/terms/text").await?;
         let body: TextBody =
             serde_json::from_slice(&response.body).map_err(|_| TermsError::InvalidResponse)?;
-        if body.text.len() > MAX_TERMS_TEXT_BYTES {
+        if body.content.len() > MAX_TERMS_TEXT_BYTES {
             return Err(TermsError::InvalidResponse);
         }
-        let prompt = TermsPrompt::new(body.version, &body.text);
+        let prompt = TermsPrompt::new(body.version, &body.content);
         if prompt.text().trim().is_empty() {
             return Err(TermsError::InvalidResponse);
         }
@@ -260,7 +263,12 @@ impl EvrenClient {
             version: ticket.version,
         })
         .map_err(|_| TermsError::InvalidResponse)?;
-        self.post_json("/terms/accept", body).await?;
+        let response = self.post_json("/terms/accept", body).await?;
+        let accepted: AcceptanceBody = serde_json::from_slice(&response.body)
+            .map_err(|_| TermsError::AcceptanceUnconfirmed)?;
+        if accepted.accepted_version != ticket.version {
+            return Err(TermsError::AcceptanceUnconfirmed);
+        }
         Ok(())
     }
 }
@@ -343,7 +351,7 @@ mod tests {
             .and(path("/v1/terms/status"))
             .respond_with(
                 ResponseTemplate::new(200)
-                    .set_body_json(json!({ "version": version, "accepted": accepted })),
+                    .set_body_json(json!({ "current_version": version, "accepted": accepted })),
             );
         match times {
             Some(n) => mock.up_to_n_times(n).mount(server).await,
@@ -356,7 +364,7 @@ mod tests {
             .and(path("/v1/terms/text"))
             .respond_with(
                 ResponseTemplate::new(200)
-                    .set_body_json(json!({ "version": version, "text": text })),
+                    .set_body_json(json!({ "version": version, "content": text })),
             )
             .mount(server)
             .await;
@@ -392,7 +400,14 @@ mod tests {
         let server = MockServer::start().await;
         mount_status(&server, 3, false, None).await;
         mount_text(&server, 3, "Madde 1: Örnek şartlar.").await;
-        mount_accept(&server, ResponseTemplate::new(200)).await;
+        mount_accept(
+            &server,
+            ResponseTemplate::new(200).set_body_json(json!({
+                "accepted_version": 3,
+                "accepted_at": "2026-09-15T16:21:24.012042+00:00"
+            })),
+        )
+        .await;
         let consent = ScriptedConsent::new(Reply::Accept);
 
         let outcome = client_for(&server)
@@ -427,6 +442,40 @@ mod tests {
         assert_eq!(
             accept.headers.get("content-type").unwrap(),
             "application/json"
+        );
+    }
+
+    #[tokio::test]
+    async fn unexpected_acceptance_response_is_reported_without_retry() {
+        let server = MockServer::start().await;
+        mount_status(&server, 3, false, None).await;
+        mount_text(&server, 3, "Example terms.").await;
+        mount_accept(
+            &server,
+            ResponseTemplate::new(200).set_body_json(json!({
+                "accepted_version": 4,
+                "accepted_at": LEAK
+            })),
+        )
+        .await;
+        let consent = ScriptedConsent::new(Reply::Accept);
+
+        let error = client_for(&server)
+            .await
+            .run_terms_flow(&consent)
+            .await
+            .unwrap_err();
+
+        assert_eq!(error, TermsError::AcceptanceUnconfirmed);
+        assert_no_leak(&error);
+        assert_eq!(
+            calls(&server).await,
+            [
+                "GET /v1/terms/status",
+                "GET /v1/terms/text",
+                "GET /v1/terms/status",
+                "POST /v1/terms/accept",
+            ]
         );
     }
 
@@ -628,7 +677,8 @@ mod tests {
         let bad_status = [
             ResponseTemplate::new(200).set_body_string(LEAK),
             ResponseTemplate::new(200).set_body_json(json!({ "accepted": false, "x": LEAK })),
-            ResponseTemplate::new(200).set_body_json(json!({ "version": "3", "x": LEAK })),
+            ResponseTemplate::new(200)
+                .set_body_json(json!({ "current_version": "3", "accepted": false, "x": LEAK })),
         ];
         for status in bad_status {
             let server = MockServer::start().await;
@@ -652,11 +702,11 @@ mod tests {
 
         let bad_text = [
             ResponseTemplate::new(200).set_body_string(LEAK),
-            ResponseTemplate::new(200).set_body_json(json!({ "text": LEAK })),
+            ResponseTemplate::new(200).set_body_json(json!({ "content": LEAK })),
             ResponseTemplate::new(200).set_body_json(json!({ "version": 3 })),
-            ResponseTemplate::new(200).set_body_json(json!({ "version": 3, "text": "  \n" })),
+            ResponseTemplate::new(200).set_body_json(json!({ "version": 3, "content": "  \n" })),
             ResponseTemplate::new(200)
-                .set_body_json(json!({ "version": 3, "text": "\u{1b}\u{202E}" })),
+                .set_body_json(json!({ "version": 3, "content": "\u{1b}\u{202E}" })),
         ];
         for text in bad_text {
             let server = MockServer::start().await;
