@@ -79,7 +79,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Not: Kullanıcı kararıyla elle kapatıldı. Klasör dolu (`anomalyco/opencode`), ancak submodule kaydı (`.gitmodules`) henüz yok; aşağıdaki ölçütün bu kısmı T0.10'da izleniyor.
   - Bitti sayılır: `git submodule status` tek bir commit'e sabitlenmiş submodule gösteriyor; temiz bir klonda `git submodule update --init` çalışıyor; submodule içeriği değiştirilmemiş; `.gitignore`'daki `/reference/opencode/` satırı kaldırılmış.
 
-- [~] **T0.7** — GitHub Actions CI: `fmt`, `clippy`, `test`, `cargo audit` (Windows + Linux) — Ajan: opencode/deepseek-v4.1-flash · 2026-12-06
+- [x] **T0.7** — GitHub Actions CI: `fmt`, `clippy`, `test`, `cargo audit` (Windows + Linux) — Ajan: opencode/deepseek-v4.1-flash · 2026-12-06 · 49e50038d26544b19efba74c18df588ee1c24830
   - Yer: `.github/workflows/ci.yml`
   - Bağımlı: T0.1
   - Bitti sayılır: Boş workspace iki işletim sisteminde de CI'da yeşil; `main` ve `task/**` dallarında çalışıyor; iş akışı izinleri salt okunur; submodule indirilmiyor; gizli anahtar kullanılmıyor.
