@@ -46,7 +46,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: —
   - Bitti sayılır: `git ls-files target` boş; `cargo test` sonrasında `git status` içinde `target/` görünmüyor. Git geçmişi yeniden yazılmamış, `reference/` değiştirilmemiş.
 
-- [ ] **T0.2** — MIT `LICENSE` dosyası ekle
+- [~] **T0.2** — MIT `LICENSE` dosyası ekle — Ajan: claude-code/haiku-5.5 · 2026-12-06
   - Yer: `LICENSE`
   - Bağımlı: T0.1
   - Bitti sayılır: Standart MIT metni mevcut; telif sahibi adı kullanıcıya sorularak yazılmış.
