@@ -218,7 +218,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T0.8
   - Bitti sayılır: Kayıt yalnızca yerel ve ekleme biçiminde; kayıt tipinde içerik alanı yok; hedefteki satır sonu karakterleri sahte kayıt üretemiyor; testli.
 
-- [!] **T1.19** — Kullanım şartları akışı: status → text → kullanıcı onayı → accept — Ajan: claude-code/sonnet-5.5 · 2026-12-06 · b909b221f2685e4322b51b4199edabb3545b8fc8
+- [x] **T1.19** — Kullanım şartları akışı: status → text → kullanıcı onayı → accept — Ajan: claude-code/sonnet-5.5 · 2026-12-06 · b909b221f2685e4322b51b4199edabb3545b8fc8
   - Yer: `crates/evren-client/src/terms.rs`
   - Bağımlı: T1.8
   - Bitti sayılır: Açık kullanıcı onayı olmadan `accept` çağrılamıyor; onaylanan sürüm numarası gönderiliyor; ret ve sürüm değişikliği `wiremock` ile testli.
