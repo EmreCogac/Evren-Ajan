@@ -193,7 +193,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
 
 ### Orta
 
-- [!] **T1.14** — `policy.toml` okuyucu: `secure` (varsayılan) / `open` modu, yönetici kilidi — Ajan: codex/gpt-6.2-sol · 2026-12-06 · afe3786681ae905b93b3ba13028b105cd934cc74
+- [x] **T1.14** — `policy.toml` okuyucu: `secure` (varsayılan) / `open` modu, yönetici kilidi — Ajan: codex/gpt-6.2-sol · 2026-12-06 · afe3786681ae905b93b3ba13028b105cd934cc74
   - Yer: `crates/policy/src/config.rs`
   - Bağımlı: T0.8
   - Bitti sayılır: Windows ve Linux yönetici yolları `cfg` ile ayrılmış; yönetici kilidi her zaman kazanıyor; dosya yoksa mod `secure`; bozuk yönetici dosyası güvenli tarafta kalıyor; testli.
