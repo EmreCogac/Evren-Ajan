@@ -43,7 +43,7 @@ Bu dosya projenin faz faz yol haritasıdır. Her faz bitmeden bir sonrakine geç
 - [x] Terms akışı: status → text → kullanıcı onayı → accept
 - [x] `/v1/chat/completions` SSE istemcisi (`reasoning` / `reasoning_content`, keep-alive yorumlarını atlama, 120 sn zaman aşımı)
 - [x] Araç çağrısı (tool calls) ayrıştırma
-- [ ] Hata tipleri `error.code` üzerinden; `Retry-After` desteği; `execution_unknown` için tekrar denememe
+- [x] Hata tipleri `error.code` üzerinden; `Retry-After` desteği; `execution_unknown` için tekrar denememe
 - [x] `keyring` ile anahtar saklama
 - [ ] `wiremock` ile testler
 

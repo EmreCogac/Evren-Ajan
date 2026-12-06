@@ -15,6 +15,7 @@ use crate::chat::{self, ChatError, ChatRequest, ChatStream};
 use crate::error::{EvrenError, RetryAfter};
 use crate::models::{Model, parse_model, parse_models};
 use crate::quota::{DAILY_REMAINING_TOKENS_HEADER, Quota, remaining_tokens};
+use crate::retry::{self, RequestId, RequestStatus, RetryPolicy};
 use crate::transport::{PolicyTransport, Transport, TransportRequest, TransportResponse};
 
 /// Base address of the OpenAI-compatible EVREN gateway, including `/v1`.
@@ -109,6 +110,36 @@ impl EvrenClient {
         .await
     }
 
+    /// Like [`Self::chat_stream`], but opening the stream is sent again when
+    /// `policy` allows (`429`, `model_capacity_exhausted`, `service_busy`).
+    ///
+    /// Only the opening is retried, and only for failures the gateway
+    /// reported before any answer began. `execution_unknown`, a failed
+    /// connection and every other error are returned at once, and a stream
+    /// that breaks after it opened is never restarted. See [`crate::retry`].
+    pub async fn chat_stream_with_retry(
+        &self,
+        request: &ChatRequest,
+        policy: &RetryPolicy,
+    ) -> Result<ChatStream, ChatError> {
+        retry::run(policy, chat_api_error, || self.chat_stream(request)).await
+    }
+
+    /// `GET /v1/requests/{id}`: asks the gateway about an earlier request,
+    /// for example after `execution_unknown`.
+    ///
+    /// One attempt only; the answer is returned uninterpreted because its
+    /// schema is undocumented. See [`crate::retry`] for the assumptions.
+    pub async fn request_status(&self, id: &RequestId) -> Result<RequestStatus, EvrenError> {
+        let headers = self.auth_headers()?;
+        retry::fetch_status(
+            self.transport.as_ref(),
+            format!("{}/requests/{}", self.base_url, id.as_segment()),
+            headers,
+        )
+        .await
+    }
+
     pub(crate) async fn get(&self, path: &str) -> Result<TransportResponse, EvrenError> {
         self.request(Method::GET, path, None).await
     }
@@ -178,6 +209,13 @@ impl EvrenClient {
         std::str::from_utf8(&response.body).map_err(|_| EvrenError::Unexpected {
             status: response.status,
         })
+    }
+}
+
+fn chat_api_error(error: &ChatError) -> Option<&EvrenError> {
+    match error {
+        ChatError::Api(error) => Some(error),
+        _ => None,
     }
 }
 

@@ -79,7 +79,9 @@ pub enum EvrenError {
     ///
     /// This is a unit variant on purpose: the request id can resemble a
     /// secret, so it is not stored here where `Debug`/`Display` could print
-    /// it. Carrying and querying the id is handled in T1.21.
+    /// it. Querying a request is done with [`crate::retry::RequestId`] and
+    /// [`crate::client::EvrenClient::request_status`]; where the id comes
+    /// from is undocumented (see [`crate::retry`]).
     #[error("EVREN execution outcome unknown")]
     ExecutionUnknown,
 

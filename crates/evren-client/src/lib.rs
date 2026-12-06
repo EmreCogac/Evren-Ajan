@@ -7,6 +7,7 @@ pub mod keystore;
 pub mod messages;
 pub mod models;
 pub mod quota;
+pub mod retry;
 mod sse;
 pub mod terms;
 pub mod tool_calls;
