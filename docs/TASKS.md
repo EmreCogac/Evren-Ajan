@@ -99,7 +99,8 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
 
 - [ ] **T0.8** — Faz 0 kapanışı: doğrula, `PLAN.md` ve `AGENTS.md` faz tablosunu güncelle, Faz 1'i aktif yap
   - Yer: `docs/PLAN.md`, `AGENTS.md`, `docs/TASKS.md`
-  - Bağımlı: T0.1, T0.2, T0.3, T0.4, T0.5, T0.6, T0.7, T0.9, T0.10
+  - Bağımlı: T0.1, T0.2, T0.3, T0.5, T0.6, T0.7, T0.9, T0.10
+  - Not: T0.4 (`SECURITY.md`) önkoşulu 2026-12-06 kullanıcı kararıyla açık devredildi; `SECURITY.md` kutusu açıkken kalan Faz 0 ölçütleri doğrulanacak.
   - Bitti sayılır: `main` üzerinde CI yeşil; Faz 0 kutucukları işaretli; faz tablosunda Faz 0 bitti, Faz 1 "⏳ Aktif"; insan onayı verilmiş.
 
 ---
