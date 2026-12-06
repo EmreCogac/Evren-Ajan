@@ -61,7 +61,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T0.1
   - Bitti sayılır: Bildirim kanalı kullanıcıya onaylatılmış (öneri: GitHub private vulnerability reporting); kişisel e-posta izinsiz yazılmamış; açığın herkese açık issue ile bildirilmemesi isteniyor.
 
-- [~] **T0.5** — `NOTICE` dosyasında OpenCode telif notunu koru — Ajan: claude-code/haiku-5.5 · 2026-12-06
+- [x] **T0.5** — `NOTICE` dosyasında OpenCode telif notunu koru — Ajan: claude-code/haiku-5.5 · 2026-12-06 · c6e900626808066c4954c92f42fe7b220df1440c
   - Yer: `NOTICE`
   - Bağımlı: T0.6
   - Bitti sayılır: Telif satırı ve MIT izin metni `reference/opencode/LICENSE` dosyasından aynen alınmış; projenin OpenCode'u yalnızca referans aldığı belirtilmiş.
