@@ -7,13 +7,22 @@
 //! Callers must treat an `Err` from [`AuditLog::append`] as a failure of the
 //! action itself: an action that cannot be logged must not run.
 //!
-//! Pass a display-safe target (a path or host name), never a URL that carries
-//! credentials or a query string with secrets.
+//! Pass a display-safe target such as a path or a host name. A URL is cut down
+//! to `scheme://host[:port]` before it is stored, so credentials, paths, query
+//! strings and fragments never reach the log.
+//!
+//! [`AuditLog::open`] only accepts a regular file on a local disk. It refuses
+//! symbolic links, Windows reparse points (junctions, mount points, cloud
+//! placeholders) and network or device paths, in the file itself and in every
+//! folder above it. The checks run before the file is opened. They cannot stop
+//! someone who can already change the folders on the path while the log is
+//! being opened, so the log must live in a folder that only the current user
+//! (and administrators) can write to, such as the application data folder.
 
 use std::{
-    fs::{File, OpenOptions},
+    fs::{self, File, Metadata, OpenOptions},
     io::{self, Read, Seek, SeekFrom, Write},
-    path::Path,
+    path::{Component, Path, PathBuf},
     sync::{Mutex, PoisonError},
     time::{SystemTime, UNIX_EPOCH},
 };
@@ -58,12 +67,24 @@ impl From<io::Error> for AuditError {
 }
 
 /// One audit record: when, which tool and on what target. Nothing else.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct AuditEntry {
     unix_secs: u64,
     tool: String,
     target: String,
     truncated: bool,
+}
+
+// Written by hand so the target, which may name a user's file, never shows up
+// in `{:?}` output, panics or test failures.
+impl std::fmt::Debug for AuditEntry {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AuditEntry")
+            .field("unix_secs", &self.unix_secs)
+            .field("tool", &self.tool)
+            .field("truncated", &self.truncated)
+            .finish_non_exhaustive()
+    }
 }
 
 impl AuditEntry {
@@ -73,6 +94,8 @@ impl AuditEntry {
     }
 
     /// Build a record for an explicit time.
+    ///
+    /// A URL in `target` is stored as `scheme://host[:port]` only.
     pub fn at(time: SystemTime, tool: &str, target: &str) -> Result<Self, AuditError> {
         if !is_valid_tool(tool) {
             return Err(AuditError::InvalidTool);
@@ -84,7 +107,8 @@ impl AuditEntry {
         if unix_secs > MAX_UNIX_SECS {
             return Err(AuditError::Clock);
         }
-        let (target, truncated) = truncate_at_boundary(target, MAX_TARGET_BYTES);
+        let target = redact_url(target);
+        let (target, truncated) = truncate_at_boundary(&target, MAX_TARGET_BYTES);
         Ok(Self {
             unix_secs,
             tool: tool.to_owned(),
@@ -127,22 +151,14 @@ pub struct AuditLog {
 
 impl AuditLog {
     /// Open the log file, creating it if needed. The parent folder must exist.
+    ///
+    /// Fails with [`AuditError::InvalidLocation`] unless the path is a regular
+    /// file (or does not exist yet) on a local disk with no symbolic link or
+    /// reparse point anywhere on the way. Relative paths are resolved against
+    /// the current folder and must not contain `..`.
     pub fn open(path: &Path) -> Result<Self, AuditError> {
-        if path.as_os_str().is_empty() || is_network_or_device_path(path) {
-            return Err(AuditError::InvalidLocation);
-        }
-        let mut options = OpenOptions::new();
-        options.read(true).append(true).create(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            options.mode(0o600);
-        }
-        let file = options.open(path)?;
-        // Rejects directories, devices such as NUL or /dev/null, and pipes.
-        if !file.metadata().is_ok_and(|metadata| metadata.is_file()) {
-            return Err(AuditError::InvalidLocation);
-        }
+        let path = checked_local_path(path)?;
+        let file = open_log_file(&path)?;
         Ok(Self {
             file: Mutex::new(file),
         })
@@ -158,6 +174,122 @@ impl AuditLog {
         let _ = file.unlock();
         result.map_err(AuditError::from)
     }
+}
+
+/// Make the path absolute and reject everything but a plain local location,
+/// using only `symlink_metadata` so no link is followed.
+fn checked_local_path(path: &Path) -> Result<PathBuf, AuditError> {
+    if path.as_os_str().is_empty()
+        || path
+            .components()
+            .any(|component| matches!(component, Component::ParentDir))
+    {
+        return Err(AuditError::InvalidLocation);
+    }
+    let path = std::path::absolute(path)?;
+    // A root has no file name. On Windows a `:` in the name would select an
+    // alternate data stream instead of the file.
+    let Some(name) = path.file_name() else {
+        return Err(AuditError::InvalidLocation);
+    };
+    if is_network_or_device_path(&path) || (cfg!(windows) && name.to_string_lossy().contains(':')) {
+        return Err(AuditError::InvalidLocation);
+    }
+    let parent = path.parent().ok_or(AuditError::InvalidLocation)?;
+    for folder in parent.ancestors() {
+        let metadata = fs::symlink_metadata(folder)?;
+        if !metadata.is_dir() || is_redirect(&metadata) {
+            return Err(AuditError::InvalidLocation);
+        }
+    }
+    // A mapped network drive looks local; its real path is a UNC path.
+    if cfg!(windows) && fs::canonicalize(parent).is_ok_and(|real| is_network_or_device_path(&real))
+    {
+        return Err(AuditError::InvalidLocation);
+    }
+    Ok(path)
+}
+
+fn open_log_file(path: &Path) -> Result<File, AuditError> {
+    // Two rounds: a log created by another process between the check and the
+    // create is then checked like any existing one.
+    for _ in 0..2 {
+        match fs::symlink_metadata(path) {
+            Ok(before) => {
+                if !before.is_file() || is_redirect(&before) {
+                    return Err(AuditError::InvalidLocation);
+                }
+                let file = log_options().open(path)?;
+                return verify_opened(file, Some(&before));
+            }
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                // `create_new` never follows a link that appears at the path.
+                match log_options().create_new(true).open(path) {
+                    Ok(file) => return verify_opened(file, None),
+                    Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+                    Err(error) => return Err(error.into()),
+                }
+            }
+            Err(error) => return Err(error.into()),
+        }
+    }
+    Err(AuditError::WriteFailed)
+}
+
+fn log_options() -> OpenOptions {
+    let mut options = OpenOptions::new();
+    options.read(true).append(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        // Open a reparse point itself instead of following it.
+        const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+        options.custom_flags(FILE_FLAG_OPEN_REPARSE_POINT);
+    }
+    options
+}
+
+/// Check the handle that was actually opened, which narrows the gap between
+/// the earlier check and the open: a link, device or pipe swapped in
+/// meanwhile is rejected here (on Unix by comparing with the checked file).
+fn verify_opened(file: File, checked: Option<&Metadata>) -> Result<File, AuditError> {
+    let opened = file.metadata()?;
+    if !opened.is_file()
+        || is_redirect(&opened)
+        || checked.is_some_and(|checked| !is_same_file(checked, &opened))
+    {
+        return Err(AuditError::InvalidLocation);
+    }
+    Ok(file)
+}
+
+#[cfg(windows)]
+fn is_redirect(metadata: &Metadata) -> bool {
+    use std::os::windows::fs::MetadataExt;
+    const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
+    metadata.file_type().is_symlink()
+        || metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
+}
+
+#[cfg(not(windows))]
+fn is_redirect(metadata: &Metadata) -> bool {
+    metadata.file_type().is_symlink()
+}
+
+#[cfg(unix)]
+fn is_same_file(a: &Metadata, b: &Metadata) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    a.dev() == b.dev() && a.ino() == b.ino()
+}
+
+#[cfg(not(unix))]
+fn is_same_file(_a: &Metadata, _b: &Metadata) -> bool {
+    true
 }
 
 fn write_record(file: &mut File, entry: &AuditEntry) -> io::Result<()> {
@@ -176,6 +308,27 @@ fn write_record(file: &mut File, entry: &AuditEntry) -> io::Result<()> {
     buffer.push(b'\n');
     file.write_all(&buffer)?;
     file.sync_data()
+}
+
+/// Cut a URL down to `scheme://host[:port]`: the user name, password, path,
+/// query and fragment are dropped, as is any text around the URL. A target
+/// without `://` is returned unchanged.
+fn redact_url(target: &str) -> String {
+    let Some(at) = target.find("://") else {
+        return target.to_owned();
+    };
+    let scheme_start = target[..at]
+        .rfind(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.')))
+        .map_or(0, |i| i + 1);
+    let rest = &target[at + 3..];
+    let authority_end = rest
+        .find(|c: char| matches!(c, '/' | '\\' | '?' | '#') || c.is_whitespace() || c.is_control())
+        .unwrap_or(rest.len());
+    let authority = &rest[..authority_end];
+    let host = authority
+        .rsplit_once('@')
+        .map_or(authority, |(_, host)| host);
+    format!("{}://{host}", &target[scheme_start..at])
 }
 
 fn is_valid_tool(tool: &str) -> bool {
@@ -600,6 +753,192 @@ mod tests {
             AuditLog::open(Path::new("NUL")).unwrap_err(),
             AuditError::InvalidLocation
         );
+    }
+
+    /// A folder link that needs no special privilege: a symlink on Unix, a
+    /// junction on Windows.
+    fn make_folder_link(link: &Path, target: &Path) {
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(target, link).unwrap();
+        #[cfg(windows)]
+        assert!(
+            Command::new("cmd")
+                .args(["/C", "mklink", "/J"])
+                .arg(link)
+                .arg(target)
+                .stdout(std::process::Stdio::null())
+                .status()
+                .unwrap()
+                .success()
+        );
+    }
+
+    #[test]
+    fn rejects_a_redirected_folder_anywhere_on_the_path() {
+        let dir = TempDir::new();
+        let real = dir.0.join("gercek");
+        fs::create_dir_all(real.join("alt")).unwrap();
+        let link = dir.0.join("baglanti");
+        make_folder_link(&link, &real);
+
+        for path in [
+            link.join("audit.jsonl"),
+            link.join("alt").join("audit.jsonl"),
+        ] {
+            assert_eq!(
+                AuditLog::open(&path).unwrap_err(),
+                AuditError::InvalidLocation,
+                "{path:?}"
+            );
+        }
+        // Nothing was created behind the link.
+        assert_eq!(fs::read_dir(&real).unwrap().count(), 1);
+        assert!(real.join("alt").read_dir().unwrap().next().is_none());
+        // The same folder reached directly is fine.
+        assert!(AuditLog::open(&real.join("audit.jsonl")).is_ok());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn rejects_file_symlinks_without_writing_through_them() {
+        let dir = TempDir::new();
+        let victim = dir.0.join("baska.txt");
+        fs::write(&victim, "ozel").unwrap();
+        let link = dir.0.join("audit.jsonl");
+        std::os::unix::fs::symlink(&victim, &link).unwrap();
+        assert_eq!(
+            AuditLog::open(&link).unwrap_err(),
+            AuditError::InvalidLocation
+        );
+        assert_eq!(fs::read_to_string(&victim).unwrap(), "ozel");
+
+        // A dangling link must not make the open create its target.
+        let missing = dir.0.join("yok.txt");
+        let dangling = dir.0.join("sarkan.jsonl");
+        std::os::unix::fs::symlink(&missing, &dangling).unwrap();
+        assert_eq!(
+            AuditLog::open(&dangling).unwrap_err(),
+            AuditError::InvalidLocation
+        );
+        assert!(!missing.exists());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn rejects_file_symlinks_without_writing_through_them() {
+        let dir = TempDir::new();
+        let victim = dir.0.join("baska.txt");
+        fs::write(&victim, "ozel").unwrap();
+        let link = dir.0.join("audit.jsonl");
+        // Creating a file symlink needs a privilege many accounts lack.
+        if std::os::windows::fs::symlink_file(&victim, &link).is_err() {
+            return;
+        }
+        assert_eq!(
+            AuditLog::open(&link).unwrap_err(),
+            AuditError::InvalidLocation
+        );
+        assert_eq!(fs::read_to_string(&victim).unwrap(), "ozel");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn rejects_a_named_pipe_without_blocking() {
+        let dir = TempDir::new();
+        let pipe = dir.0.join("audit.jsonl");
+        let Ok(status) = Command::new("mkfifo").arg(&pipe).status() else {
+            return;
+        };
+        assert!(status.success());
+        assert_eq!(
+            AuditLog::open(&pipe).unwrap_err(),
+            AuditError::InvalidLocation
+        );
+    }
+
+    #[test]
+    fn rejects_parent_references() {
+        let dir = TempDir::new();
+        fs::create_dir_all(dir.0.join("a")).unwrap();
+        let path = dir.0.join("a").join("..").join("audit.jsonl");
+        assert_eq!(
+            AuditLog::open(&path).unwrap_err(),
+            AuditError::InvalidLocation
+        );
+        assert!(!dir.log_path().exists());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn rejects_alternate_data_streams() {
+        let dir = TempDir::new();
+        let path = dir.0.join("audit.jsonl:gizli");
+        assert_eq!(
+            AuditLog::open(&path).unwrap_err(),
+            AuditError::InvalidLocation
+        );
+    }
+
+    #[test]
+    fn opening_a_new_log_at_the_same_time_succeeds_everywhere() {
+        const THREADS: usize = 8;
+        let dir = TempDir::new();
+        let path = dir.log_path();
+        let gate = Arc::new(std::sync::Barrier::new(THREADS));
+        let handles: Vec<_> = (0..THREADS)
+            .map(|_| {
+                let (path, gate) = (path.clone(), Arc::clone(&gate));
+                thread::spawn(move || {
+                    gate.wait();
+                    AuditLog::open(&path).map(|_| ())
+                })
+            })
+            .collect();
+        for handle in handles {
+            assert_eq!(handle.join().unwrap(), Ok(()));
+        }
+    }
+
+    #[test]
+    fn debug_output_never_shows_the_target() {
+        let secret = "C:\\Kisi\\Maas-listesi-gizli.xlsx";
+        let entry = AuditEntry::at(at(7), "read_file", secret).unwrap();
+        let shown = format!("{entry:?} {entry:#?}");
+        assert!(
+            !shown.contains("gizli") && !shown.contains("Maas"),
+            "{shown}"
+        );
+        assert!(shown.contains("read_file"));
+    }
+
+    #[test]
+    fn urls_are_cut_down_to_scheme_and_host() {
+        for (target, stored) in [
+            (
+                "https://ayse:parola123@evren.example.org:8443/yol/gizli?token=SIR#bolum",
+                "https://evren.example.org:8443",
+            ),
+            (
+                "https://evren.example.org?api_key=SIR",
+                "https://evren.example.org",
+            ),
+            ("HTTP://[::1]:80/x?a=b", "HTTP://[::1]:80"),
+            ("https://u:p@h\\yol?q=SIR", "https://h"),
+            (
+                "GET https://u:p@h.example/p?q=SIR ve devami",
+                "https://h.example",
+            ),
+            ("file:///C:/Kisi/gizli.docx", "file://"),
+            ("belgeler/ornek.txt", "belgeler/ornek.txt"),
+            ("rapor.txt?sayfa=2", "rapor.txt?sayfa=2"),
+        ] {
+            let entry = AuditEntry::at(at(0), "http_get", target).unwrap();
+            assert_eq!(entry.target, stored, "{target}");
+            let line = entry.to_json_line();
+            for secret in ["parola123", "SIR", "gizli", "ayse"] {
+                assert!(!line.contains(secret), "{secret} in {line}");
+            }
+        }
     }
 
     #[cfg(windows)]
