@@ -13,4 +13,4 @@ toml = { version = "1", default-features = false, features = ["parse", "serde"] 
 tokio = { version = "1", features = ["time"] }
 
 [dev-dependencies]
-tokio = { version = "1", features = ["macros", "rt"] }
+tokio = { version = "1", features = ["io-util", "macros", "net", "rt"] }
