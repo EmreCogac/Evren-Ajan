@@ -41,7 +41,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
 
 ### Kolay
 
-- [~] **T0.1** — `.gitignore`'a `target/` ekle ve commit edilmiş `target/` klasörünü git takibinden çıkar — Ajan: opencode/deepseek-v4.1-flash · 2026-12-06
+- [x] **T0.1** — `.gitignore`'a `target/` ekle ve commit edilmiş `target/` klasörünü git takibinden çıkar — Ajan: opencode/deepseek-v4.1-flash · 2026-12-06 · f7028ffebda454bf3c32e53ddc997f2cbec16f9a
   - Yer: `.gitignore` (git index: `target/`)
   - Bağımlı: —
   - Bitti sayılır: `git ls-files target` boş; `cargo test` sonrasında `git status` içinde `target/` görünmüyor. Git geçmişi yeniden yazılmamış, `reference/` değiştirilmemiş.
