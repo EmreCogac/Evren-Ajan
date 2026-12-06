@@ -146,7 +146,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T0.8
   - Bitti sayılır: `AGENTS.md` §6'daki tüm kodlar ve bilinmeyen kod durumu testli; mesaj metnine göre karar veren kod yok; `thiserror` kullanılıyor.
 
-- [~] **T1.7** — API anahtarı tipi: önek doğrulama ve gizlenmiş `Debug` — Ajan: codex/gpt-5.6-luna · 2026-12-06
+- [x] **T1.7** — API anahtarı tipi: önek doğrulama ve gizlenmiş `Debug` — Ajan: codex/gpt-5.6-luna · 2026-12-06 · 062637fae48f6f2e174a861994977b64688091ff
   - Yer: `crates/evren-client/src/auth.rs`
   - Bağımlı: T0.8
   - Bitti sayılır: `evren_llm_` kabul, `evren_plt_` ve diğerleri anlaşılır hatayla ret; `Debug` çıktısı ve hata mesajları anahtarı içermiyor; testli.
