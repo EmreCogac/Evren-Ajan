@@ -284,7 +284,7 @@ mod tests {
 
     use super::*;
     use crate::auth::ApiKey;
-    use crate::transport::testing::ReqwestTransport;
+    use crate::transport::test_support::ReqwestTransport;
 
     const SECRET: &str = "evren_llm_test-secret_123";
     const LEAK: &str = "leaky-terms-body";

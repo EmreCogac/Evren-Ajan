@@ -11,6 +11,7 @@ use evren_policy::http::header::{ACCEPT, AUTHORIZATION, CONTENT_TYPE, HeaderValu
 use evren_policy::http::{HeaderMap, Method};
 
 use crate::auth::ApiKey;
+use crate::chat::{self, ChatError, ChatRequest, ChatStream};
 use crate::error::{EvrenError, RetryAfter};
 use crate::models::{Model, parse_model, parse_models};
 use crate::quota::{DAILY_REMAINING_TOKENS_HEADER, Quota, remaining_tokens};
@@ -91,6 +92,23 @@ impl EvrenClient {
         })
     }
 
+    /// `POST /v1/chat/completions` with `stream: true`.
+    ///
+    /// Returns once the server accepted the request; read the answer with
+    /// [`ChatStream::next_delta`]. Failures before the first byte are
+    /// classified from `error.code`. This never retries: a request whose
+    /// outcome is unknown must not run twice.
+    pub async fn chat_stream(&self, request: &ChatRequest) -> Result<ChatStream, ChatError> {
+        let headers = self.auth_headers()?;
+        chat::open_stream(
+            self.transport.as_ref(),
+            format!("{}/chat/completions", self.base_url),
+            headers,
+            request,
+        )
+        .await
+    }
+
     pub(crate) async fn get(&self, path: &str) -> Result<TransportResponse, EvrenError> {
         self.request(Method::GET, path, None).await
     }
@@ -164,7 +182,7 @@ impl EvrenClient {
 }
 
 /// Reads a gateway error code without retaining or exposing the body.
-fn error_code(body: &[u8]) -> Option<String> {
+pub(crate) fn error_code(body: &[u8]) -> Option<String> {
     let value: serde_json::Value = serde_json::from_slice(body).ok()?;
     value
         .get("error")
@@ -203,7 +221,7 @@ mod tests {
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
     use super::*;
-    use crate::transport::testing::ReqwestTransport;
+    use crate::transport::test_support::ReqwestTransport;
 
     const SECRET: &str = "evren_llm_test-secret_123";
 
