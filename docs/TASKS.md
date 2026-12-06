@@ -181,7 +181,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T0.8
   - Bitti sayılır: `--help` Türkçe; `anyhow` ve `tracing` kurulu; log çıktısı yalnızca yerelde; alt komutlar "henüz hazır değil" diyor; testli.
 
-- [~] **T1.33** — Metin kodlaması ve satır sonlarını koruma (UTF-8, BOM, CRLF, Windows-1254) — Ajan: codex/gpt-6.2-sol · 2026-12-06
+- [x] **T1.33** — Metin kodlaması ve satır sonlarını koruma (UTF-8, BOM, CRLF, Windows-1254) — Ajan: codex/gpt-6.2-sol · 2026-12-06 · dcf901114eb694019a7fd257b68630a42b124dc8
   - Yer: `crates/core/src/text.rs`
   - Bağımlı: T0.8
   - Bitti sayılır: Okunup yazılan dosyanın kodlaması ve satır sonu değişmiyor; Türkçe karakterler testli; tanınmayan kodlamada dosya bozulmadan Türkçe hata veriliyor.
