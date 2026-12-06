@@ -2,9 +2,8 @@
 //!
 //! A model streams a tool call in pieces: the `id` and `name` usually come in
 //! the first fragment and the JSON `arguments` text arrives in many small
-//! parts, possibly for several calls at once. [`ToolCallAssembler`] merges the
-//! fragments of every [`ChatDelta`] by the call `index` the server sent, and
-//! [`collect_turn`] drives a [`ChatStream`] to the end and returns the result.
+//! parts, possibly for several calls at once. [`collect_turn`] merges the
+//! fragments by the server's call index while driving that same stream to its end.
 //!
 //! The rules are strict because the result is what the agent will execute:
 //! - A call is returned only when it has an `id`, a `name` and arguments that
@@ -205,7 +204,7 @@ struct Partial {
 /// After the first error the assembler stays failed: every later call returns
 /// the same error and no call is ever handed out.
 #[derive(Default)]
-pub struct ToolCallAssembler {
+struct ToolCallAssembler {
     calls: BTreeMap<u32, Partial>,
     total_argument_bytes: usize,
     finish: Option<FinishKind>,
@@ -213,13 +212,13 @@ pub struct ToolCallAssembler {
 }
 
 impl ToolCallAssembler {
-    pub fn new() -> Self {
+    fn new() -> Self {
         Self::default()
     }
 
     /// Takes in the tool call fragments and finish reason of one chunk.
     /// Content and reasoning text is not looked at.
-    pub fn push(&mut self, delta: &ChatDelta) -> Result<(), ToolCallError> {
+    fn push(&mut self, delta: &ChatDelta) -> Result<(), ToolCallError> {
         if let Some(error) = &self.failed {
             return Err(error.clone());
         }
@@ -233,7 +232,7 @@ impl ToolCallAssembler {
 
     /// Ends the turn. `stream` must be the stream the deltas came from; only
     /// one that has read `[DONE]` counts as finished.
-    pub fn finish(self, stream: &ChatStream) -> Result<AssembledTurn, ToolCallError> {
+    fn finish(self, stream: &ChatStream) -> Result<AssembledTurn, ToolCallError> {
         self.finish_with(stream.is_done())
     }
 
