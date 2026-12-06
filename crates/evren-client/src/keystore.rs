@@ -144,10 +144,33 @@ fn native_backend() -> Result<KeyStore, KeyStoreError> {
 
 #[cfg(target_os = "linux")]
 fn native_backend() -> Result<KeyStore, KeyStoreError> {
+    // Libdbus also accepts remote transports and may try to start a service
+    // when no session address is set. Use the existing local desktop bus only.
+    if !std::env::var("DBUS_SESSION_BUS_ADDRESS")
+        .is_ok_and(|address| is_local_session_bus(&address))
+    {
+        return Err(KeyStoreError::BackendUnavailable);
+    }
+
+    let config = HashMap::from([("connect-timeout", "5")]);
     KeyStore::from_store(
-        dbus_secret_service_keyring_store::Store::new().map(|store| store as Arc<CredentialStore>),
+        dbus_secret_service_keyring_store::Store::new_with_configuration(&config)
+            .map(|store| store as Arc<CredentialStore>),
         HashMap::new(),
     )
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn is_local_session_bus(address: &str) -> bool {
+    address.split(';').all(|candidate| {
+        candidate.strip_prefix("unix:").is_some_and(|parameters| {
+            parameters.split(',').any(|pair| {
+                pair.strip_prefix("path=")
+                    .or_else(|| pair.strip_prefix("abstract="))
+                    .is_some_and(|value| !value.is_empty())
+            })
+        })
+    })
 }
 
 #[cfg(not(any(windows, target_os = "linux")))]
@@ -161,6 +184,28 @@ mod tests {
     use keyring_core::mock;
 
     const SECRET: &str = "evren_llm_test-secret_123";
+
+    #[test]
+    fn only_local_unix_session_bus_addresses_are_allowed() {
+        for address in [
+            "unix:path=/run/user/1000/bus",
+            "unix:abstract=/tmp/dbus-test,guid=abc",
+            "unix:path=/tmp/bus%3Bname;unix:abstract=bus",
+        ] {
+            assert!(is_local_session_bus(address));
+        }
+        for address in [
+            "",
+            "autolaunch:",
+            "tcp:host=127.0.0.1,port=4242",
+            "unix:path=/tmp/bus;autolaunch:",
+            "unix:path=/tmp/bus;tcp:host=127.0.0.1,port=4242",
+            "unix:",
+            "unix:path=",
+        ] {
+            assert!(!is_local_session_bus(address));
+        }
+    }
 
     fn mock_store() -> (KeyStore, Arc<CredentialStore>) {
         let backend: Arc<CredentialStore> = mock::Store::new().expect("mock store");
