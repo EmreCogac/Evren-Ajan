@@ -86,3 +86,57 @@ impl Transport for PolicyTransport {
         })
     }
 }
+
+/// A loopback-friendly transport for unit tests only. It bypasses the policy
+/// allowlist so `wiremock` servers can be reached; it is never compiled into
+/// release builds.
+#[cfg(test)]
+pub(crate) mod testing {
+    use super::{Transport, TransportError, TransportFuture, TransportRequest, TransportResponse};
+
+    pub(crate) struct ReqwestTransport {
+        client: reqwest::Client,
+    }
+
+    impl ReqwestTransport {
+        pub(crate) fn new() -> Self {
+            Self {
+                client: reqwest::Client::builder()
+                    .no_proxy()
+                    .redirect(reqwest::redirect::Policy::none())
+                    .build()
+                    .expect("local test client should build"),
+            }
+        }
+    }
+
+    impl Transport for ReqwestTransport {
+        fn send<'a>(&'a self, request: TransportRequest) -> TransportFuture<'a> {
+            Box::pin(async move {
+                let mut builder = self
+                    .client
+                    .request(request.method, &request.url)
+                    .headers(request.headers);
+                if let Some(body) = request.body {
+                    builder = builder.body(body);
+                }
+                let response = builder
+                    .send()
+                    .await
+                    .map_err(|_| TransportError::Connection)?;
+                let status = response.status().as_u16();
+                let headers = response.headers().clone();
+                let body = response
+                    .bytes()
+                    .await
+                    .map_err(|_| TransportError::ResponseRead)?
+                    .to_vec();
+                Ok(TransportResponse {
+                    status,
+                    headers,
+                    body,
+                })
+            })
+        }
+    }
+}

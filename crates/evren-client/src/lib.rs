@@ -5,4 +5,5 @@ pub mod escape;
 pub mod messages;
 pub mod models;
 pub mod quota;
+pub mod terms;
 mod transport;

@@ -2,11 +2,12 @@
 //!
 //! The client sends every request through [`crate::transport::PolicyTransport`]
 //! so outbound traffic stays on the `evren-policy` allowlist. It currently
-//! exposes the model listing, single model lookup, and quota endpoints.
+//! exposes the model listing, single model lookup, and quota endpoints; the
+//! terms-of-use flow lives in [`crate::terms`].
 
 use std::sync::Arc;
 
-use evren_policy::http::header::{ACCEPT, AUTHORIZATION, HeaderValue, RETRY_AFTER};
+use evren_policy::http::header::{ACCEPT, AUTHORIZATION, CONTENT_TYPE, HeaderValue, RETRY_AFTER};
 use evren_policy::http::{HeaderMap, Method};
 
 use crate::auth::ApiKey;
@@ -46,7 +47,7 @@ impl EvrenClient {
 
     /// Builds a client with an injected transport. Only unit tests use this.
     #[cfg(test)]
-    fn for_test(transport: Arc<dyn Transport>, base_url: &str, api_key: ApiKey) -> Self {
+    pub(crate) fn for_test(transport: Arc<dyn Transport>, base_url: &str, api_key: ApiKey) -> Self {
         Self::with_transport(transport, base_url, api_key)
     }
 
@@ -90,12 +91,34 @@ impl EvrenClient {
         })
     }
 
-    async fn get(&self, path: &str) -> Result<TransportResponse, EvrenError> {
+    pub(crate) async fn get(&self, path: &str) -> Result<TransportResponse, EvrenError> {
+        self.request(Method::GET, path, None).await
+    }
+
+    /// Sends a JSON body. Callers own the body; it is never logged here.
+    pub(crate) async fn post_json(
+        &self,
+        path: &str,
+        body: Vec<u8>,
+    ) -> Result<TransportResponse, EvrenError> {
+        self.request(Method::POST, path, Some(body)).await
+    }
+
+    async fn request(
+        &self,
+        method: Method,
+        path: &str,
+        body: Option<Vec<u8>>,
+    ) -> Result<TransportResponse, EvrenError> {
+        let mut headers = self.auth_headers()?;
+        if body.is_some() {
+            headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
+        }
         let request = TransportRequest {
-            method: Method::GET,
+            method,
             url: format!("{}{path}", self.base_url),
-            headers: self.auth_headers()?,
-            body: None,
+            headers,
+            body,
         };
         let response = self
             .transport
@@ -180,55 +203,9 @@ mod tests {
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
     use super::*;
-    use crate::transport::{Transport, TransportFuture};
+    use crate::transport::testing::ReqwestTransport;
 
     const SECRET: &str = "evren_llm_test-secret_123";
-
-    struct ReqwestTransport {
-        client: reqwest::Client,
-    }
-
-    impl ReqwestTransport {
-        fn new() -> Self {
-            Self {
-                client: reqwest::Client::builder()
-                    .no_proxy()
-                    .redirect(reqwest::redirect::Policy::none())
-                    .build()
-                    .expect("local test client should build"),
-            }
-        }
-    }
-
-    impl Transport for ReqwestTransport {
-        fn send<'a>(&'a self, request: TransportRequest) -> TransportFuture<'a> {
-            Box::pin(async move {
-                let mut builder = self
-                    .client
-                    .request(request.method, &request.url)
-                    .headers(request.headers);
-                if let Some(body) = request.body {
-                    builder = builder.body(body);
-                }
-                let response = builder
-                    .send()
-                    .await
-                    .map_err(|_| crate::transport::TransportError::Connection)?;
-                let status = response.status().as_u16();
-                let headers = response.headers().clone();
-                let body = response
-                    .bytes()
-                    .await
-                    .map_err(|_| crate::transport::TransportError::ResponseRead)?
-                    .to_vec();
-                Ok(TransportResponse {
-                    status,
-                    headers,
-                    body,
-                })
-            })
-        }
-    }
 
     fn key() -> ApiKey {
         ApiKey::new(SECRET).expect("valid test key")
