@@ -233,7 +233,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T1.8, T1.20
   - Bitti sayılır: `429` `Retry-After` kadar bekliyor; `model_capacity_exhausted` / `service_busy` sınırlı sayıda deneniyor; `execution_unknown` asla otomatik tekrar edilmiyor; testli.
 
-- [~] **T1.22** — `keyring` ile API anahtarı saklama — Ajan: claude-code/sonnet-5.5 · 2026-12-06
+- [!] **T1.22** — `keyring` ile API anahtarı saklama — Ajan: claude-code/sonnet-5.5 · 2026-12-07 · f8eeadf0f7350e9ac2f9d60786a0d04fcfb46290
   - Yer: `crates/evren-client/src/keystore.rs`
   - Bağımlı: T1.7
   - Bitti sayılır: Kaydet, oku, sil çalışıyor; anahtar zinciri yoksa düz dosyaya düşülmüyor, Türkçe hata veriliyor; testler gerçek anahtar zincirine yazmıyor.
