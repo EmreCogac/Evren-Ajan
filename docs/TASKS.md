@@ -176,7 +176,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T1.23
   - Bitti sayılır: Değiştirme ve yeni dosya oluşturma geri alınabiliyor; anlık görüntü alınamazsa yazma engelleniyor; testli.
 
-- [ ] **T1.13** — CLI iskeleti: `evren-ajan` ikilisi, `login` ve `chat` alt komutları (boş)
+- [~] **T1.13** — CLI iskeleti: `evren-ajan` ikilisi, `login` ve `chat` alt komutları (boş) — Ajan: opencode/deepseek-v4.1-flash · 2026-12-06
   - Yer: `crates/cli/` (yeni crate; `AGENTS.md` §3 klasör yapısına eklenir)
   - Bağımlı: T0.8
   - Bitti sayılır: `--help` Türkçe; `anyhow` ve `tracing` kurulu; log çıktısı yalnızca yerelde; alt komutlar "henüz hazır değil" diyor; testli.
