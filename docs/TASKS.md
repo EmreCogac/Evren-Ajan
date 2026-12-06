@@ -129,7 +129,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T1.6
   - Bitti sayılır: Her hata türünün mesajı var; bağlantı hatası metni `AGENTS.md` §6 ile birebir aynı; `402` Kredi Merkezi'ne yönlendiriyor; mesajlarda anahtar veya ham yanıt yok; testli.
 
-- [~] **T1.5** — Sabit sistem istemi — Ajan: opencode/deepseek-v4.1-flash · 2026-12-06
+- [x] **T1.5** — Sabit sistem istemi — Ajan: opencode/deepseek-v4.1-flash · 2026-12-06 · 5432a79d2793f391c3373b115bb698d2f1ebc461
   - Yer: `crates/core/src/prompt.rs`
   - Bağımlı: T0.8
   - Bitti sayılır: İstem her çağrıda bayt bayt aynı (tarih, kullanıcı adı gibi değişken içermiyor); projeyi resmi gibi tanıtmıyor; testli.
