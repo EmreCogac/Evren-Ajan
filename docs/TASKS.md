@@ -208,7 +208,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T1.15
   - Bitti sayılır: Proxy ve CA ayardan okunuyor; sertifika doğrulamasını kapatan seçenek yok; proxy parolası loglanmıyor; allowlist proxy ile de geçerli; testli.
 
-- [ ] **T1.17** — Onay seviyeleri ve onaylayıcı arayüzü
+- [~] **T1.17** — Onay seviyeleri ve onaylayıcı arayüzü — Ajan: codex/gpt-6.2-sol · 2026-12-06
   - Yer: `crates/policy/src/approval.rs`
   - Bağımlı: T0.8
   - Bitti sayılır: Okuma otomatik; yazma, silme ve komut kullanıcı onayı istiyor; yanıt yoksa veya hata olursa sonuç "ret"; testli.
