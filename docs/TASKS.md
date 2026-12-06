@@ -223,7 +223,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T1.8
   - Bitti sayılır: Açık kullanıcı onayı olmadan `accept` çağrılamıyor; onaylanan sürüm numarası gönderiliyor; ret ve sürüm değişikliği `wiremock` ile testli.
 
-- [~] **T1.20** — `/v1/chat/completions` SSE istemcisi — Ajan: claude-code/sonnet-5.5 · 2026-12-06
+- [!] **T1.20** — `/v1/chat/completions` SSE istemcisi — Ajan: claude-code/sonnet-5.5 · 2026-12-06 · e3e7d0b0ad53e671c8ed213344fbb0ddea751a5d
   - Yer: `crates/evren-client/src/chat.rs`, `crates/evren-client/src/sse.rs`
   - Bağımlı: T1.1, T1.8
   - Bitti sayılır: `reasoning` ve `reasoning_content` okunuyor; `:` satırları atlanıyor; okuma zaman aşımı en az 120 sn; düşünen modellerde `max_tokens` en az 2048; bölünmüş parçalar, kopan akış ve `<think>` kaçışı testli.
