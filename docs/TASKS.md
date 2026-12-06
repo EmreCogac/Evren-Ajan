@@ -124,7 +124,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T0.8
   - Bitti sayılır: Örnek JSON ayrıştırılıyor; bilinmeyen alanlar hata vermiyor; `capabilities` eksikse model araç desteksiz sayılıyor; testli.
 
-- [~] **T1.4** — Hata türleri için sade, suçlamayan Türkçe kullanıcı mesajları — Ajan: codex/gpt-5.6-luna · 2026-12-06
+- [x] **T1.4** — Hata türleri için sade, suçlamayan Türkçe kullanıcı mesajları — Ajan: codex/gpt-5.6-luna · 2026-12-06 · 88dabd6631044f202d1a0a5a540618b09a3a8d12
   - Yer: `crates/evren-client/src/messages.rs`
   - Bağımlı: T1.6
   - Bitti sayılır: Her hata türünün mesajı var; bağlantı hatası metni `AGENTS.md` §6 ile birebir aynı; `402` Kredi Merkezi'ne yönlendiriyor; mesajlarda anahtar veya ham yanıt yok; testli.
