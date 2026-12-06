@@ -141,7 +141,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
 
 ### Normal
 
-- [~] **T1.6** — Hata tipleri: karar `error.code` üzerinden, `Retry-After` ayrıştırma — Ajan: opencode/deepseek-v4.1-flash · 2026-12-06
+- [x] **T1.6** — Hata tipleri: karar `error.code` üzerinden, `Retry-After` ayrıştırma — Ajan: opencode/deepseek-v4.1-flash · 2026-12-06 · 684f4307136b9df08bf68e86fedc617526fd707e
   - Yer: `crates/evren-client/src/error.rs`
   - Bağımlı: T0.8
   - Bitti sayılır: `AGENTS.md` §6'daki tüm kodlar ve bilinmeyen kod durumu testli; mesaj metnine göre karar veren kod yok; `thiserror` kullanılıyor.
