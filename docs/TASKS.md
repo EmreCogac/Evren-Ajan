@@ -213,7 +213,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T0.8
   - Bitti sayılır: Okuma otomatik; yazma, silme ve komut kullanıcı onayı istiyor; yanıt yoksa veya hata olursa sonuç "ret"; testli.
 
-- [~] **T1.18** — Denetim kaydı (zaman, araç, hedef; içerik yok) — Ajan: claude-code/sonnet-5.5 · 2026-12-06
+- [!] **T1.18** — Denetim kaydı (zaman, araç, hedef; içerik yok) — Ajan: claude-code/sonnet-5.5 · 2026-12-06 · 29953a7583d328932e7f316667c6071705a8b761
   - Yer: `crates/policy/src/audit.rs`
   - Bağımlı: T0.8
   - Bitti sayılır: Kayıt yalnızca yerel ve ekleme biçiminde; kayıt tipinde içerik alanı yok; hedefteki satır sonu karakterleri sahte kayıt üretemiyor; testli.
