@@ -33,6 +33,7 @@ pub fn user_message(error: &EvrenError) -> &'static str {
         EvrenError::Connection => {
             "EVREN'e erişilemiyor. Anahtarını kontrol et veya bağlantıyı test et. Sorun sürerse BT birimine veya amirine bildir."
         }
+        EvrenError::InvalidModelId => "Geçersiz model kimliği. Lütfen listeden bir model seçin.",
     }
 }
 
@@ -58,6 +59,7 @@ mod tests {
             EvrenError::InsufficientCredits,
             EvrenError::Unexpected { status: 500 },
             EvrenError::Connection,
+            EvrenError::InvalidModelId,
         ];
 
         for error in errors {

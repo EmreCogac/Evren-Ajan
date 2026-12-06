@@ -39,7 +39,7 @@ Bu dosya projenin faz faz yol haritasıdır. Her faz bitmeden bir sonrakine geç
 - [ ] Denetim kaydı (zaman, araç, hedef; içerik yazılmaz)
 
 ### 1.2 `evren-client`
-- [ ] `/v1/models`, `/v1/models/{id}`, `/v1/quota`
+- [x] `/v1/models`, `/v1/models/{id}`, `/v1/quota`
 - [ ] Terms akışı: status → text → kullanıcı onayı → accept
 - [ ] `/v1/chat/completions` SSE istemcisi (`reasoning` / `reasoning_content`, keep-alive yorumlarını atlama, 120 sn zaman aşımı)
 - [ ] Araç çağrısı (tool calls) ayrıştırma

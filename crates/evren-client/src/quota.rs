@@ -3,6 +3,16 @@
 /// Canonical response header carrying the remaining daily token quota.
 pub const DAILY_REMAINING_TOKENS_HEADER: &str = "x-evren-daily-remaining-tokens";
 
+/// Quota information returned by `GET /v1/quota`.
+///
+/// The response body shape is undocumented (see `docs/TASKS.md` Ö7), so no
+/// body fields are modelled. Only the value documented by `AGENTS.md` is
+/// exposed: the remaining daily token count from the response header.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Quota {
+    pub remaining_tokens: Option<u64>,
+}
+
 /// Reads the remaining daily token quota from a raw header value.
 ///
 /// Returns `None` when the header is absent, its bytes are not valid UTF-8,

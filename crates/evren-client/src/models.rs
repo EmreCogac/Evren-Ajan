@@ -48,6 +48,13 @@ pub fn parse_models(body: &str) -> Result<Vec<Model>, serde_json::Error> {
     Ok(list.data)
 }
 
+/// Parses a `GET /v1/models/{id}` response body, a single model object.
+///
+/// Unknown fields are ignored and the object must include an `id`.
+pub fn parse_model(body: &str) -> Result<Model, serde_json::Error> {
+    serde_json::from_str(body)
+}
+
 /// Returns the models that support tool calls.
 pub fn tool_capable_models(models: &[Model]) -> Vec<&Model> {
     models

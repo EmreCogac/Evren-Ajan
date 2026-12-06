@@ -99,6 +99,10 @@ pub enum EvrenError {
     /// The connection to EVREN could not be established at all.
     #[error("could not connect to EVREN")]
     Connection,
+
+    /// A model id was empty, a path traversal, or not a single URL segment.
+    #[error("invalid model id")]
+    InvalidModelId,
 }
 
 impl EvrenError {
