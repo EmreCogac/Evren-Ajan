@@ -161,7 +161,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T1.20
   - Bitti sayılır: Parçalı argümanlar, birden fazla çağrı ve bozuk JSON testli; eksik çağrı çalıştırılabilir olarak dönmüyor.
 
-- [ ] **T1.10** — Mesaj tipleri, `Tool` arayüzü ve araç kayıt defteri
+- [~] **T1.10** — Mesaj tipleri, `Tool` arayüzü ve araç kayıt defteri — Ajan: claude-code/sonnet-5.5 · 2026-12-06
   - Yer: `crates/core/src/`
   - Bağımlı: T1.17
   - Bitti sayılır: Her araç onay seviyesi belirtmeden kaydedilemiyor; araç tanımları her seferinde aynı sırada ve aynı baytlarla serileştiriliyor; testli.
