@@ -37,6 +37,7 @@ evren-ajan/
 │   ├── core/               # Ajan döngüsü, araç sistemi, skill yükleyici
 │   ├── policy/             # Güvenli mod, host allowlist, onay, denetim kaydı
 │   ├── masking/            # TC kimlik no, IBAN vb. maskeleme
+│   ├── cli/                # Komut satırı arayüzü: `evren-ajan` ikilisi
 │   └── mcp-office/         # Excel (xlsx/ods), Word (docx), PDF/OCR araçları
 ├── app/                    # Tauri masaüstü arayüzü (Faz 3)
 ├── skills/                 # Hazır skiller (SKILL.md formatı)
