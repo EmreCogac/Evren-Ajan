@@ -144,9 +144,14 @@ impl AuditEntry {
 /// Appends are serialized inside the process with a mutex and across
 /// processes with an exclusive file lock, and each record is written with a
 /// single write call.
-#[derive(Debug)]
 pub struct AuditLog {
     file: Mutex<File>,
+}
+
+impl std::fmt::Debug for AuditLog {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AuditLog").finish_non_exhaustive()
+    }
 }
 
 impl AuditLog {
@@ -196,15 +201,16 @@ fn checked_local_path(path: &Path) -> Result<PathBuf, AuditError> {
         return Err(AuditError::InvalidLocation);
     }
     let parent = path.parent().ok_or(AuditError::InvalidLocation)?;
-    for folder in parent.ancestors() {
+    let ancestors: Vec<_> = parent.ancestors().collect();
+    for folder in ancestors.into_iter().rev() {
         let metadata = fs::symlink_metadata(folder)?;
         if !metadata.is_dir() || is_redirect(&metadata) {
             return Err(AuditError::InvalidLocation);
         }
     }
     // A mapped network drive looks local; its real path is a UNC path.
-    if cfg!(windows) && fs::canonicalize(parent).is_ok_and(|real| is_network_or_device_path(&real))
-    {
+    #[cfg(windows)]
+    if is_network_or_device_path(&fs::canonicalize(parent)?) {
         return Err(AuditError::InvalidLocation);
     }
     Ok(path)
@@ -320,15 +326,20 @@ fn redact_url(target: &str) -> String {
     let scheme_start = target[..at]
         .rfind(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.')))
         .map_or(0, |i| i + 1);
-    let rest = &target[at + 3..];
-    let authority_end = rest
-        .find(|c: char| matches!(c, '/' | '\\' | '?' | '#') || c.is_whitespace() || c.is_control())
-        .unwrap_or(rest.len());
-    let authority = &rest[..authority_end];
-    let host = authority
-        .rsplit_once('@')
-        .map_or(authority, |(_, host)| host);
-    format!("{}://{host}", &target[scheme_start..at])
+    let Ok(url) = reqwest::Url::parse(&target[scheme_start..]) else {
+        return "[hedef gizlendi]".to_owned();
+    };
+    if let Some(host) = url.host_str() {
+        let mut origin = format!("{}://{host}", url.scheme());
+        if let Some(port) = url.port() {
+            origin.push_str(&format!(":{port}"));
+        }
+        origin
+    } else if url.scheme() == "file" {
+        "file://".to_owned()
+    } else {
+        "[hedef gizlendi]".to_owned()
+    }
 }
 
 fn is_valid_tool(tool: &str) -> bool {
@@ -387,7 +398,7 @@ fn is_network_or_device_path(path: &Path) -> bool {
         Some(Component::Prefix(prefix))
             if matches!(
                 prefix.kind(),
-                Prefix::UNC(..) | Prefix::VerbatimUNC(..) | Prefix::DeviceNS(_)
+                Prefix::UNC(..) | Prefix::VerbatimUNC(..) | Prefix::DeviceNS(_) | Prefix::Verbatim(_)
             )
     )
 }
@@ -922,13 +933,18 @@ mod tests {
                 "https://evren.example.org?api_key=SIR",
                 "https://evren.example.org",
             ),
-            ("HTTP://[::1]:80/x?a=b", "HTTP://[::1]:80"),
+            ("HTTP://[::1]:80/x?a=b", "http://[::1]"),
             ("https://u:p@h\\yol?q=SIR", "https://h"),
             (
                 "GET https://u:p@h.example/p?q=SIR ve devami",
                 "https://h.example",
             ),
             ("file:///C:/Kisi/gizli.docx", "file://"),
+            (
+                "https://ayse:parola123 bosluk@h.example/yol",
+                "https://h.example",
+            ),
+            ("https://ayse:parola123 bosluk/yol", "[hedef gizlendi]"),
             ("belgeler/ornek.txt", "belgeler/ornek.txt"),
             ("rapor.txt?sayfa=2", "rapor.txt?sayfa=2"),
         ] {
