@@ -34,7 +34,7 @@ Bu dosya projenin faz faz yol haritasıdır. Her faz bitmeden bir sonrakine geç
   - Linux: `/etc/evren-ajan/policy.toml`
 - [ ] Mod: `secure` (varsayılan) / `open`
 - [x] Host allowlist'li tek HTTP istemcisi; listede olmayan istek gönderilmeden reddedilir
-- [ ] Kurumsal proxy ve özel CA sertifikası desteği
+- [x] Kurumsal proxy ve özel CA sertifikası desteği
 - [ ] Onay seviyeleri: okuma (otomatik), yazma/silme/komut (kullanıcı onayı)
 - [ ] Denetim kaydı (zaman, araç, hedef; içerik yazılmaz)
 
