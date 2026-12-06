@@ -119,7 +119,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T0.8
   - Bitti sayılır: Geçerli, eksik ve bozuk başlık değerleri testli; hiçbirinde panik yok.
 
-- [ ] **T1.3** — Model veri tipleri ve `capabilities.tools == true` filtresi
+- [~] **T1.3** — Model veri tipleri ve `capabilities.tools == true` filtresi — Ajan: opencode/deepseek-v4.1-flash · 2026-12-06
   - Yer: `crates/evren-client/src/models.rs`
   - Bağımlı: T0.8
   - Bitti sayılır: Örnek JSON ayrıştırılıyor; bilinmeyen alanlar hata vermiyor; `capabilities` eksikse model araç desteksiz sayılıyor; testli.
