@@ -41,7 +41,7 @@ Bu dosya projenin faz faz yol haritasıdır. Her faz bitmeden bir sonrakine geç
 ### 1.2 `evren-client`
 - [x] `/v1/models`, `/v1/models/{id}`, `/v1/quota`
 - [x] Terms akışı: status → text → kullanıcı onayı → accept
-- [ ] `/v1/chat/completions` SSE istemcisi (`reasoning` / `reasoning_content`, keep-alive yorumlarını atlama, 120 sn zaman aşımı)
+- [x] `/v1/chat/completions` SSE istemcisi (`reasoning` / `reasoning_content`, keep-alive yorumlarını atlama, 120 sn zaman aşımı)
 - [ ] Araç çağrısı (tool calls) ayrıştırma
 - [ ] Hata tipleri `error.code` üzerinden; `Retry-After` desteği; `execution_unknown` için tekrar denememe
 - [ ] `keyring` ile anahtar saklama

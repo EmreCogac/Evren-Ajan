@@ -144,7 +144,14 @@ pub(crate) mod test_support {
     //! Transports for unit tests: a real HTTP one for `wiremock`, and a
     //! scripted one that delivers chosen chunks, drops and stalls.
 
-    use std::{collections::VecDeque, sync::Mutex, time::Duration};
+    use std::{
+        collections::VecDeque,
+        sync::{
+            Arc, Mutex,
+            atomic::{AtomicBool, Ordering},
+        },
+        time::Duration,
+    };
 
     use super::*;
 
@@ -247,7 +254,8 @@ pub(crate) mod test_support {
 
     pub(crate) struct ScriptedTransport {
         status: u16,
-        content_type: &'static str,
+        content_type: Option<&'static str>,
+        body_dropped: Arc<AtomicBool>,
         steps: Mutex<Option<VecDeque<Step>>>,
         seen: Mutex<Vec<SeenRequest>>,
         fail_connect: bool,
@@ -257,7 +265,8 @@ pub(crate) mod test_support {
         pub(crate) fn new(status: u16, steps: Vec<Step>) -> Self {
             Self {
                 status,
-                content_type: "text/event-stream; charset=utf-8",
+                content_type: Some("text/event-stream; charset=utf-8"),
+                body_dropped: Arc::new(AtomicBool::new(false)),
                 steps: Mutex::new(Some(steps.into())),
                 seen: Mutex::new(Vec::new()),
                 fail_connect: false,
@@ -273,8 +282,19 @@ pub(crate) mod test_support {
         }
 
         pub(crate) fn with_content_type(mut self, content_type: &'static str) -> Self {
-            self.content_type = content_type;
+            self.content_type = Some(content_type);
             self
+        }
+
+        /// Answers without any `Content-Type` header.
+        pub(crate) fn without_content_type(mut self) -> Self {
+            self.content_type = None;
+            self
+        }
+
+        /// Turns true once the response body handed out has been dropped.
+        pub(crate) fn body_dropped(&self) -> Arc<AtomicBool> {
+            Arc::clone(&self.body_dropped)
         }
 
         pub(crate) fn seen(&self) -> std::sync::MutexGuard<'_, Vec<SeenRequest>> {
@@ -303,21 +323,39 @@ pub(crate) mod test_support {
                     .take()
                     .expect("a scripted transport answers one request");
                 let mut headers = HeaderMap::new();
-                headers.insert(
-                    evren_policy::http::header::CONTENT_TYPE,
-                    evren_policy::http::header::HeaderValue::from_static(self.content_type),
-                );
+                if let Some(content_type) = self.content_type {
+                    headers.insert(
+                        evren_policy::http::header::CONTENT_TYPE,
+                        evren_policy::http::header::HeaderValue::from_static(content_type),
+                    );
+                }
                 Ok(TransportStream {
                     status: self.status,
                     headers,
-                    body: Box::new(ScriptedBody { steps }),
+                    body: Box::new(ScriptedBody::new(steps, Arc::clone(&self.body_dropped))),
                 })
             })
         }
     }
 
-    struct ScriptedBody {
+    pub(crate) struct ScriptedBody {
         steps: VecDeque<Step>,
+        dropped: Arc<AtomicBool>,
+    }
+
+    impl ScriptedBody {
+        pub(crate) fn new(steps: impl Into<VecDeque<Step>>, dropped: Arc<AtomicBool>) -> Self {
+            Self {
+                steps: steps.into(),
+                dropped,
+            }
+        }
+    }
+
+    impl Drop for ScriptedBody {
+        fn drop(&mut self) {
+            self.dropped.store(true, Ordering::SeqCst);
+        }
     }
 
     impl BodyStream for ScriptedBody {

@@ -380,7 +380,7 @@ impl fmt::Debug for ChatDelta {
             .field("content_len", &self.content.as_ref().map(String::len))
             .field("reasoning_len", &self.reasoning.as_ref().map(String::len))
             .field("tool_calls", &self.tool_calls.len())
-            .field("finish_reason", &self.finish_reason)
+            .field("has_finish_reason", &self.finish_reason.is_some())
             .finish()
     }
 }
@@ -393,7 +393,8 @@ enum State {
 
 /// A live chat completion. Dropping it closes the connection.
 pub struct ChatStream {
-    body: Box<dyn BodyStream>,
+    /// Released as soon as the stream is done or failed.
+    body: Option<Box<dyn BodyStream>>,
     parser: SseParser,
     events: VecDeque<SseEvent>,
     deferred: Option<ChatError>,
@@ -423,6 +424,7 @@ impl ChatStream {
                     Ok(Parsed::Done) => {
                         self.state = State::Done;
                         self.events.clear();
+                        self.body = None;
                         return Ok(None);
                     }
                     Ok(Parsed::Skip) => continue,
@@ -434,7 +436,10 @@ impl ChatStream {
                 return Err(self.fail(error));
             }
 
-            let chunk = match timeout(READ_TIMEOUT, self.body.next_chunk()).await {
+            let Some(body) = self.body.as_mut() else {
+                return Err(self.fail(ChatError::Interrupted));
+            };
+            let chunk = match timeout(READ_TIMEOUT, body.next_chunk()).await {
                 Err(_) => return Err(self.fail(ChatError::TimedOut)),
                 Ok(Err(_)) | Ok(Ok(None)) => return Err(self.fail(ChatError::Interrupted)),
                 Ok(Ok(Some(chunk))) => chunk,
@@ -454,6 +459,7 @@ impl ChatStream {
     fn fail(&mut self, error: ChatError) -> ChatError {
         self.state = State::Failed(error.clone());
         self.events.clear();
+        self.body = None;
         error
     }
 }
@@ -600,14 +606,7 @@ pub(crate) async fn open_stream(
         return Err(EvrenError::classify(response.status, code.as_deref(), retry_after).into());
     }
 
-    let is_event_stream = response.headers.get(CONTENT_TYPE).is_none_or(|value| {
-        value.to_str().is_ok_and(|text| {
-            text.trim_start()
-                .to_ascii_lowercase()
-                .starts_with("text/event-stream")
-        })
-    });
-    if !is_event_stream {
+    if !is_event_stream(&response.headers) {
         return Err(ChatError::Malformed);
     }
 
@@ -618,7 +617,7 @@ pub(crate) async fn open_stream(
                 .get(DAILY_REMAINING_TOKENS_HEADER)
                 .map(HeaderValue::as_bytes),
         ),
-        body: response.body,
+        body: Some(response.body),
         parser: SseParser::new(),
         events: VecDeque::new(),
         deferred: None,
@@ -627,17 +626,30 @@ pub(crate) async fn open_stream(
     })
 }
 
+/// True only when `Content-Type` names exactly `text/event-stream`. Parameters
+/// such as `charset` are ignored and the media type is case-insensitive; a
+/// missing header or a similar-looking type does not count.
+fn is_event_stream(headers: &HeaderMap) -> bool {
+    headers
+        .get(CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|text| text.split(';').next())
+        .is_some_and(|media| media.trim().eq_ignore_ascii_case("text/event-stream"))
+}
+
 /// Reads at most [`MAX_ERROR_BODY_BYTES`] of an error body. Failures only
 /// shorten the result: the status already says the request failed.
 async fn read_error_body(body: &mut dyn BodyStream) -> Vec<u8> {
     let mut collected = Vec::new();
     while collected.len() < MAX_ERROR_BODY_BYTES {
         match timeout(READ_TIMEOUT, body.next_chunk()).await {
-            Ok(Ok(Some(chunk))) => collected.extend_from_slice(&chunk),
+            Ok(Ok(Some(chunk))) => {
+                let room = MAX_ERROR_BODY_BYTES - collected.len();
+                collected.extend_from_slice(&chunk[..chunk.len().min(room)]);
+            }
             _ => break,
         }
     }
-    collected.truncate(MAX_ERROR_BODY_BYTES);
     collected
 }
 
@@ -652,7 +664,7 @@ mod tests {
     use super::*;
     use crate::auth::ApiKey;
     use crate::client::EvrenClient;
-    use crate::transport::test_support::{ReqwestTransport, ScriptedTransport, Step};
+    use crate::transport::test_support::{ReqwestTransport, ScriptedBody, ScriptedTransport, Step};
 
     const SECRET: &str = "evren_llm_test-secret_123";
     const BASE: &str = "https://evren.test/v1";
@@ -1136,6 +1148,146 @@ mod tests {
             client.chat_stream(&request()).await.unwrap_err(),
             ChatError::Malformed
         );
+    }
+
+    async fn open_with(transport: ScriptedTransport) -> Result<ChatStream, ChatError> {
+        EvrenClient::for_test(Arc::new(transport), BASE, key())
+            .chat_stream(&request())
+            .await
+    }
+
+    #[tokio::test]
+    async fn only_the_exact_event_stream_media_type_is_accepted() {
+        for accepted in [
+            "text/event-stream",
+            "TEXT/Event-Stream",
+            "  text/event-stream  ",
+            "text/event-stream; charset=utf-8",
+            "text/event-stream ;charset=utf-8",
+        ] {
+            let transport = ScriptedTransport::new(200, vec![Step::Chunk(sse("[DONE]"))])
+                .with_content_type(accepted);
+            assert!(open_with(transport).await.is_ok(), "{accepted}");
+        }
+        for rejected in [
+            "text/event-stream-bad",
+            "text/event-streams",
+            "xtext/event-stream",
+            "application/json; text/event-stream",
+            "application/json; charset=text/event-stream",
+            "text/plain",
+            "",
+        ] {
+            let transport = ScriptedTransport::new(200, vec![Step::Chunk(sse("[DONE]"))])
+                .with_content_type(rejected);
+            assert_eq!(
+                open_with(transport).await.unwrap_err(),
+                ChatError::Malformed,
+                "{rejected:?}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn a_missing_content_type_is_rejected() {
+        let transport =
+            ScriptedTransport::new(200, vec![Step::Chunk(sse("[DONE]"))]).without_content_type();
+        assert_eq!(
+            open_with(transport).await.unwrap_err(),
+            ChatError::Malformed
+        );
+    }
+
+    #[tokio::test]
+    async fn a_look_alike_media_type_over_http_is_rejected() {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/v1/chat/completions"))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_raw(sse("[DONE]"), "text/event-stream-bad"),
+            )
+            .mount(&server)
+            .await;
+        let error = mock_client(&server)
+            .await
+            .chat_stream(&request())
+            .await
+            .unwrap_err();
+        assert_eq!(error, ChatError::Malformed);
+    }
+
+    #[tokio::test]
+    async fn an_error_body_is_copied_only_up_to_the_limit() {
+        let huge = vec![b'a'; 1024 * 1024];
+        let mut body = ScriptedBody::new(vec![Step::Chunk(huge)], Default::default());
+        let collected = read_error_body(&mut body).await;
+        assert_eq!(collected.len(), MAX_ERROR_BODY_BYTES);
+        assert!(collected.capacity() < 2 * MAX_ERROR_BODY_BYTES);
+
+        let mut body = ScriptedBody::new(
+            vec![
+                Step::Chunk(vec![b'a'; MAX_ERROR_BODY_BYTES - 10]),
+                Step::Chunk(vec![b'b'; 1024 * 1024]),
+                Step::Chunk(vec![b'c'; 10]),
+            ],
+            Default::default(),
+        );
+        let collected = read_error_body(&mut body).await;
+        assert_eq!(collected.len(), MAX_ERROR_BODY_BYTES);
+        assert!(collected.capacity() < 2 * MAX_ERROR_BODY_BYTES);
+        assert_eq!(collected[MAX_ERROR_BODY_BYTES - 11], b'a');
+        assert!(
+            collected[MAX_ERROR_BODY_BYTES - 10..]
+                .iter()
+                .all(|b| *b == b'b')
+        );
+    }
+
+    #[tokio::test]
+    async fn a_huge_error_chunk_still_ends_in_the_status_classification() {
+        let transport = ScriptedTransport::new(500, vec![Step::Chunk(vec![b'x'; 1024 * 1024])]);
+        assert_eq!(
+            open_with(transport).await.unwrap_err(),
+            ChatError::Api(EvrenError::Unexpected { status: 500 })
+        );
+    }
+
+    #[test]
+    fn debug_output_hides_the_raw_finish_reason() {
+        let delta = ChatDelta {
+            finish_reason: Some("sahte-sir-bitis".to_owned()),
+            ..ChatDelta::default()
+        };
+        let text = format!("{delta:?}");
+        assert!(!text.contains("sahte"), "{text}");
+        assert!(text.contains("has_finish_reason: true"), "{text}");
+        assert!(format!("{:?}", ChatDelta::default()).contains("has_finish_reason: false"));
+    }
+
+    #[tokio::test]
+    async fn the_body_is_released_once_the_stream_is_done() {
+        let transport = Arc::new(ScriptedTransport::new(
+            200,
+            vec![Step::Chunk(sse("[DONE]")), Step::Hang],
+        ));
+        let dropped = transport.body_dropped();
+        let client = EvrenClient::for_test(transport, BASE, key());
+        let mut stream = client.chat_stream(&request()).await.unwrap();
+        assert!(!dropped.load(std::sync::atomic::Ordering::SeqCst));
+        assert_eq!(stream.next_delta().await, Ok(None));
+        assert!(dropped.load(std::sync::atomic::Ordering::SeqCst));
+        assert_eq!(stream.next_delta().await, Ok(None));
+    }
+
+    #[tokio::test]
+    async fn the_body_is_released_once_the_stream_failed() {
+        let transport = Arc::new(ScriptedTransport::new(200, vec![Step::Fail, Step::Hang]));
+        let dropped = transport.body_dropped();
+        let client = EvrenClient::for_test(transport, BASE, key());
+        let mut stream = client.chat_stream(&request()).await.unwrap();
+        assert_eq!(stream.next_delta().await, Err(ChatError::Interrupted));
+        assert!(dropped.load(std::sync::atomic::Ordering::SeqCst));
+        assert_eq!(stream.next_delta().await, Err(ChatError::Interrupted));
     }
 
     #[test]
