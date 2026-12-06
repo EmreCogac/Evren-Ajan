@@ -114,7 +114,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T0.8
   - Bitti sayılır: Açılış ve kapanış etiketleri `AGENTS.md` §6'ya uygun kaçışlanıyor; etiketsiz metin değişmiyor; birim testleri var.
 
-- [~] **T1.2** — `x-evren-daily-remaining-tokens` başlığından kalan kotayı okuma — Ajan: opencode/deepseek-v4.1-flash · 2026-12-06
+- [x] **T1.2** — `x-evren-daily-remaining-tokens` başlığından kalan kotayı okuma — Ajan: opencode/deepseek-v4.1-flash · 2026-12-06 · 3d1b4d0637146e3058c446bcb2a60fd36a88cbe8
   - Yer: `crates/evren-client/src/quota.rs`
   - Bağımlı: T0.8
   - Bitti sayılır: Geçerli, eksik ve bozuk başlık değerleri testli; hiçbirinde panik yok.
