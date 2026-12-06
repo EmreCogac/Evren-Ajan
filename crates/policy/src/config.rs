@@ -9,29 +9,26 @@
 //! file (`ca_file = "<absolute path>"`, PEM). There is deliberately no setting
 //! that relaxes certificate checks, and nothing is read from the environment.
 //!
-//! On Windows `ca_file` must be a plain local disk path such as
-//! `C:\ProgramData\evren-ajan\ca.pem`; network shares, device names, links and
-//! junctions are refused. The file and its directory must be writable only by
-//! administrators, the same assumption that protects `policy.toml` itself.
+//! The policy decides which proxy and which roots are trusted, so it is only
+//! used when it provably comes from an administrator: the fixed machine
+//! location, every level of its path owned by an administrator and closed to
+//! everyone else, no links on the way (see `trusted_file`). A missing policy
+//! means the protected defaults. A policy that is there but cannot be trusted
+//! leaves Secure Mode locked and no connection is made.
+//!
+//! `ca_file` must name a file inside the same administrator directory
+//! (`C:\ProgramData\evren-ajan` on Windows, `/etc/evren-ajan` on Linux). It is
+//! checked in the same way every time it is read.
 
-use std::{
-    fmt,
-    path::{Path, PathBuf},
-};
-#[cfg(any(target_os = "windows", target_os = "linux", test))]
-use std::{fs, io};
+use std::{fmt, path::PathBuf};
 
 use reqwest::Url;
 use serde::Deserialize;
 use thiserror::Error;
 
-use crate::ca_file;
+use crate::trusted_file::{Trust, TrustError};
 
-// These locations must not depend on the caller's environment or working directory.
-#[cfg(target_os = "windows")]
-const ADMIN_POLICY_PATH: &str = r"C:\ProgramData\evren-ajan\policy.toml";
-#[cfg(target_os = "linux")]
-const ADMIN_POLICY_PATH: &str = "/etc/evren-ajan/policy.toml";
+const MAX_POLICY_BYTES: u64 = 64 * 1024;
 
 /// A configured or requested operating mode.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
@@ -49,6 +46,10 @@ pub enum AdminPolicyError {
     Unreadable,
     #[error("Yönetici ayarlarının biçimi geçersiz. Güvenli Mod kilitli. BT birimine bildir.")]
     Invalid,
+    #[error(
+        "Yönetici ayarlarının güvenilir bir yönetici tarafından konulduğu doğrulanamadı. Güvenli Mod kilitli. BT birimine bildir."
+    )]
+    Untrusted,
 }
 
 /// The effective mode and the state of the administrator lock.
@@ -114,18 +115,26 @@ impl PolicyConfig {
 pub struct NetworkConfig {
     proxy: Option<Url>,
     credentials: Option<ProxyCredentials>,
-    ca_file: Option<PathBuf>,
+    ca_file: Option<CaFile>,
 }
 
 impl NetworkConfig {
-    /// Load the machine-wide network settings. A policy that cannot be read or
-    /// parsed is an error so the caller can refuse to connect.
+    /// Load the machine-wide network settings. A policy that cannot be read,
+    /// parsed or trusted is an error so the caller can refuse to connect.
     pub fn load() -> Result<Self, AdminPolicyError> {
-        Self::from_admin(load_machine_policy())
+        #[cfg(any(target_os = "windows", target_os = "linux"))]
+        {
+            let trust = Trust::machine();
+            Self::from_admin(load_admin_policy(&trust), &trust)
+        }
+        #[cfg(not(any(target_os = "windows", target_os = "linux")))]
+        {
+            Ok(Self::default())
+        }
     }
 
     /// Attach proxy credentials obtained at run time (never read from `policy.toml`).
-    pub fn with_proxy_credentials(mut self, credentials: ProxyCredentials) -> Self {
+    pub(crate) fn with_proxy_credentials(mut self, credentials: ProxyCredentials) -> Self {
         self.credentials = Some(credentials);
         self
     }
@@ -146,22 +155,23 @@ impl NetworkConfig {
         self.credentials.as_ref()
     }
 
-    pub(crate) fn ca_file(&self) -> Option<&Path> {
-        self.ca_file.as_deref()
+    pub(crate) fn ca_file(&self) -> Option<&CaFile> {
+        self.ca_file.as_ref()
     }
 
     fn from_admin(
         admin: Result<Option<AdminPolicy>, AdminPolicyError>,
+        trust: &Trust,
     ) -> Result<Self, AdminPolicyError> {
         match admin? {
-            Some(policy) => policy.network.validate(),
+            Some(policy) => policy.network.validate(trust),
             None => Ok(Self::default()),
         }
     }
 
     #[cfg(test)]
-    pub(crate) fn from_toml(contents: &str) -> Result<Self, AdminPolicyError> {
-        Self::from_admin(parse_admin_policy(contents).map(Some))
+    pub(crate) fn from_toml(contents: &str, trust: &Trust) -> Result<Self, AdminPolicyError> {
+        Self::from_admin(parse_admin_policy(contents, trust).map(Some), trust)
     }
 }
 
@@ -173,6 +183,27 @@ impl fmt::Debug for NetworkConfig {
             .field("credentials", &present(self.credentials.is_some()))
             .field("ca_file", &present(self.ca_file.is_some()))
             .finish()
+    }
+}
+
+/// The extra root certificate file, together with the trust rules that every
+/// read of it must satisfy again.
+#[derive(Clone)]
+pub(crate) struct CaFile {
+    trust: Trust,
+    path: PathBuf,
+}
+
+impl CaFile {
+    /// Read at most `limit` bytes, only if the file and every directory above
+    /// it are still administrator-owned and closed to others.
+    pub(crate) fn read(&self, limit: u64) -> Result<Vec<u8>, TrustError> {
+        self.trust.read(&self.path, limit)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn path(&self) -> &std::path::Path {
+        &self.path
     }
 }
 
@@ -214,21 +245,29 @@ struct RawNetwork {
 }
 
 impl RawNetwork {
-    fn validate(&self) -> Result<NetworkConfig, AdminPolicyError> {
+    fn validate(&self, trust: &Trust) -> Result<NetworkConfig, AdminPolicyError> {
         let proxy = self.proxy.as_deref().map(parse_proxy_url).transpose()?;
-        // A relative path would depend on the caller's working directory, and a
-        // network or device path could start traffic when the file is opened.
-        if self
+        // Only a plain absolute path inside the administrator directory is
+        // accepted: a relative path would depend on the working directory, and
+        // a network, device or foreign location could start traffic or be
+        // controlled by someone else. Nothing is touched on disk here.
+        let ca_file = self
             .ca_file
-            .as_ref()
-            .is_some_and(|path| !ca_file::is_acceptable_path(path))
-        {
-            return Err(AdminPolicyError::Invalid);
-        }
+            .as_deref()
+            .map(|path| {
+                trust
+                    .locate(path)
+                    .map(|path| CaFile {
+                        trust: trust.clone(),
+                        path,
+                    })
+                    .ok_or(AdminPolicyError::Invalid)
+            })
+            .transpose()?;
         Ok(NetworkConfig {
             proxy,
             credentials: None,
-            ca_file: self.ca_file.clone(),
+            ca_file,
         })
     }
 }
@@ -262,7 +301,7 @@ struct AdminPolicy {
 fn load_machine_policy() -> Result<Option<AdminPolicy>, AdminPolicyError> {
     #[cfg(any(target_os = "windows", target_os = "linux"))]
     {
-        load_admin_policy(Path::new(ADMIN_POLICY_PATH))
+        load_admin_policy(&Trust::machine())
     }
     #[cfg(not(any(target_os = "windows", target_os = "linux")))]
     {
@@ -270,58 +309,104 @@ fn load_machine_policy() -> Result<Option<AdminPolicy>, AdminPolicyError> {
     }
 }
 
+/// No file at the fixed location means no policy. Anything there is used only
+/// if it provably belongs to an administrator.
 #[cfg(any(target_os = "windows", target_os = "linux", test))]
-fn load_admin_policy(path: &Path) -> Result<Option<AdminPolicy>, AdminPolicyError> {
-    match fs::symlink_metadata(path) {
-        Ok(metadata) if metadata.is_file() => {}
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
-        _ => return Err(AdminPolicyError::Unreadable),
-    }
-
-    let contents = fs::read_to_string(path).map_err(|error| match error.kind() {
-        io::ErrorKind::InvalidData => AdminPolicyError::Invalid,
-        _ => AdminPolicyError::Unreadable,
-    })?;
-    parse_admin_policy(&contents).map(Some)
+fn load_admin_policy(trust: &Trust) -> Result<Option<AdminPolicy>, AdminPolicyError> {
+    let bytes = match trust.read(&trust.policy_path(), MAX_POLICY_BYTES) {
+        Ok(bytes) => bytes,
+        Err(TrustError::Missing) => return Ok(None),
+        Err(TrustError::Untrusted) => return Err(AdminPolicyError::Untrusted),
+        Err(TrustError::Unreadable) => return Err(AdminPolicyError::Unreadable),
+    };
+    let contents = String::from_utf8(bytes).map_err(|_| AdminPolicyError::Invalid)?;
+    // Notepad saves a byte order mark that TOML does not allow.
+    let contents = contents.strip_prefix('\u{feff}').unwrap_or(&contents);
+    parse_admin_policy(contents, trust).map(Some)
 }
 
 #[cfg(any(target_os = "windows", target_os = "linux", test))]
-fn parse_admin_policy(contents: &str) -> Result<AdminPolicy, AdminPolicyError> {
+fn parse_admin_policy(contents: &str, trust: &Trust) -> Result<AdminPolicy, AdminPolicyError> {
     let policy: AdminPolicy = toml::from_str(contents).map_err(|_| AdminPolicyError::Invalid)?;
     // A bad network section invalidates the whole file, so the mode stays locked too.
-    policy.network.validate()?;
+    policy.network.validate(trust)?;
     Ok(policy)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::trusted_file::tests::Fixture;
 
-    fn resolve(request: Option<Mode>, policy: &str) -> PolicyConfig {
-        PolicyConfig::resolve(request, parse_admin_policy(policy).map(Some))
+    use std::{fs, path::Path};
+
+    fn resolve(fixture: &Fixture, request: Option<Mode>, policy: &str) -> PolicyConfig {
+        PolicyConfig::resolve(
+            request,
+            parse_admin_policy(policy, &fixture.trust).map(Some),
+        )
+    }
+
+    fn network(fixture: &Fixture, policy: &str) -> Result<NetworkConfig, AdminPolicyError> {
+        NetworkConfig::from_admin(
+            parse_admin_policy(policy, &fixture.trust).map(Some),
+            &fixture.trust,
+        )
+    }
+
+    fn ca_path(fixture: &Fixture) -> String {
+        fixture
+            .admin()
+            .join("corporate-ca.pem")
+            .to_string_lossy()
+            .into_owned()
+    }
+
+    fn policy_file(fixture: &Fixture, contents: &[u8]) {
+        fixture.write("policy.toml", contents);
+    }
+
+    fn load(fixture: &Fixture, request: Option<Mode>) -> PolicyConfig {
+        PolicyConfig::resolve(request, load_admin_policy(&fixture.trust))
+    }
+
+    fn loaded_network(fixture: &Fixture) -> Result<NetworkConfig, AdminPolicyError> {
+        NetworkConfig::from_admin(load_admin_policy(&fixture.trust), &fixture.trust)
     }
 
     #[test]
     fn missing_or_default_policy_keeps_secure_mode() {
+        let fixture = Fixture::new("cfg-default");
         let missing = PolicyConfig::resolve(Some(Mode::Open), Ok(None));
         assert_eq!(missing.mode(), Mode::Secure);
         assert!(!missing.is_locked());
         assert_eq!(missing.admin_error(), None);
-        assert_eq!(resolve(Some(Mode::Open), ""), missing);
-        assert_eq!(resolve(Some(Mode::Open), "mode = 'secure'"), missing);
+        assert_eq!(resolve(&fixture, Some(Mode::Open), ""), missing);
+        assert_eq!(
+            resolve(&fixture, Some(Mode::Open), "mode = 'secure'"),
+            missing
+        );
     }
 
     #[test]
     fn open_mode_requires_an_explicit_user_preference_and_admin_permission() {
+        let fixture = Fixture::new("cfg-open");
         let policy = "mode = 'open'";
-        assert_eq!(resolve(None, policy).mode(), Mode::Secure);
-        assert_eq!(resolve(Some(Mode::Secure), policy).mode(), Mode::Secure);
-        assert_eq!(resolve(Some(Mode::Open), policy).mode(), Mode::Open);
+        assert_eq!(resolve(&fixture, None, policy).mode(), Mode::Secure);
+        assert_eq!(
+            resolve(&fixture, Some(Mode::Secure), policy).mode(),
+            Mode::Secure
+        );
+        assert_eq!(
+            resolve(&fixture, Some(Mode::Open), policy).mode(),
+            Mode::Open
+        );
     }
 
     #[test]
     fn admin_lock_overrides_an_open_policy_and_user_preference() {
-        let config = resolve(Some(Mode::Open), "mode = 'open'\nlocked = true");
+        let fixture = Fixture::new("cfg-lock");
+        let config = resolve(&fixture, Some(Mode::Open), "mode = 'open'\nlocked = true");
         assert_eq!(config.mode(), Mode::Secure);
         assert!(config.is_locked());
         assert_eq!(config.admin_error(), None);
@@ -329,13 +414,14 @@ mod tests {
 
     #[test]
     fn invalid_policy_fails_closed_and_redacts_input() {
+        let fixture = Fixture::new("cfg-invalid");
         for policy in [
             "mode = 'sensitive marker'",
             "mode = 'open'\nlocked = 'false'",
             "mode = 'open'\nlockd = true",
             "mode = [",
         ] {
-            let config = resolve(Some(Mode::Open), policy);
+            let config = resolve(&fixture, Some(Mode::Open), policy);
             assert_eq!(config.mode(), Mode::Secure);
             assert!(config.is_locked());
             assert_eq!(config.admin_error(), Some(AdminPolicyError::Invalid));
@@ -345,20 +431,14 @@ mod tests {
         }
     }
 
-    fn absolute_ca_path() -> String {
-        std::env::temp_dir()
-            .join("corporate-ca.pem")
-            .to_string_lossy()
-            .into_owned()
-    }
-
     #[test]
     fn network_settings_default_to_direct_connection_without_extra_roots() {
+        let fixture = Fixture::new("cfg-direct");
         for config in [
             NetworkConfig::default(),
-            NetworkConfig::from_toml("").unwrap(),
-            NetworkConfig::from_toml("[network]").unwrap(),
-            NetworkConfig::from_admin(Ok(None)).unwrap(),
+            network(&fixture, "").unwrap(),
+            network(&fixture, "[network]").unwrap(),
+            NetworkConfig::from_admin(Ok(None), &fixture.trust).unwrap(),
         ] {
             assert!(!config.has_proxy());
             assert!(!config.has_custom_ca());
@@ -367,6 +447,7 @@ mod tests {
 
     #[test]
     fn network_settings_read_proxy_and_ca_file_from_the_policy() {
+        let fixture = Fixture::new("cfg-network");
         for proxy in [
             "http://proxy.example:3128",
             "https://proxy.example",
@@ -375,19 +456,27 @@ mod tests {
         ] {
             let policy = format!(
                 "[network]\nproxy = '{proxy}'\nca_file = '{}'",
-                absolute_ca_path()
+                ca_path(&fixture)
             );
-            let config = NetworkConfig::from_toml(&policy).unwrap();
+            let config = network(&fixture, &policy).unwrap();
             assert!(config.has_proxy(), "{proxy}");
             assert!(config.has_custom_ca());
-            assert_eq!(config.ca_file(), Some(Path::new(&absolute_ca_path())));
+            assert_eq!(
+                config.ca_file().map(CaFile::path),
+                Some(Path::new(&ca_path(&fixture)))
+            );
         }
     }
 
     #[test]
     fn network_settings_cannot_weaken_certificate_checks_or_embed_secrets() {
-        let ca = absolute_ca_path();
-        for network in [
+        let fixture = Fixture::new("cfg-weaken");
+        let ca = ca_path(&fixture);
+        let text = |path: PathBuf| path.to_string_lossy().into_owned();
+        let outside = text(fixture.base.join("outside.pem"));
+        let parent = text(fixture.admin().join("..").join("outside.pem"));
+        let admin = text(fixture.admin());
+        for network_table in [
             "insecure = true".to_owned(),
             "verify = false".to_owned(),
             "tls_verify = false".to_owned(),
@@ -410,15 +499,23 @@ mod tests {
             "ca_file = 'relative/ca.pem'".to_owned(),
             "ca_file = ''".to_owned(),
             "ca_file = 7".to_owned(),
+            // Outside the administrator directory, or the directory itself.
+            format!("ca_file = '{outside}'"),
+            format!("ca_file = '{parent}'"),
+            format!("ca_file = '{admin}'"),
             format!("ca_file = '{ca}'\nca_file = '{ca}'"),
         ] {
-            let policy = format!("[network]\n{network}");
+            let policy = format!("[network]\n{network_table}");
             assert_eq!(
-                NetworkConfig::from_toml(&policy).unwrap_err(),
+                network(&fixture, &policy).unwrap_err(),
                 AdminPolicyError::Invalid,
-                "{network}"
+                "{network_table}"
             );
-            let config = resolve(Some(Mode::Open), &format!("mode = 'open'\n{policy}"));
+            let config = resolve(
+                &fixture,
+                Some(Mode::Open),
+                &format!("mode = 'open'\n{policy}"),
+            );
             assert_eq!(config.mode(), Mode::Secure);
             assert!(config.is_locked());
             assert_eq!(config.admin_error(), Some(AdminPolicyError::Invalid));
@@ -427,42 +524,55 @@ mod tests {
 
     #[cfg(windows)]
     #[test]
-    fn windows_ca_file_must_be_a_plain_local_disk_path() {
+    fn windows_ca_file_must_be_a_plain_path_inside_the_machine_directory() {
+        let trust = Trust::machine();
+        let check = |path: &str| {
+            let policy = format!("[network]\nca_file = '{path}'");
+            NetworkConfig::from_admin(parse_admin_policy(&policy, &trust).map(Some), &trust)
+        };
         for path in [
             r"\\server\share\ca.pem",
             r"\\127.0.0.1\c$\ca.pem",
             r"\\.\pipe\evren",
-            r"\\?\C:\ca.pem",
+            r"\\?\C:\ProgramData\evren-ajan\ca.pem",
             r"\\?\UNC\server\share\ca.pem",
-            r"C:\dir\..\ca.pem",
-            r"C:\dir\ca.pem:stream",
-            r"C:\CON",
+            r"C:\ProgramData\evren-ajan\..\ca.pem",
+            r"C:\ProgramData\evren-ajan\ca.pem:stream",
+            r"C:\ProgramData\evren-ajan\CON",
             r"C:ca.pem",
+            r"D:\ProgramData\evren-ajan\ca.pem",
+            r"C:\ca.pem",
+            r"C:\ProgramData\ca.pem",
+            r"C:\ProgramData\evren-ajan",
         ] {
-            let policy = format!("[network]\nca_file = '{path}'");
             assert_eq!(
-                NetworkConfig::from_toml(&policy).unwrap_err(),
+                check(path).unwrap_err(),
                 AdminPolicyError::Invalid,
                 "{path}"
             );
         }
-        let plain = r"C:\ProgramData\evren-ajan\ca.pem";
-        assert!(NetworkConfig::from_toml(&format!("[network]\nca_file = '{plain}'")).is_ok());
+        assert!(check(r"C:\ProgramData\evren-ajan\ca.pem").is_ok());
+        assert!(check(r"c:/programdata/evren-ajan/sub/ca.pem").is_ok());
     }
 
     #[test]
     fn network_errors_and_debug_output_redact_proxy_credentials_and_paths() {
-        let error = NetworkConfig::from_toml(
+        let fixture = Fixture::new("cfg-redact");
+        let error = network(
+            &fixture,
             "[network]\nproxy = 'http://user:secret-pass@proxy.example:8080'",
         )
         .unwrap_err();
         assert!(!error.to_string().contains("secret-pass"));
         assert!(!format!("{error:?}").contains("secret-pass"));
 
-        let config = NetworkConfig::from_toml(&format!(
-            "[network]\nproxy = 'http://proxy.example:8080'\nca_file = '{}'",
-            absolute_ca_path()
-        ))
+        let config = network(
+            &fixture,
+            &format!(
+                "[network]\nproxy = 'http://proxy.example:8080'\nca_file = '{}'",
+                ca_path(&fixture)
+            ),
+        )
         .unwrap()
         .with_proxy_credentials(ProxyCredentials::new("proxy-user", "secret-pass"));
         for output in [format!("{config:?}"), format!("{config:#?}")] {
@@ -482,33 +592,91 @@ mod tests {
     }
 
     #[test]
-    fn unreadable_policy_gives_no_network_settings() {
-        let fixture_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
-        let unreadable = NetworkConfig::from_admin(load_admin_policy(fixture_dir));
-        assert_eq!(unreadable.unwrap_err(), AdminPolicyError::Unreadable);
-        let manifest = fixture_dir.join("Cargo.toml");
-        let invalid = NetworkConfig::from_admin(load_admin_policy(&manifest));
-        assert_eq!(invalid.unwrap_err(), AdminPolicyError::Invalid);
-    }
-
-    #[test]
-    fn loader_distinguishes_missing_unreadable_and_invalid_policy() {
-        let fixture_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
-        let missing_path = fixture_dir.join("nonexistent-admin-policy.toml");
-        let missing = PolicyConfig::resolve(Some(Mode::Open), load_admin_policy(&missing_path));
+    fn a_trusted_policy_file_is_applied_and_a_missing_one_means_defaults() {
+        let fixture = Fixture::new("cfg-load");
+        let missing = load(&fixture, Some(Mode::Open));
         assert_eq!(missing.mode(), Mode::Secure);
         assert!(!missing.is_locked());
         assert_eq!(missing.admin_error(), None);
+        assert!(
+            loaded_network(&fixture)
+                .is_ok_and(|config| !config.has_proxy() && !config.has_custom_ca())
+        );
 
-        let unreadable = PolicyConfig::resolve(Some(Mode::Open), load_admin_policy(fixture_dir));
-        assert_eq!(unreadable.mode(), Mode::Secure);
-        assert!(unreadable.is_locked());
-        assert_eq!(unreadable.admin_error(), Some(AdminPolicyError::Unreadable));
+        let policy = format!(
+            "mode = 'open'\n[network]\nproxy = 'http://proxy.example:8080'\nca_file = '{}'",
+            ca_path(&fixture)
+        );
+        policy_file(&fixture, policy.as_bytes());
+        assert_eq!(load(&fixture, Some(Mode::Open)).mode(), Mode::Open);
+        let config = loaded_network(&fixture).unwrap();
+        assert!(config.has_proxy() && config.has_custom_ca());
 
-        let manifest = fixture_dir.join("Cargo.toml");
-        let invalid = PolicyConfig::resolve(Some(Mode::Open), load_admin_policy(&manifest));
+        // A byte order mark from Notepad is tolerated.
+        let mut with_bom = vec![0xEF, 0xBB, 0xBF];
+        with_bom.extend_from_slice(b"locked = true");
+        policy_file(&fixture, &with_bom);
+        assert!(load(&fixture, None).is_locked());
+        assert_eq!(load(&fixture, None).admin_error(), None);
+    }
+
+    #[test]
+    fn loader_distinguishes_unreadable_and_invalid_policy() {
+        let fixture = Fixture::new("cfg-bad");
+        policy_file(&fixture, b"mode = [");
+        let invalid = load(&fixture, Some(Mode::Open));
         assert_eq!(invalid.mode(), Mode::Secure);
         assert!(invalid.is_locked());
         assert_eq!(invalid.admin_error(), Some(AdminPolicyError::Invalid));
+        assert_eq!(
+            loaded_network(&fixture).unwrap_err(),
+            AdminPolicyError::Invalid
+        );
+
+        policy_file(&fixture, &[0xFF, 0xFE, 0x00]);
+        assert_eq!(
+            load(&fixture, None).admin_error(),
+            Some(AdminPolicyError::Invalid)
+        );
+
+        policy_file(&fixture, &vec![b'#'; MAX_POLICY_BYTES as usize + 1]);
+        assert_eq!(
+            load(&fixture, None).admin_error(),
+            Some(AdminPolicyError::Unreadable)
+        );
+
+        // A directory in place of the file.
+        fs::remove_file(fixture.admin().join("policy.toml")).unwrap();
+        fs::create_dir(fixture.admin().join("policy.toml")).unwrap();
+        let unreadable = load(&fixture, Some(Mode::Open));
+        assert_eq!(unreadable.mode(), Mode::Secure);
+        assert!(unreadable.is_locked());
+        assert_eq!(unreadable.admin_error(), Some(AdminPolicyError::Unreadable));
+        assert_eq!(
+            loaded_network(&fixture).unwrap_err(),
+            AdminPolicyError::Unreadable
+        );
+    }
+
+    #[test]
+    fn a_policy_not_owned_by_an_administrator_is_never_applied() {
+        let Some(fixture) = Fixture::foreign_owner("cfg-foreign") else {
+            return;
+        };
+        // This policy would permit Open Mode and route through a proxy.
+        let policy = "mode = 'open'\n[network]\nproxy = 'http://proxy.example:8080'";
+        policy_file(&fixture, policy.as_bytes());
+
+        let config = load(&fixture, Some(Mode::Open));
+        assert_eq!(config.mode(), Mode::Secure);
+        assert!(config.is_locked());
+        assert_eq!(config.admin_error(), Some(AdminPolicyError::Untrusted));
+        assert_eq!(
+            loaded_network(&fixture).unwrap_err(),
+            AdminPolicyError::Untrusted
+        );
+        let message = AdminPolicyError::Untrusted.to_string();
+        assert!(message.contains("Güvenli Mod kilitli"));
+        assert!(!message.contains("proxy.example"));
     }
 }
