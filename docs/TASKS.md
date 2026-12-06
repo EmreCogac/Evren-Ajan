@@ -51,7 +51,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T0.1
   - Bitti sayılır: Standart MIT metni mevcut; telif sahibi adı kullanıcıya sorularak yazılmış.
 
-- [ ] **T0.3** — `README.md` yaz: amaç, "Bu proje resmi değildir" uyarısı, EVREN ile ilişki
+- [~] **T0.3** — `README.md` yaz: amaç, "Bu proje resmi değildir" uyarısı, EVREN ile ilişki — Ajan: claude-code/haiku-5.5 · 2026-12-06
   - Yer: `README.md`
   - Bağımlı: T0.1
   - Bitti sayılır: Türkçe ve sade metin; uyarı dosyanın en üstünde görünür; resmiyet izlenimi veren ifade veya logo yok.
