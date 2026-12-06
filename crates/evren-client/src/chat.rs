@@ -36,6 +36,7 @@ use crate::client::error_code;
 use crate::error::{EvrenError, RetryAfter};
 use crate::escape::escape_think_tags;
 use crate::quota::{DAILY_REMAINING_TOKENS_HEADER, remaining_tokens};
+use crate::retry::{BodyRead, read_limited};
 use crate::sse::{SseEvent, SseParser};
 use crate::transport::{BodyStream, Transport, TransportRequest};
 
@@ -604,14 +605,24 @@ pub(crate) async fn open_stream(
         .map_err(|_| EvrenError::Connection)?;
 
     if !(200..300).contains(&response.status) {
-        let body = read_error_body(response.body.as_mut()).await;
+        let status = response.status;
+        let BodyRead::Complete(body) =
+            read_limited(response.body.as_mut(), MAX_ERROR_BODY_BYTES).await
+        else {
+            return Err(EvrenError::Unexpected { status }.into());
+        };
         let retry_after = response
             .headers
             .get(RETRY_AFTER)
             .and_then(|value| value.to_str().ok())
             .and_then(RetryAfter::parse);
         let code = error_code(&body);
-        return Err(EvrenError::classify(response.status, code.as_deref(), retry_after).into());
+        // An unreadable gateway error must not be promoted to a safe retry
+        // because its status happens to be 429. A bare 429 remains usable.
+        if status == 429 && code.is_none() && !body.is_empty() {
+            return Err(EvrenError::Unexpected { status }.into());
+        }
+        return Err(EvrenError::classify(status, code.as_deref(), retry_after).into());
     }
 
     if !is_event_stream(&response.headers) {
@@ -643,22 +654,6 @@ fn is_event_stream(headers: &HeaderMap) -> bool {
         .and_then(|value| value.to_str().ok())
         .and_then(|text| text.split(';').next())
         .is_some_and(|media| media.trim().eq_ignore_ascii_case("text/event-stream"))
-}
-
-/// Reads at most [`MAX_ERROR_BODY_BYTES`] of an error body. Failures only
-/// shorten the result: the status already says the request failed.
-async fn read_error_body(body: &mut dyn BodyStream) -> Vec<u8> {
-    let mut collected = Vec::new();
-    while collected.len() < MAX_ERROR_BODY_BYTES {
-        match timeout(READ_TIMEOUT, body.next_chunk()).await {
-            Ok(Ok(Some(chunk))) => {
-                let room = MAX_ERROR_BODY_BYTES - collected.len();
-                collected.extend_from_slice(&chunk[..chunk.len().min(room)]);
-            }
-            _ => break,
-        }
-    }
-    collected
 }
 
 #[cfg(test)]
@@ -1228,7 +1223,10 @@ mod tests {
     async fn an_error_body_is_copied_only_up_to_the_limit() {
         let huge = vec![b'a'; 1024 * 1024];
         let mut body = ScriptedBody::new(vec![Step::Chunk(huge)], Default::default());
-        let collected = read_error_body(&mut body).await;
+        let BodyRead::TooLarge(collected) = read_limited(&mut body, MAX_ERROR_BODY_BYTES).await
+        else {
+            panic!("expected truncated error body");
+        };
         assert_eq!(collected.len(), MAX_ERROR_BODY_BYTES);
         assert!(collected.capacity() < 2 * MAX_ERROR_BODY_BYTES);
 
@@ -1240,7 +1238,10 @@ mod tests {
             ],
             Default::default(),
         );
-        let collected = read_error_body(&mut body).await;
+        let BodyRead::TooLarge(collected) = read_limited(&mut body, MAX_ERROR_BODY_BYTES).await
+        else {
+            panic!("expected truncated error body");
+        };
         assert_eq!(collected.len(), MAX_ERROR_BODY_BYTES);
         assert!(collected.capacity() < 2 * MAX_ERROR_BODY_BYTES);
         assert_eq!(collected[MAX_ERROR_BODY_BYTES - 11], b'a');
@@ -1258,6 +1259,21 @@ mod tests {
             open_with(transport).await.unwrap_err(),
             ChatError::Api(EvrenError::Unexpected { status: 500 })
         );
+    }
+
+    #[tokio::test]
+    async fn an_unreadable_429_is_not_classified_as_retryable() {
+        for steps in [
+            vec![Step::Chunk(b"{".to_vec())],
+            vec![Step::Chunk(vec![b'x'; MAX_ERROR_BODY_BYTES + 1])],
+            vec![Step::Fail],
+        ] {
+            let transport = ScriptedTransport::new(429, steps);
+            assert_eq!(
+                open_with(transport).await.unwrap_err(),
+                ChatError::Api(EvrenError::Unexpected { status: 429 })
+            );
+        }
     }
 
     #[test]
