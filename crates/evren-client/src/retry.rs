@@ -250,14 +250,14 @@ impl fmt::Debug for RequestStatus {
     }
 }
 
-enum BodyRead {
+pub(crate) enum BodyRead {
     Complete(Vec<u8>),
     /// More than the limit was sent; only the first `limit` bytes are kept.
     TooLarge(Vec<u8>),
     Failed,
 }
 
-async fn read_limited(body: &mut dyn BodyStream, limit: usize) -> BodyRead {
+pub(crate) async fn read_limited(body: &mut dyn BodyStream, limit: usize) -> BodyRead {
     let mut collected = Vec::new();
     loop {
         match timeout(READ_TIMEOUT, body.next_chunk()).await {
