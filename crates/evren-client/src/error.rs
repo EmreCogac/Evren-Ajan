@@ -9,14 +9,16 @@
 //! Raw response bodies and credentials are never stored in these errors, so
 //! neither `Debug` nor `Display` can leak them.
 
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime};
 
 use thiserror::Error;
 
 /// A `Retry-After` header value.
 ///
-/// The header may be either a delay in seconds or an HTTP-date (RFC 7231
-/// IMF-fixdate, for example `Wed, 21 Oct 2015 07:28:00 GMT`).
+/// The header may be either a delay in seconds or an HTTP-date in any of the
+/// three formats required by RFC 9110 Â§5.6.7: IMF-fixdate (for example
+/// `Wed, 21 Oct 2015 07:28:00 GMT`), RFC 850 (`Sunday, 06-Nov-94 08:49:37 GMT`)
+/// and asctime (`Sun Nov  6 08:49:37 1994`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RetryAfter {
     /// A relative delay in seconds.
@@ -40,7 +42,9 @@ impl RetryAfter {
             let seconds = value.parse::<u64>().ok()?;
             return Some(RetryAfter::Delay(Duration::from_secs(seconds)));
         }
-        parse_http_date(value).map(RetryAfter::DateTime)
+        httpdate::parse_http_date(value)
+            .ok()
+            .map(RetryAfter::DateTime)
     }
 
     /// Returns how long to wait before retrying, measured from `now`.
@@ -72,8 +76,12 @@ pub enum EvrenError {
     /// `503 execution_unknown`: the outcome is unknown, so the client must
     /// **not** retry automatically (the tool call may already have run).
     /// Query `GET /v1/requests/{id}` instead.
+    ///
+    /// This is a unit variant on purpose: the request id can resemble a
+    /// secret, so it is not stored here where `Debug`/`Display` could print
+    /// it. Carrying and querying the id is handled in T1.21.
     #[error("EVREN execution outcome unknown")]
-    ExecutionUnknown { request_id: Option<String> },
+    ExecutionUnknown,
 
     /// `403 terms_not_accepted`: start the terms flow.
     #[error("EVREN terms not accepted")]
@@ -96,18 +104,21 @@ pub enum EvrenError {
 impl EvrenError {
     /// Classifies a gateway response from its structured fields.
     ///
-    /// The decision uses `code` first. The HTTP status is consulted only when
-    /// no recognised code is present (for example a bare `429`). Human-readable
-    /// message text is never inspected.
+    /// The decision uses `code` first. An unrecognised code is treated as a
+    /// safe, non-retryable [`EvrenError::Unexpected`] regardless of the HTTP
+    /// status, so a stray code cannot be swept into retry handling. The HTTP
+    /// status is consulted only when no code is present (for example a bare
+    /// `429`). Human-readable message text is never inspected.
     pub fn classify(status: u16, code: Option<&str>, retry_after: Option<RetryAfter>) -> Self {
         match code {
             Some("rate_limited") => EvrenError::RateLimited { retry_after },
             Some("model_capacity_exhausted") => EvrenError::ModelCapacityExhausted { retry_after },
             Some("service_busy") => EvrenError::ServiceBusy { retry_after },
-            Some("execution_unknown") => EvrenError::ExecutionUnknown { request_id: None },
+            Some("execution_unknown") => EvrenError::ExecutionUnknown,
             Some("terms_not_accepted") => EvrenError::TermsNotAccepted,
             Some("insufficient_credits") => EvrenError::InsufficientCredits,
-            _ => match status {
+            Some(_) => EvrenError::Unexpected { status },
+            None => match status {
                 429 => EvrenError::RateLimited { retry_after },
                 _ => EvrenError::Unexpected { status },
             },
@@ -138,105 +149,10 @@ impl EvrenError {
     }
 }
 
-const WEEKDAYS: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-
-const MONTHS: [&str; 12] = [
-    "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
-];
-
-/// Parses an RFC 7231 IMF-fixdate such as `Sun, 06 Nov 1994 08:49:37 GMT`.
-fn parse_http_date(value: &str) -> Option<SystemTime> {
-    let mut parts = value.split_whitespace();
-    let weekday = parts.next()?;
-    let day = parts.next()?;
-    let month = parts.next()?;
-    let year = parts.next()?;
-    let time = parts.next()?;
-    let zone = parts.next()?;
-    if parts.next().is_some() || zone != "GMT" {
-        return None;
-    }
-
-    let weekday = weekday.strip_suffix(',')?;
-    if !WEEKDAYS.contains(&weekday) {
-        return None;
-    }
-
-    let day = parse_two_digits(day)?;
-    if !(1..=31).contains(&day) {
-        return None;
-    }
-    let month = MONTHS.iter().position(|name| *name == month)? as u32 + 1;
-    let year = parse_four_digits(year)?;
-    let (hour, minute, second) = parse_time(time)?;
-
-    let days = days_from_civil(i64::from(year), month, day);
-    let seconds =
-        days * 86_400 + i64::from(hour) * 3_600 + i64::from(minute) * 60 + i64::from(second);
-    unix_time(seconds)
-}
-
-/// Parses exactly two ASCII digits.
-fn parse_two_digits(text: &str) -> Option<u32> {
-    let bytes = text.as_bytes();
-    if bytes.len() != 2 || !bytes.iter().all(|byte| byte.is_ascii_digit()) {
-        return None;
-    }
-    Some(u32::from(bytes[0] - b'0') * 10 + u32::from(bytes[1] - b'0'))
-}
-
-/// Parses exactly four ASCII digits.
-fn parse_four_digits(text: &str) -> Option<u32> {
-    let bytes = text.as_bytes();
-    if bytes.len() != 4 || !bytes.iter().all(|byte| byte.is_ascii_digit()) {
-        return None;
-    }
-    Some(
-        u32::from(bytes[0] - b'0') * 1_000
-            + u32::from(bytes[1] - b'0') * 100
-            + u32::from(bytes[2] - b'0') * 10
-            + u32::from(bytes[3] - b'0'),
-    )
-}
-
-/// Parses an `HH:MM:SS` time of day.
-fn parse_time(text: &str) -> Option<(u32, u32, u32)> {
-    let mut parts = text.split(':');
-    let hour = parse_two_digits(parts.next()?)?;
-    let minute = parse_two_digits(parts.next()?)?;
-    let second = parse_two_digits(parts.next()?)?;
-    if parts.next().is_some() || hour > 23 || minute > 59 || second > 60 {
-        return None;
-    }
-    Some((hour, minute, second))
-}
-
-/// Days since 1970-01-01 for a proleptic Gregorian date.
-fn days_from_civil(year: i64, month: u32, day: u32) -> i64 {
-    let year = if month <= 2 { year - 1 } else { year };
-    let era = if year >= 0 { year } else { year - 399 } / 400;
-    let year_of_era = year - era * 400;
-    let month_index: i64 = if month > 2 {
-        i64::from(month - 3)
-    } else {
-        i64::from(month + 9)
-    };
-    let day_of_year = (153 * month_index + 2) / 5 + i64::from(day) - 1;
-    let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
-    era * 146_097 + day_of_era - 719_468
-}
-
-/// Converts Unix seconds to a [`SystemTime`], returning `None` on overflow.
-fn unix_time(seconds: i64) -> Option<SystemTime> {
-    if seconds >= 0 {
-        UNIX_EPOCH.checked_add(Duration::from_secs(seconds as u64))
-    } else {
-        UNIX_EPOCH.checked_sub(Duration::from_secs(seconds.unsigned_abs()))
-    }
-}
-
 #[cfg(test)]
 mod tests {
+    use std::time::UNIX_EPOCH;
+
     use super::*;
 
     fn delay(seconds: u64) -> Option<RetryAfter> {
@@ -250,17 +166,27 @@ mod tests {
     }
 
     #[test]
-    fn parses_http_date() {
-        // Sun, 06 Nov 1994 08:49:37 GMT == 784111777 Unix seconds.
-        let parsed = RetryAfter::parse("Sun, 06 Nov 1994 08:49:37 GMT").unwrap();
-        assert_eq!(
-            parsed,
-            RetryAfter::DateTime(UNIX_EPOCH + Duration::from_secs(784_111_777))
-        );
-        assert_eq!(
-            parsed.wait_duration(UNIX_EPOCH),
-            Duration::from_secs(784_111_777)
-        );
+    fn positive_delay_waits_for_full_duration() {
+        let parsed = RetryAfter::parse("120").unwrap();
+        assert_eq!(parsed.wait_duration(UNIX_EPOCH), Duration::from_secs(120));
+    }
+
+    /// The three HTTP-date formats of RFC 9110 §5.6.7 all denote the same
+    /// instant: 1994-11-06 08:49:37 UTC == 784111777 Unix seconds.
+    #[test]
+    fn parses_all_three_http_date_formats() {
+        let expected = UNIX_EPOCH + Duration::from_secs(784_111_777);
+        for value in [
+            "Sun, 06 Nov 1994 08:49:37 GMT",  // IMF-fixdate
+            "Sunday, 06-Nov-94 08:49:37 GMT", // RFC 850
+            "Sun Nov  6 08:49:37 1994",       // asctime
+        ] {
+            assert_eq!(
+                RetryAfter::parse(value),
+                Some(RetryAfter::DateTime(expected)),
+                "should parse {value:?}"
+            );
+        }
     }
 
     #[test]
@@ -299,6 +225,19 @@ mod tests {
         }
     }
 
+    /// A day that does not exist in its month must be rejected outright rather
+    /// than silently rolled into another date.
+    #[test]
+    fn rejects_nonexistent_calendar_date() {
+        for value in [
+            "Tue, 31 Feb 1994 08:49:37 GMT", // February has no 31st
+            "Mon, 31 Apr 1994 08:49:37 GMT", // April has no 31st
+            "Sun, 00 Nov 1994 08:49:37 GMT", // day zero
+        ] {
+            assert_eq!(RetryAfter::parse(value), None, "should reject {value:?}");
+        }
+    }
+
     #[test]
     fn classifies_every_documented_code() {
         assert_eq!(
@@ -315,7 +254,7 @@ mod tests {
         );
         assert_eq!(
             EvrenError::classify(503, Some("execution_unknown"), None),
-            EvrenError::ExecutionUnknown { request_id: None }
+            EvrenError::ExecutionUnknown
         );
         assert_eq!(
             EvrenError::classify(403, Some("terms_not_accepted"), None),
@@ -332,7 +271,7 @@ mod tests {
         // Even if the status looks like a rate limit, a specific code decides.
         assert_eq!(
             EvrenError::classify(429, Some("execution_unknown"), None),
-            EvrenError::ExecutionUnknown { request_id: None }
+            EvrenError::ExecutionUnknown
         );
         assert_eq!(
             EvrenError::classify(503, Some("insufficient_credits"), None),
@@ -356,6 +295,17 @@ mod tests {
             EvrenError::classify(503, Some("something_new"), None),
             EvrenError::Unexpected { status: 503 }
         );
+    }
+
+    /// An unrecognised code is a safe, non-retryable default even when the
+    /// HTTP status looks retryable; the programmatic code takes priority over
+    /// the bare-status fallback.
+    #[test]
+    fn unknown_code_with_429_is_not_retryable() {
+        let error = EvrenError::classify(429, Some("something_new"), delay(30));
+        assert_eq!(error, EvrenError::Unexpected { status: 429 });
+        assert!(!error.is_auto_retryable());
+        assert_eq!(error.retry_after(), None);
     }
 
     #[test]
@@ -382,7 +332,7 @@ mod tests {
 
     #[test]
     fn execution_unknown_is_not_auto_retryable() {
-        assert!(!EvrenError::ExecutionUnknown { request_id: None }.is_auto_retryable());
+        assert!(!EvrenError::ExecutionUnknown.is_auto_retryable());
         assert!(!EvrenError::TermsNotAccepted.is_auto_retryable());
         assert!(!EvrenError::InsufficientCredits.is_auto_retryable());
         assert!(!EvrenError::Unexpected { status: 500 }.is_auto_retryable());
