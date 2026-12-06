@@ -228,7 +228,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T1.1, T1.8
   - Bitti sayılır: `reasoning` ve `reasoning_content` okunuyor; `:` satırları atlanıyor; okuma zaman aşımı en az 120 sn; düşünen modellerde `max_tokens` en az 2048; bölünmüş parçalar, kopan akış ve `<think>` kaçışı testli.
 
-- [~] **T1.21** — Tekrar deneme kuralları ve `GET /v1/requests/{id}` durum sorgusu — Ajan: claude-code/sonnet-5.5 · 2026-12-07
+- [!] **T1.21** — Tekrar deneme kuralları ve `GET /v1/requests/{id}` durum sorgusu — Ajan: claude-code/sonnet-5.5 · 2026-12-07 · 0e1a6e3ef004f7d7791ce14cfd2e2031d57d86bf
   - Yer: `crates/evren-client/src/retry.rs`
   - Bağımlı: T1.8, T1.20
   - Bitti sayılır: `429` `Retry-After` kadar bekliyor; `model_capacity_exhausted` / `service_busy` sınırlı sayıda deneniyor; `execution_unknown` asla otomatik tekrar edilmiyor; testli.
@@ -714,6 +714,8 @@ Aşağıdakiler karar bekliyor. Hiçbir görev silinmedi, `docs/PLAN.md` değiş
 - **Ö8.** Faz 5'te hangi sağlayıcılar desteklensin? T5.3–T5.4 yalnızca OpenAI ve Anthropic uyumlu genel istemcileri kapsıyor.
 - **Ö9.** BEP, öğrencilerin sağlık ve engellilik bilgisini içerir; `masking` bunları tanımaz. Ad, adres ve sağlık verisi için uyarı yeterli mi, ek maskeleme görevi açılsın mı?
 - **Ö10.** Güncelleme denetimi GitHub'a istek demek; "Güvenli Modda veri yalnızca EVREN'e gider" ilkesiyle çelişiyor. Seçenekler: güvenli modda kapalı (BT elle günceller) / yalnızca kullanıcı isteyince, veri göndermeden / yönetici izniyle.
+
+- **Ö11.** T1.21: EVREN, `execution_unknown` için istek kimliğini hangi alanda verir? `GET /v1/requests/{id}` yanıtının JSON şeması nedir?
 
 ### PLAN.md için önerilen değişiklikler
 
