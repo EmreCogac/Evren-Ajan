@@ -21,7 +21,41 @@
 //! - Windows device names (`CON`, `NUL`, `COM1`, `LPT¹`, ...) are refused with
 //!   any extension.
 //!
-//! The root is then walked from the top, one component at a time, with
+//! # The workspace root
+//!
+//! [`Workspace::open`] receives a path the user picked, which is as untrusted
+//! as the tool input: it may be a UNC path, a link to one, or sit below a
+//! redirection. The root is therefore resolved by hand, one component at a
+//! time from the filesystem root, and nothing is asked of a component before
+//! the text that led to it has been checked:
+//!
+//! - UNC, device and verbatim network spellings (`\\server\share`, `\\.\`,
+//!   `\\?\UNC\`, `\\?\GLOBALROOT\`, `\??\`) and drive-relative `C:x` are
+//!   refused from the text alone, before any filesystem call. The same check
+//!   runs on the target of every link met on the way (read with `read_link`,
+//!   which reads the link itself and does not reach the target) and on the
+//!   final canonical form. A mapped network drive canonicalizes to a UNC
+//!   path, so it is refused too.
+//! - Links in the spelling of the root are followed only by this resolver, up
+//!   to a fixed number of hops, so a link used as the root is accepted and
+//!   replaced by what it points to. `..` in the given root is refused.
+//! - On Linux the mount table is consulted and a root on a network filesystem
+//!   (NFS, SMB, `sshfs`, ...) is refused. The check is best effort: if
+//!   `/proc/self/mountinfo` cannot be read the root is accepted.
+//!
+//! The stored root is the canonical, link-free result. Every later
+//! [`Workspace::resolve`] walks it again from the top with `symlink_metadata`,
+//! so an ancestor that was swapped for a link after the workspace was opened
+//! is noticed before anything below it is touched.
+//!
+//! What the root check cannot do without `unsafe` or a platform crate: tell a
+//! mapped network drive from a local one before the first `stat` (that single
+//! metadata request is the only access that happens before the refusal), and
+//! recognise a bind mount.
+//!
+//! # Resolving
+//!
+//! The path is walked from the root one component at a time with
 //! `symlink_metadata`, so links are never followed. A symbolic link, junction
 //! or other reparse point in any component, including the last one, is
 //! refused outright instead of being resolved. A path to something that does
@@ -29,21 +63,48 @@
 //! the part that exists is still verified and the rest is checked by the
 //! lexical rules alone. Nothing is created or modified.
 //!
-//! # Limits
+//! # What is and is not guaranteed
 //!
-//! The result is a check-time answer. Another process that can change the
-//! workspace between [`Workspace::resolve`] and the file operation could swap
-//! a directory for a link in that window (TOCTOU). Std offers no portable way
-//! to open "relative to a verified directory without following links", so
-//! this module narrows the window but does not close it: resolve immediately
-//! before opening, and treat a workspace that hostile local processes can
-//! write to as outside the threat model. Hard links cannot be told apart from
-//! ordinary files and are not detected. Reparse points that are not links
-//! (for example OneDrive placeholders) are refused too, because they cannot be
-//! told apart from links without unsafe code.
+//! [`ResolvedPath`] is a **check-time answer**. Another process that can
+//! change the workspace between [`Workspace::resolve`] and a file operation
+//! can swap a directory for a link in that window (time of check to time of
+//! use). Std has no way to open "relative to a verified directory without
+//! following links", so for paths that are used by name this module narrows
+//! the window but does not close it. A workspace that hostile local processes
+//! can write to is outside the threat model.
+//!
+//! Reading and changing the content of an **existing regular file** is the
+//! one case that is closed, by [`Workspace::open_file`]: the file is opened
+//! without following a final link, then the whole chain is verified again,
+//! and the opened handle must be the very file now found at that path and
+//! must have no other name (no hard link). All further I/O goes through the
+//! returned handle, never through the path. The residual risks of that
+//! function are listed on it.
+//!
+//! Hard links in the workspace cannot be seen by [`Workspace::resolve`]
+//! (`symlink_metadata` does not report the link count on Windows), only by
+//! [`Workspace::open_file`]. Reparse points that are not links (for example
+//! OneDrive placeholders) are refused inside the workspace too, because they
+//! cannot be told apart from links without `unsafe` code.
+//!
+//! # Contract for tools
+//!
+//! - Content of an existing file: [`Workspace::resolve`] for the approval
+//!   prompt and audit target (`relative()`), then [`Workspace::open_file`]
+//!   after approval; read or write through the returned `File` only. Never
+//!   reopen [`ResolvedPath::absolute`].
+//! - Listing a folder, creating a file or folder, renaming, deleting: these
+//!   go by name and keep the window described above. Resolve immediately
+//!   before, never follow what the OS returns (skip links in listings,
+//!   re-resolve each child by its relative path), create new files with
+//!   `create_new` and never with a truncating open, and do not claim more
+//!   than "checked at time of use" to the user.
 
 use std::{
-    fs, io,
+    ffi::{OsStr, OsString},
+    fmt,
+    fs::{self, File, OpenOptions},
+    io,
     path::{Component, Path, PathBuf},
 };
 
@@ -51,6 +112,8 @@ use thiserror::Error;
 
 const MAX_INPUT_BYTES: usize = 4096;
 const MAX_NAME_BYTES: usize = 255;
+const MAX_ROOT_LINK_HOPS: usize = 32;
+const MAX_ROOT_STEPS: usize = 4096;
 
 /// Why a path was refused. Messages never repeat the path that was given.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
@@ -90,6 +153,15 @@ pub enum PathError {
     Io(io::ErrorKind),
     #[error("Çalışma klasörü kullanılamıyor. Var olan, sürücü kökü olmayan bir klasör seç.")]
     InvalidRoot,
+    #[error(
+        "Çalışma klasörü ağ konumunda veya aygıt yolunda olamaz. Bu bilgisayardaki bir klasör \
+         seç."
+    )]
+    RemoteRoot,
+    #[error("Bu dosyanın başka bir adı daha var (sabit bağlantı). Güvenlik için kullanılmıyor.")]
+    HardLink,
+    #[error("Dosya denetlenirken değişti. İşlemi yeniden dene.")]
+    Changed,
 }
 
 /// Whether the final target of a resolution has to exist already.
@@ -102,16 +174,39 @@ pub enum Existence {
     MayBeNew,
 }
 
+/// How [`Workspace::open_file`] opens an existing file. Neither mode creates
+/// or truncates; truncate through the returned handle after the checks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FileAccess {
+    Read,
+    ReadWrite,
+}
+
 /// A path that passed every check at the time it was resolved.
-#[derive(Debug, Clone, PartialEq, Eq)]
+///
+/// Its `Debug` output omits the location, so logging it does not leak what the
+/// model asked for.
+#[derive(Clone, PartialEq, Eq)]
 pub struct ResolvedPath {
     absolute: PathBuf,
     relative: String,
     exists: bool,
+    is_dir: bool,
+}
+
+impl fmt::Debug for ResolvedPath {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ResolvedPath")
+            .field("exists", &self.exists)
+            .finish_non_exhaustive()
+    }
 }
 
 impl ResolvedPath {
-    /// The location to hand to the file operation.
+    /// The location as it was at check time. It is **not** a promise about
+    /// the next file operation: the workspace may have changed since. Use it
+    /// for listing and creating by name only as the module documentation
+    /// describes, and use [`Workspace::open_file`] for file content.
     pub fn absolute(&self) -> &Path {
         &self.absolute
     }
@@ -127,28 +222,34 @@ impl ResolvedPath {
         self.exists
     }
 
+    /// Same caveat as [`ResolvedPath::absolute`].
     pub fn into_path_buf(self) -> PathBuf {
         self.absolute
     }
 }
 
 /// A local folder that file tools are confined to.
-#[derive(Debug, Clone, PartialEq, Eq)]
+///
+/// Its `Debug` output omits the location.
+#[derive(Clone, PartialEq, Eq)]
 pub struct Workspace {
     root: PathBuf,
 }
 
+impl fmt::Debug for Workspace {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Workspace").finish_non_exhaustive()
+    }
+}
+
 impl Workspace {
-    /// Opens `root`, which the user picked. It is canonicalized once, so a
-    /// link used as the root itself is resolved here and nowhere else. A
-    /// filesystem root is refused because it would make the boundary
-    /// meaningless.
+    /// Opens `root`, which the user picked. See the module documentation for
+    /// how the root is checked before anything is read from it. A filesystem
+    /// root is refused because it would make the boundary meaningless.
     pub fn open(root: impl AsRef<Path>) -> Result<Self, PathError> {
-        let root = fs::canonicalize(root.as_ref()).map_err(|_| PathError::InvalidRoot)?;
-        if !root.is_dir() || root.parent().is_none() {
-            return Err(PathError::InvalidRoot);
-        }
-        Ok(Self { root })
+        Ok(Self {
+            root: resolve_root(root.as_ref())?,
+        })
     }
 
     pub fn root(&self) -> &Path {
@@ -158,10 +259,12 @@ impl Workspace {
     /// Resolves a workspace-relative `input` without following links.
     pub fn resolve(&self, input: &str, existence: Existence) -> Result<ResolvedPath, PathError> {
         let names = parse_relative(input)?;
+        self.verify_root_chain()?;
 
         let mut current = self.root.clone();
         let mut deepest_existing = self.root.clone();
         let mut exists = true;
+        let mut is_dir = true;
         for (index, name) in names.iter().enumerate() {
             current.push(name);
             match fs::symlink_metadata(&current) {
@@ -176,6 +279,7 @@ impl Workspace {
                     } else if !metadata.is_dir() && !metadata.is_file() {
                         return Err(PathError::SpecialFile);
                     }
+                    is_dir = metadata.is_dir();
                     deepest_existing.clone_from(&current);
                 }
                 Err(error) if error.kind() == io::ErrorKind::NotFound => {
@@ -183,6 +287,7 @@ impl Workspace {
                         return Err(PathError::NotFound);
                     }
                     exists = false;
+                    is_dir = false;
                     current.extend(&names[index + 1..]);
                     break;
                 }
@@ -201,7 +306,77 @@ impl Workspace {
             absolute: current,
             relative,
             exists,
+            is_dir,
         })
+    }
+
+    /// Opens an existing regular file of the workspace and returns a handle
+    /// that is known to be that file.
+    ///
+    /// The target is resolved again here, so a stale or long-approved
+    /// [`ResolvedPath`] cannot be used to reach something that was swapped in
+    /// since. The file is opened without following a final link, the chain
+    /// from the filesystem root is verified once more, and the opened handle
+    /// must be the same file (device and inode, or volume and file index) that
+    /// the verified path names now, a regular file, not a link, with a link
+    /// count of one. A file that has other names, such as a hard link to
+    /// something outside the workspace, is refused with
+    /// [`PathError::HardLink`]; so are legitimate multiply-linked files.
+    ///
+    /// Read and write through the returned handle only.
+    ///
+    /// # Residual risks
+    ///
+    /// - The file at `target` may have been replaced by another file since
+    ///   the target was resolved (for example between an approval prompt and
+    ///   this call). Callers that must notice that compare what they read to
+    ///   what was shown, as a snapshot does.
+    /// - Opening goes by name, so a local attacker can make `open` itself
+    ///   touch another file during the window; the file is closed again
+    ///   before anything is read, but access-time updates and a blocking
+    ///   open of a special file cannot be ruled out (Linux opens with
+    ///   `O_NONBLOCK` to avoid the second).
+    /// - A bind mount or a mount point inside the workspace is not visible.
+    /// - After this call returns, nothing protects the *name*: the file can be
+    ///   renamed or replaced while the caller holds the handle.
+    pub fn open_file(&self, target: &ResolvedPath, access: FileAccess) -> Result<File, PathError> {
+        let before = self.resolve(&target.relative, Existence::MustExist)?;
+        if before.is_dir {
+            return Err(PathError::SpecialFile);
+        }
+        let file = open_without_following(&before.absolute, access).map_err(open_error)?;
+        // Anything that was swapped before the open shows up in this second
+        // walk, or as a different file in the identity check below.
+        let after = self.resolve(&target.relative, Existence::MustExist)?;
+        if after.is_dir {
+            return Err(PathError::SpecialFile);
+        }
+        verify_opened(&file, &after.absolute)?;
+        Ok(file)
+    }
+
+    /// Walks the stored root from the filesystem root down. The root is the
+    /// link-free result of [`resolve_root`], so a link here means something
+    /// was swapped after [`Workspace::open`].
+    fn verify_root_chain(&self) -> Result<(), PathError> {
+        let mut current = PathBuf::new();
+        for component in self.root.components() {
+            current.push(component.as_os_str());
+            if matches!(component, Component::Prefix(_) | Component::RootDir) {
+                continue;
+            }
+            let metadata = fs::symlink_metadata(&current).map_err(|error| match error.kind() {
+                io::ErrorKind::NotFound => PathError::InvalidRoot,
+                kind => PathError::Io(kind),
+            })?;
+            if metadata.file_type().is_symlink() {
+                return Err(PathError::LinkNotAllowed);
+            }
+            if !metadata.is_dir() {
+                return Err(PathError::InvalidRoot);
+            }
+        }
+        Ok(())
     }
 
     /// Last line of defense: whatever the walk accepted must still
@@ -214,6 +389,238 @@ impl Workspace {
             Err(PathError::OutsideWorkspace)
         }
     }
+}
+
+enum RootStep {
+    Name(OsString),
+    Parent,
+}
+
+/// Turns the root the user picked into its canonical, link-free form without
+/// ever asking the filesystem about a spelling that has not been checked.
+fn resolve_root(input: &Path) -> Result<PathBuf, PathError> {
+    refuse_remote_spelling(input.as_os_str())?;
+    if input
+        .components()
+        .any(|component| matches!(component, Component::ParentDir))
+    {
+        return Err(PathError::InvalidRoot);
+    }
+    let absolute = std::path::absolute(input).map_err(|_| PathError::InvalidRoot)?;
+    refuse_remote_spelling(absolute.as_os_str())?;
+
+    let mut resolved = root_base(&absolute);
+    let mut todo = root_steps(&absolute);
+    let mut hops = 0;
+    let mut steps = 0;
+    while let Some(step) = todo.pop() {
+        steps += 1;
+        if steps > MAX_ROOT_STEPS {
+            return Err(PathError::InvalidRoot);
+        }
+        let name = match step {
+            RootStep::Parent => {
+                resolved.pop();
+                continue;
+            }
+            RootStep::Name(name) => name,
+        };
+        resolved.push(&name);
+        let metadata = fs::symlink_metadata(&resolved).map_err(root_io_error)?;
+        if metadata.file_type().is_symlink() {
+            hops += 1;
+            if hops > MAX_ROOT_LINK_HOPS {
+                return Err(PathError::InvalidRoot);
+            }
+            let target = fs::read_link(&resolved).map_err(root_io_error)?;
+            refuse_remote_spelling(target.as_os_str())?;
+            resolved.pop();
+            match target.components().next() {
+                Some(Component::Prefix(_)) => resolved = root_base(&target),
+                Some(Component::RootDir) => {
+                    let mut base = PathBuf::new();
+                    if let Some(prefix @ Component::Prefix(_)) = resolved.components().next() {
+                        base.push(prefix.as_os_str());
+                    }
+                    base.push(Component::RootDir.as_os_str());
+                    resolved = base;
+                }
+                _ => {}
+            }
+            todo.extend(root_steps(&target));
+        } else if !metadata.is_dir() {
+            return Err(PathError::InvalidRoot);
+        }
+    }
+
+    // Nothing but local, non-redirecting components is left in `resolved`, so
+    // this no longer follows anything that has not been checked.
+    let canonical = fs::canonicalize(&resolved).map_err(root_io_error)?;
+    refuse_remote_spelling(canonical.as_os_str())?;
+    refuse_network_mount(&canonical)?;
+    if !canonical.is_dir() || canonical.parent().is_none() {
+        return Err(PathError::InvalidRoot);
+    }
+    Ok(canonical)
+}
+
+/// The prefix and root components of `path`, if it has any.
+fn root_base(path: &Path) -> PathBuf {
+    path.components()
+        .take_while(|component| matches!(component, Component::Prefix(_) | Component::RootDir))
+        .map(Component::as_os_str)
+        .collect()
+}
+
+/// The named and parent components of `path`, last first, so that `pop` yields
+/// them in path order.
+fn root_steps(path: &Path) -> Vec<RootStep> {
+    let mut steps: Vec<RootStep> = path
+        .components()
+        .filter_map(|component| match component {
+            Component::Normal(name) => Some(RootStep::Name(name.to_owned())),
+            Component::ParentDir => Some(RootStep::Parent),
+            Component::Prefix(_) | Component::RootDir | Component::CurDir => None,
+        })
+        .collect();
+    steps.reverse();
+    steps
+}
+
+fn root_io_error(error: io::Error) -> PathError {
+    match error.kind() {
+        io::ErrorKind::NotFound | io::ErrorKind::NotADirectory => PathError::InvalidRoot,
+        kind => PathError::Io(kind),
+    }
+}
+
+/// Windows only: refuses spellings that lead off this machine or into the
+/// device namespace. Other hosts have no such spelling.
+fn refuse_remote_spelling(path: &OsStr) -> Result<(), PathError> {
+    if cfg!(windows) {
+        classify_windows_spelling(&path.to_string_lossy())
+    } else {
+        Ok(())
+    }
+}
+
+/// Pure text check, so it can run before anything touches the disk and be
+/// tested on every host.
+fn classify_windows_spelling(text: &str) -> Result<(), PathError> {
+    let text: String = text
+        .chars()
+        .map(|c| if c == '/' { '\\' } else { c })
+        .collect();
+    if let Some(rest) = text.strip_prefix("\\\\?\\") {
+        let lower = rest.to_ascii_lowercase();
+        // Verbatim paths are only trusted when they name a local disk or a
+        // local volume; `UNC\`, `GLOBALROOT\` and the rest are not.
+        return if has_drive_letter(rest) || lower.starts_with("volume{") {
+            Ok(())
+        } else {
+            Err(PathError::RemoteRoot)
+        };
+    }
+    if text.starts_with("\\\\") || text.starts_with("\\??\\") {
+        return Err(PathError::RemoteRoot);
+    }
+    let mut chars = text.chars();
+    if has_drive_prefix(&text) && chars.nth(2) != Some('\\') {
+        // `C:` or `C:dir` depends on a per-drive current folder.
+        return Err(PathError::InvalidRoot);
+    }
+    Ok(())
+}
+
+fn has_drive_letter(text: &str) -> bool {
+    has_drive_prefix(text) && matches!(text.chars().nth(2), None | Some('\\'))
+}
+
+#[cfg(target_os = "linux")]
+fn refuse_network_mount(root: &Path) -> Result<(), PathError> {
+    match fs::read_to_string("/proc/self/mountinfo") {
+        Ok(table) if mount_table_marks_network(&table, root) => Err(PathError::RemoteRoot),
+        _ => Ok(()),
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn refuse_network_mount(_root: &Path) -> Result<(), PathError> {
+    Ok(())
+}
+
+const NETWORK_FILESYSTEMS: &[&str] = &[
+    "nfs",
+    "nfs4",
+    "cifs",
+    "smb3",
+    "smbfs",
+    "ncpfs",
+    "afs",
+    "9p",
+    "ceph",
+    "glusterfs",
+    "lustre",
+    "davfs",
+    "fuse.sshfs",
+    "fuse.rclone",
+    "fuse.s3fs",
+    "fuse.gcsfuse",
+    "fuse.davfs2",
+    "fuse.curlftpfs",
+    "fuse.glusterfs",
+];
+
+/// Finds the mount that holds `root` (the one with the longest matching mount
+/// point) in a `/proc/self/mountinfo` table and tells whether it is a network
+/// filesystem.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn mount_table_marks_network(table: &str, root: &Path) -> bool {
+    let mut best: Option<(usize, bool)> = None;
+    for line in table.lines() {
+        let Some((head, tail)) = line.split_once(" - ") else {
+            continue;
+        };
+        let Some(mount_point) = head.split(' ').nth(4) else {
+            continue;
+        };
+        let Some(fs_type) = tail.split(' ').next() else {
+            continue;
+        };
+        let mount_point = PathBuf::from(unescape_mountinfo(mount_point));
+        if !root.starts_with(&mount_point) {
+            continue;
+        }
+        let depth = mount_point.components().count();
+        if best.is_none_or(|(best_depth, _)| depth >= best_depth) {
+            best = Some((depth, NETWORK_FILESYSTEMS.contains(&fs_type)));
+        }
+    }
+    best.is_some_and(|(_, network)| network)
+}
+
+/// `/proc/self/mountinfo` writes space, tab, newline and backslash as octal
+/// escapes such as `\040`.
+fn unescape_mountinfo(field: &str) -> String {
+    let bytes = field.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        let octal = bytes
+            .get(index + 1..index + 4)
+            .filter(|digits| {
+                bytes[index] == b'\\' && digits.iter().all(|d| (b'0'..=b'7').contains(d))
+            })
+            .and_then(|digits| u8::from_str_radix(std::str::from_utf8(digits).ok()?, 8).ok());
+        if let Some(byte) = octal {
+            out.push(byte);
+            index += 4;
+        } else {
+            out.push(bytes[index]);
+            index += 1;
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
 }
 
 /// Splits and validates `input` using only its text. Never touches the disk.
@@ -306,19 +713,134 @@ fn is_reserved_device_name(name: &str) -> bool {
 }
 
 fn is_link(metadata: &fs::Metadata) -> bool {
-    if metadata.file_type().is_symlink() {
-        return true;
-    }
     #[cfg(windows)]
-    {
+    let reparse_point = {
         use std::os::windows::fs::MetadataExt;
-        // Junctions and every other reparse point, whatever their tag.
-        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
-        if metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
-            return true;
-        }
+        metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
+    };
+    #[cfg(not(windows))]
+    let reparse_point = false;
+    metadata.file_type().is_symlink() || reparse_point
+}
+
+#[cfg(windows)]
+const FILE_ATTRIBUTE_DIRECTORY: u64 = 0x10;
+// Junctions and every other reparse point, whatever their tag.
+#[cfg(windows)]
+const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
+#[cfg(windows)]
+const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+#[cfg(windows)]
+const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
+#[cfg(windows)]
+const FILE_READ_ATTRIBUTES: u32 = 0x80;
+
+#[cfg(unix)]
+fn open_without_following(path: &Path, access: FileAccess) -> io::Result<File> {
+    use std::os::unix::fs::OpenOptionsExt;
+
+    // `O_NOFOLLOW` refuses a final link; `O_NONBLOCK` keeps a file that was
+    // swapped for a FIFO from blocking the open; `O_NOCTTY` keeps a swapped
+    // terminal from becoming the controlling one.
+    OpenOptions::new()
+        .read(true)
+        .write(access == FileAccess::ReadWrite)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_NOCTTY)
+        .open(path)
+}
+
+#[cfg(windows)]
+fn open_without_following(path: &Path, access: FileAccess) -> io::Result<File> {
+    use std::os::windows::fs::OpenOptionsExt;
+
+    // A final link is opened as the link itself, and found out afterwards.
+    OpenOptions::new()
+        .read(true)
+        .write(access == FileAccess::ReadWrite)
+        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+        .open(path)
+}
+
+fn open_error(error: io::Error) -> PathError {
+    #[cfg(unix)]
+    if error.raw_os_error() == Some(libc::ELOOP) {
+        return PathError::LinkNotAllowed;
     }
-    false
+    match error.kind() {
+        io::ErrorKind::NotFound => PathError::NotFound,
+        kind => PathError::Io(kind),
+    }
+}
+
+/// Checks that `file`, already open, is a plain regular file with no other
+/// name and is the one that `path` names right now.
+#[cfg(unix)]
+fn verify_opened(file: &File, path: &Path) -> Result<(), PathError> {
+    use std::os::unix::fs::MetadataExt;
+
+    let opened = file
+        .metadata()
+        .map_err(|error| PathError::Io(error.kind()))?;
+    if !opened.is_file() {
+        return Err(PathError::SpecialFile);
+    }
+    if opened.nlink() == 0 {
+        return Err(PathError::Changed);
+    }
+    if opened.nlink() != 1 {
+        return Err(PathError::HardLink);
+    }
+    let current = fs::symlink_metadata(path).map_err(changed_error)?;
+    if !current.is_file() || current.dev() != opened.dev() || current.ino() != opened.ino() {
+        return Err(PathError::Changed);
+    }
+    Ok(())
+}
+
+#[cfg(windows)]
+fn verify_opened(file: &File, path: &Path) -> Result<(), PathError> {
+    use std::os::windows::fs::OpenOptionsExt;
+
+    let information = |file: &File| {
+        winapi_util::file::information(file).map_err(|error| PathError::Io(error.kind()))
+    };
+    let opened = information(file)?;
+    if opened.file_attributes() & u64::from(FILE_ATTRIBUTE_REPARSE_POINT) != 0 {
+        return Err(PathError::LinkNotAllowed);
+    }
+    if opened.file_attributes() & FILE_ATTRIBUTE_DIRECTORY != 0 {
+        return Err(PathError::SpecialFile);
+    }
+    if opened.number_of_links() == 0 {
+        return Err(PathError::Changed);
+    }
+    if opened.number_of_links() != 1 {
+        return Err(PathError::HardLink);
+    }
+    // A second handle to whatever the path names now, taken without following
+    // a final link and without asking for any data access.
+    let probe = OpenOptions::new()
+        .access_mode(FILE_READ_ATTRIBUTES)
+        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS)
+        .open(path)
+        .map_err(changed_error)?;
+    let current = information(&probe)?;
+    if current.file_attributes() & u64::from(FILE_ATTRIBUTE_REPARSE_POINT) != 0 {
+        return Err(PathError::LinkNotAllowed);
+    }
+    if current.volume_serial_number() != opened.volume_serial_number()
+        || current.file_index() != opened.file_index()
+    {
+        return Err(PathError::Changed);
+    }
+    Ok(())
+}
+
+fn changed_error(error: io::Error) -> PathError {
+    match error.kind() {
+        io::ErrorKind::NotFound => PathError::Changed,
+        kind => PathError::Io(kind),
+    }
 }
 
 #[cfg(test)]
@@ -755,6 +1277,9 @@ mod tests {
             PathError::SpecialFile,
             PathError::Io(io::ErrorKind::PermissionDenied),
             PathError::InvalidRoot,
+            PathError::RemoteRoot,
+            PathError::HardLink,
+            PathError::Changed,
         ] {
             let message = error.to_string();
             assert!(!message.is_empty());
@@ -764,6 +1289,363 @@ mod tests {
             PathError::ParentTraversal.to_string(),
             "Yol çalışma klasörünün dışına çıkabilir; '..' kullanılamaz."
         );
+    }
+
+    /// A directory link: a symbolic link on Unix, a junction on Windows (which
+    /// needs no privilege).
+    fn make_dir_link(link: &Path, target: &Path) {
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(target, link).unwrap();
+        #[cfg(windows)]
+        {
+            // `mklink` reads a `/` in a path as the start of a switch.
+            let backslashed = |path: &Path| path.to_string_lossy().replace('/', "\\");
+            let status = process::Command::new("cmd")
+                .arg("/C")
+                .arg("mklink")
+                .arg("/J")
+                .arg(backslashed(link))
+                .arg(backslashed(target))
+                .stdout(process::Stdio::null())
+                .status()
+                .unwrap();
+            assert!(status.success(), "mklink /J failed");
+        }
+    }
+
+    #[test]
+    fn windows_spellings_that_leave_the_machine_are_refused_from_the_text_alone() {
+        for text in [
+            "\\\\server\\share",
+            "\\\\server\\share\\dir",
+            "//server/share/dir",
+            "\\\\192.0.2.1\\c$",
+            "\\\\.\\COM1",
+            "\\\\.\\pipe\\x",
+            "//./pipe/x",
+            "\\\\?\\UNC\\server\\share",
+            "\\\\?\\unc\\server\\share\\x",
+            "\\\\?\\GLOBALROOT\\Device\\Mup\\server\\share",
+            "\\\\?\\Harddisk0Partition1\\x",
+            "\\??\\C:\\x",
+            "\\??\\UNC\\server\\share",
+        ] {
+            assert_eq!(
+                classify_windows_spelling(text),
+                Err(PathError::RemoteRoot),
+                "{text}"
+            );
+        }
+        for text in ["C:", "c:dir", "C:dir\\x", "z:x"] {
+            assert_eq!(
+                classify_windows_spelling(text),
+                Err(PathError::InvalidRoot),
+                "{text}"
+            );
+        }
+        for text in [
+            "C:\\Users\\x",
+            "c:/Users/x",
+            "\\\\?\\C:\\Users\\x",
+            "\\\\?\\c:\\",
+            "\\\\?\\Volume{01234567-89ab-cdef-0123-456789abcdef}\\x",
+            "\\Users\\x",
+            "relative\\dir",
+            ".",
+            "/home/user/work",
+        ] {
+            assert_eq!(classify_windows_spelling(text), Ok(()), "{text}");
+        }
+    }
+
+    #[test]
+    fn linux_mount_table_marks_network_filesystems_by_the_longest_mount_point() {
+        let table = "\
+36 35 8:1 / / rw,relatime - ext4 /dev/sda1 rw\n\
+40 36 0:40 / /mnt/share rw,relatime - nfs4 server:/x rw\n\
+41 40 8:2 / /mnt/share/local\\040dir rw - ext4 /dev/sdb rw\n\
+42 36 0:42 / /mnt/ssh rw - fuse.sshfs user@host: rw\n\
+43 36 0:43 / /mnt/win rw - cifs //host/share rw\n\
+malformed line\n";
+        let marks = |root: &str| mount_table_marks_network(table, Path::new(root));
+        assert!(marks("/mnt/share"));
+        assert!(marks("/mnt/share/work/deep"));
+        assert!(marks("/mnt/ssh/a"));
+        assert!(marks("/mnt/win"));
+        assert!(!marks("/mnt/share/local dir"));
+        assert!(!marks("/mnt/share/local dir/x"));
+        assert!(!marks("/mnt/sharex"));
+        assert!(!marks("/home/user"));
+        assert!(!mount_table_marks_network("", Path::new("/home")));
+        assert_eq!(unescape_mountinfo("a\\040b\\134c\\12"), "a b\\c\\12");
+    }
+
+    #[test]
+    fn debug_output_hides_the_real_targets() {
+        let scratch = Scratch::new();
+        let workspace = scratch.workspace();
+        let resolved = workspace
+            .resolve("gizli-klasor/gizli-dosya.txt", Existence::MayBeNew)
+            .unwrap();
+        let shown = format!("{workspace:?} {resolved:?} {:#?}", Some(&resolved));
+        for secret in [
+            "gizli",
+            "evren-paths-test",
+            scratch.base.to_str().unwrap(),
+            workspace.root().to_str().unwrap(),
+        ] {
+            assert!(!shown.contains(secret), "{secret} in {shown}");
+        }
+        assert!(shown.contains("Workspace"));
+        assert!(shown.contains("ResolvedPath"));
+    }
+
+    #[test]
+    fn open_accepts_a_link_as_the_root_and_stores_what_it_points_to() {
+        let mut scratch = Scratch::new();
+        scratch.file("a.txt");
+        let link = scratch.base.join("kok-kisayolu");
+        make_dir_link(&link, &scratch.base.join("ws"));
+        scratch.track_link(link.clone());
+
+        let workspace = Workspace::open(&link).unwrap();
+        assert_eq!(workspace.root(), scratch.workspace().root());
+        assert!(workspace.resolve("a.txt", Existence::MustExist).is_ok());
+    }
+
+    #[test]
+    fn open_resolves_a_link_among_the_ancestors_of_the_root() {
+        let mut scratch = Scratch::new();
+        let link = scratch.base.join("ust-kisayol");
+        make_dir_link(&link, &scratch.base);
+        scratch.track_link(link.clone());
+
+        let workspace = Workspace::open(link.join("ws")).unwrap();
+        assert_eq!(workspace.root(), scratch.workspace().root());
+    }
+
+    #[test]
+    fn open_refuses_parent_segments_in_the_root() {
+        let scratch = Scratch::new();
+        assert_eq!(
+            Workspace::open(scratch.base.join("ws").join("..").join("ws")),
+            Err(PathError::InvalidRoot)
+        );
+    }
+
+    #[test]
+    fn a_root_that_became_a_link_after_open_is_refused() {
+        let mut scratch = Scratch::new();
+        scratch.file("a.txt");
+        let workspace = scratch.workspace();
+        assert!(workspace.resolve("a.txt", Existence::MustExist).is_ok());
+
+        let root = scratch.base.join("ws");
+        fs::remove_dir_all(&root).unwrap();
+        make_dir_link(&root, &scratch.outside());
+        scratch.track_link(root);
+
+        assert_eq!(
+            workspace.resolve("secret.txt", Existence::MustExist),
+            Err(PathError::LinkNotAllowed)
+        );
+        assert_eq!(
+            workspace.resolve("yeni.txt", Existence::MayBeNew),
+            Err(PathError::LinkNotAllowed)
+        );
+    }
+
+    #[test]
+    fn an_ancestor_of_the_root_that_became_a_link_after_open_is_refused() {
+        let mut scratch = Scratch::new();
+        fs::create_dir_all(scratch.base.join("derin").join("ws")).unwrap();
+        fs::write(scratch.base.join("derin").join("ws").join("a.txt"), "x").unwrap();
+        let workspace = Workspace::open(scratch.base.join("derin").join("ws")).unwrap();
+        assert!(workspace.resolve("a.txt", Existence::MustExist).is_ok());
+
+        // Same content, reachable again through a link.
+        fs::rename(scratch.base.join("derin"), scratch.base.join("derin-eski")).unwrap();
+        let link = scratch.base.join("derin");
+        make_dir_link(&link, &scratch.base.join("derin-eski"));
+        scratch.track_link(link);
+
+        assert_eq!(
+            workspace.resolve("a.txt", Existence::MustExist),
+            Err(PathError::LinkNotAllowed)
+        );
+    }
+
+    fn open_file(scratch: &Scratch, input: &str, access: FileAccess) -> Result<File, PathError> {
+        let workspace = scratch.workspace();
+        let resolved = workspace.resolve(input, Existence::MustExist)?;
+        workspace.open_file(&resolved, access)
+    }
+
+    #[test]
+    fn open_file_reads_and_writes_through_the_verified_handle() {
+        use std::io::{Read, Seek, SeekFrom, Write};
+
+        let scratch = Scratch::new();
+        scratch.file("docs/rapor.txt");
+
+        let mut text = String::new();
+        open_file(&scratch, "docs/rapor.txt", FileAccess::Read)
+            .unwrap()
+            .read_to_string(&mut text)
+            .unwrap();
+        assert_eq!(text, "content");
+        assert!(
+            open_file(&scratch, "docs/rapor.txt", FileAccess::Read)
+                .unwrap()
+                .write_all(b"x")
+                .is_err()
+        );
+
+        let mut file = open_file(&scratch, "docs/rapor.txt", FileAccess::ReadWrite).unwrap();
+        file.write_all(b"CONT").unwrap();
+        file.seek(SeekFrom::Start(0)).unwrap();
+        text.clear();
+        file.read_to_string(&mut text).unwrap();
+        assert_eq!(text, "CONTent");
+        assert_eq!(
+            fs::read_to_string(scratch.ws_path("docs/rapor.txt")).unwrap(),
+            "CONTent"
+        );
+    }
+
+    #[test]
+    fn open_file_refuses_what_is_not_an_existing_regular_file() {
+        let scratch = Scratch::new();
+        scratch.dir("klasor");
+        assert_eq!(
+            open_file(&scratch, "klasor", FileAccess::Read).map(drop),
+            Err(PathError::SpecialFile)
+        );
+        assert_eq!(
+            open_file(&scratch, ".", FileAccess::Read).map(drop),
+            Err(PathError::SpecialFile)
+        );
+        assert_eq!(
+            open_file(&scratch, "yok.txt", FileAccess::Read).map(drop),
+            Err(PathError::NotFound)
+        );
+
+        let workspace = scratch.workspace();
+        let planned = workspace.resolve("yeni.txt", Existence::MayBeNew).unwrap();
+        assert_eq!(
+            workspace.open_file(&planned, FileAccess::Read).map(drop),
+            Err(PathError::NotFound)
+        );
+        assert!(!scratch.ws_path("yeni.txt").exists());
+    }
+
+    #[test]
+    fn open_file_resolves_again_instead_of_trusting_a_stale_result() {
+        let mut scratch = Scratch::new();
+        scratch.file("a.txt");
+        let workspace = scratch.workspace();
+        let resolved = workspace.resolve("a.txt", Existence::MustExist).unwrap();
+
+        // After the approval, the file is replaced by a link to the outside.
+        fs::remove_file(scratch.ws_path("a.txt")).unwrap();
+        let link = scratch.ws_path("a.txt");
+        make_dir_link(&link, &scratch.outside());
+        scratch.track_link(link);
+
+        assert_eq!(
+            workspace.open_file(&resolved, FileAccess::Read).map(drop),
+            Err(PathError::LinkNotAllowed)
+        );
+    }
+
+    #[test]
+    fn open_file_refuses_a_file_that_has_another_name() {
+        let scratch = Scratch::new();
+        // A hard link planted in the workspace to a file outside it, and a
+        // second name for a file that is inside.
+        fs::hard_link(
+            scratch.outside().join("secret.txt"),
+            scratch.ws_path("dis-dosya.txt"),
+        )
+        .unwrap();
+        scratch.file("ic.txt");
+        fs::hard_link(scratch.ws_path("ic.txt"), scratch.ws_path("ic-ikinci.txt")).unwrap();
+
+        // The resolver alone cannot see this on every host.
+        assert!(resolve(&scratch, "dis-dosya.txt").is_ok());
+        for input in ["dis-dosya.txt", "ic.txt", "ic-ikinci.txt"] {
+            assert_eq!(
+                open_file(&scratch, input, FileAccess::Read).map(drop),
+                Err(PathError::HardLink),
+                "{input}"
+            );
+            assert_eq!(
+                open_file(&scratch, input, FileAccess::ReadWrite).map(drop),
+                Err(PathError::HardLink),
+                "{input}"
+            );
+        }
+        assert_eq!(
+            fs::read_to_string(scratch.outside().join("secret.txt")).unwrap(),
+            "secret"
+        );
+
+        // Removing the extra name makes the file usable again.
+        fs::remove_file(scratch.ws_path("ic-ikinci.txt")).unwrap();
+        assert!(open_file(&scratch, "ic.txt", FileAccess::Read).is_ok());
+    }
+
+    #[test]
+    fn a_handle_for_another_file_than_the_one_at_the_path_is_rejected() {
+        let scratch = Scratch::new();
+        scratch.file("a.txt");
+        scratch.file("b.txt");
+        let a = File::open(scratch.ws_path("a.txt")).unwrap();
+
+        assert_eq!(verify_opened(&a, &scratch.ws_path("a.txt")), Ok(()));
+        assert_eq!(
+            verify_opened(&a, &scratch.ws_path("b.txt")),
+            Err(PathError::Changed)
+        );
+        assert_eq!(
+            verify_opened(&a, &scratch.ws_path("yok.txt")),
+            Err(PathError::Changed)
+        );
+
+        // The name now belongs to a different file with the same content.
+        fs::remove_file(scratch.ws_path("a.txt")).unwrap();
+        scratch.file("a.txt");
+        assert_eq!(
+            verify_opened(&a, &scratch.ws_path("a.txt")),
+            Err(PathError::Changed)
+        );
+    }
+
+    #[test]
+    fn a_handle_for_a_directory_is_not_a_file() {
+        let scratch = Scratch::new();
+        scratch.dir("klasor");
+        #[cfg(unix)]
+        {
+            let directory = File::open(scratch.ws_path("klasor")).unwrap();
+            assert_eq!(
+                verify_opened(&directory, &scratch.ws_path("klasor")),
+                Err(PathError::SpecialFile)
+            );
+        }
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            let directory = OpenOptions::new()
+                .read(true)
+                .custom_flags(FILE_FLAG_BACKUP_SEMANTICS)
+                .open(scratch.ws_path("klasor"))
+                .unwrap();
+            assert_eq!(
+                verify_opened(&directory, &scratch.ws_path("klasor")),
+                Err(PathError::SpecialFile)
+            );
+        }
     }
 
     #[cfg(unix)]
@@ -885,25 +1767,174 @@ mod tests {
             }
             assert_eq!(resolve(&scratch, "boru"), Err(PathError::SpecialFile));
         }
+
+        #[test]
+        fn relative_and_chained_root_links_are_resolved_by_hand() {
+            let mut scratch = Scratch::new();
+            scratch.file("a.txt");
+            let first = scratch.base.join("birinci");
+            let second = scratch.base.join("ikinci");
+            symlink("ws", &first).unwrap();
+            symlink("birinci", &second).unwrap();
+            scratch.track_link(first);
+            scratch.track_link(second.clone());
+
+            assert_eq!(
+                Workspace::open(&second).unwrap().root(),
+                scratch.workspace().root()
+            );
+
+            // `..` inside a link target applies to the real directory.
+            let up = scratch.base.join("yukari");
+            symlink("ws/../ws", &up).unwrap();
+            scratch.track_link(up.clone());
+            assert_eq!(
+                Workspace::open(&up).unwrap().root(),
+                scratch.workspace().root()
+            );
+        }
+
+        #[test]
+        fn root_link_loops_and_long_chains_are_refused() {
+            let mut scratch = Scratch::new();
+            let first = scratch.base.join("a");
+            let second = scratch.base.join("b");
+            symlink(&second, &first).unwrap();
+            symlink(&first, &second).unwrap();
+            scratch.track_link(first.clone());
+            scratch.track_link(second);
+            assert_eq!(Workspace::open(&first), Err(PathError::InvalidRoot));
+
+            let mut previous = scratch.base.join("ws");
+            for index in 0..=MAX_ROOT_LINK_HOPS {
+                let link = scratch.base.join(format!("zincir{index}"));
+                symlink(&previous, &link).unwrap();
+                scratch.track_link(link.clone());
+                previous = link;
+            }
+            assert_eq!(Workspace::open(&previous), Err(PathError::InvalidRoot));
+        }
+
+        #[test]
+        fn opening_does_not_follow_a_final_symlink() {
+            let mut scratch = Scratch::new();
+            let link = scratch.ws_path("kisayol.txt");
+            symlink(scratch.outside().join("secret.txt"), &link).unwrap();
+            scratch.track_link(link.clone());
+
+            let error = open_without_following(&link, FileAccess::Read).unwrap_err();
+            assert_eq!(open_error(error), PathError::LinkNotAllowed);
+            assert_eq!(
+                open_file(&scratch, "kisayol.txt", FileAccess::Read).map(drop),
+                Err(PathError::LinkNotAllowed)
+            );
+        }
+
+        #[test]
+        fn opening_a_fifo_does_not_block() {
+            let scratch = Scratch::new();
+            let made = process::Command::new("mkfifo")
+                .arg(scratch.ws_path("boru"))
+                .status();
+            if !matches!(made, Ok(status) if status.success()) {
+                eprintln!("mkfifo unavailable; skipping");
+                return;
+            }
+            // A FIFO swapped in after the check: the open returns at once and
+            // the handle check refuses it.
+            let file = open_without_following(&scratch.ws_path("boru"), FileAccess::Read).unwrap();
+            assert_eq!(
+                verify_opened(&file, &scratch.ws_path("boru")),
+                Err(PathError::SpecialFile)
+            );
+        }
     }
 
     #[cfg(windows)]
     mod windows {
         use super::*;
 
+        use std::time::{Duration, Instant};
+
         fn make_junction(link: &Path, target: &Path) {
-            // `mklink` reads a `/` in a path as the start of a switch.
-            let backslashed = |path: &Path| path.to_string_lossy().replace('/', "\\");
-            let status = process::Command::new("cmd")
-                .arg("/C")
-                .arg("mklink")
-                .arg("/J")
-                .arg(backslashed(link))
-                .arg(backslashed(target))
-                .stdout(process::Stdio::null())
-                .status()
-                .unwrap();
-            assert!(status.success(), "mklink /J failed");
+            make_dir_link(link, target);
+        }
+
+        /// Hosts that do not answer for a long time, so any attempt to reach
+        /// them would be visible as a delay (TEST-NET-1, RFC 5737).
+        const UNREACHABLE: &str = "\\\\192.0.2.1\\evren-test-share";
+
+        #[test]
+        fn network_and_device_roots_are_refused_before_any_access() {
+            let started = Instant::now();
+            for root in [
+                format!("{UNREACHABLE}\\work"),
+                UNREACHABLE.replace('\\', "/"),
+                "\\\\?\\UNC\\192.0.2.1\\evren-test-share\\work".to_owned(),
+                "\\\\.\\pipe\\evren-test".to_owned(),
+                "\\\\?\\GLOBALROOT\\Device\\Mup\\192.0.2.1\\x".to_owned(),
+                "\\??\\UNC\\192.0.2.1\\x".to_owned(),
+            ] {
+                assert_eq!(Workspace::open(&root), Err(PathError::RemoteRoot), "{root}");
+            }
+            assert_eq!(Workspace::open("C:work"), Err(PathError::InvalidRoot));
+            assert!(
+                started.elapsed() < Duration::from_secs(2),
+                "refusal took {:?}, so something reached out",
+                started.elapsed()
+            );
+        }
+
+        #[test]
+        fn a_link_to_a_network_share_is_refused_without_following_it() {
+            use std::os::windows::fs::symlink_dir;
+
+            let mut scratch = Scratch::new();
+            let link = scratch.base.join("uzak");
+            if symlink_dir(UNREACHABLE, &link).is_err() {
+                eprintln!("symbolic links not permitted for this account; skipping");
+                return;
+            }
+            scratch.track_link(link.clone());
+
+            let started = Instant::now();
+            assert_eq!(Workspace::open(&link), Err(PathError::RemoteRoot));
+            assert_eq!(
+                Workspace::open(link.join("alt").join("klasor")),
+                Err(PathError::RemoteRoot)
+            );
+            assert!(started.elapsed() < Duration::from_secs(2));
+        }
+
+        #[test]
+        fn a_verbatim_disk_spelling_of_the_root_is_accepted() {
+            let scratch = Scratch::new();
+            let verbatim = format!("\\\\?\\{}", scratch.base.join("ws").display());
+            assert_eq!(
+                Workspace::open(&verbatim).unwrap().root(),
+                scratch.workspace().root()
+            );
+        }
+
+        #[test]
+        fn a_file_symlink_is_not_a_regular_file_for_open_file() {
+            use std::os::windows::fs::symlink_file;
+
+            let mut scratch = Scratch::new();
+            let link = scratch.ws_path("kisayol.txt");
+            if symlink_file(scratch.outside().join("secret.txt"), &link).is_err() {
+                eprintln!("symbolic links not permitted for this account; skipping");
+                return;
+            }
+            scratch.track_link(link.clone());
+
+            // Opened as the link itself, then recognised by the handle check.
+            let file = open_without_following(&link, FileAccess::Read).unwrap();
+            assert_eq!(verify_opened(&file, &link), Err(PathError::LinkNotAllowed));
+            assert_eq!(
+                open_file(&scratch, "kisayol.txt", FileAccess::Read).map(drop),
+                Err(PathError::LinkNotAllowed)
+            );
         }
 
         #[test]
