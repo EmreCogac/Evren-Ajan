@@ -77,8 +77,8 @@ Her seferinde **yalnızca aktif faz** üzerinde çalış. Sonraki fazın işine 
 
 | Faz | Kapsam | Durum |
 |---|---|---|
-| 0 | Repo, lisans, README, klasör yapısı | ⏳ Aktif |
-| 1 | Rust çekirdek: `evren-client`, ajan döngüsü, dosya araçları, `policy`, CLI ile test | Bekliyor |
+| 0 | Repo, lisans, README, klasör yapısı | ✅ Tamamlandı |
+| 1 | Rust çekirdek: `evren-client`, ajan döngüsü, dosya araçları, `policy`, CLI ile test | ⏳ Aktif |
 | 2 | Ofis araçları: Excel, Word, ODS, OCR, `masking` | Bekliyor |
 | 3 | Tauri masaüstü uygulama, kurulum sihirbazı, Türkçe arayüz | Bekliyor |
 | 4 | Skill sistemi ve hazır skiller | Bekliyor |

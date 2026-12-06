@@ -10,16 +10,17 @@ Bu dosya projenin faz faz yol haritasıdır. Her faz bitmeden bir sonrakine geç
 
 **Amaç:** Temiz, kuralları belli bir repo.
 
-- [ ] GitHub reposunu oluştur
-- [ ] `reference/opencode` olarak sst/opencode'u git submodule ekle
-- [ ] MIT `LICENSE` ekle, OpenCode telif notunu `NOTICE` dosyasında koru
-- [ ] `README.md`: proje amacı, **"Bu proje resmi değildir"** uyarısı, EVREN ile ilişkisinin açıklaması
-- [ ] Cargo workspace ve boş crate'leri oluştur: `evren-client`, `core`, `policy`, `masking`, `mcp-office`
-- [ ] `AGENTS.md`, `CLAUDE.md`, `docs/PLAN.md` dosyalarını ekle
-- [ ] GitHub Actions: `fmt`, `clippy`, `test`, `cargo audit` (Windows + Linux)
+- [x] GitHub reposunu oluştur
+- [x] `reference/opencode` olarak sst/opencode'u git submodule ekle
+- [x] MIT `LICENSE` ekle, OpenCode telif notunu `NOTICE` dosyasında koru
+- [x] `README.md`: proje amacı, **"Bu proje resmi değildir"** uyarısı, EVREN ile ilişkisinin açıklaması
+- [x] Cargo workspace ve boş crate'leri oluştur: `evren-client`, `core`, `policy`, `masking`, `mcp-office`
+- [x] `AGENTS.md`, `CLAUDE.md`, `docs/PLAN.md` dosyalarını ekle
+- [x] GitHub Actions: `fmt`, `clippy`, `test`, `cargo audit` (Windows + Linux)
 - [ ] `SECURITY.md`: güvenlik açığı bildirme yolu
+  - 2026-12-06 kullanıcı kararıyla açık devredildi; kullanıcı görevi yeniden başlattığında ele alınacak.
 
-**Bitti sayılır:** Boş workspace CI'da yeşil.
+**Bitti sayılır:** Boş workspace CI'da yeşil. (Doğrulama: main `57c9269`, CI run `47644313974`, Windows + Linux başarılı.)
 
 ---
 
