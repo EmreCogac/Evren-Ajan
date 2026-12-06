@@ -56,6 +56,8 @@ git submodule update --init --depth 1 reference/opencode
 
 Çalışma kuralları, görev akışı ve kodlama standartları [`AGENTS.md`](AGENTS.md) dosyasındadır. Görev listesi [`docs/TASKS.md`](docs/TASKS.md) dosyasındadır.
 
+Linux ve Pardus'ta derlemek için `libdbus-1-dev` ve `pkg-config` paketleri gerekir. API anahtarı, yerel D-Bus oturumunda çalışan bir Secret Service anahtar zincirinde saklanır.
+
 Çalışma alanını test etmek için:
 
 ```

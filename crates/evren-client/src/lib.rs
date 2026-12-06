@@ -3,6 +3,7 @@ pub mod chat;
 pub mod client;
 pub mod error;
 pub mod escape;
+pub mod keystore;
 pub mod messages;
 pub mod models;
 pub mod quota;

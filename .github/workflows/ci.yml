@@ -29,6 +29,10 @@ jobs:
           submodules: false
           persist-credentials: false
 
+      - name: Install libdbus (Linux keyring backend)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends libdbus-1-dev pkg-config
+
       - name: Install Rust toolchain
         run: |
           rustup toolchain install stable --profile minimal --component rustfmt --component clippy
