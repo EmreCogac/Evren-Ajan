@@ -1,12 +1,15 @@
 //! Keep outbound HTTP within the EVREN HTTPS origin.
 
-use std::{fs::File, io::Read, path::Path, time::Duration};
+use std::{path::Path, time::Duration};
 
 use bytes::Bytes;
 use reqwest::{Certificate, Client, Proxy, Response, Url, redirect};
 use thiserror::Error;
 
-use crate::config::NetworkConfig;
+use crate::{
+    ca_file,
+    config::{AdminPolicyError, NetworkConfig},
+};
 
 pub use reqwest::{
     Method, StatusCode,
@@ -47,20 +50,25 @@ pub struct PolicyHttpClient {
 }
 
 impl PolicyHttpClient {
-    /// A direct connection with the built-in trusted roots.
+    /// The default client: it applies the machine-wide proxy and certificate
+    /// settings. Without a policy file that is a direct connection with the
+    /// built-in trusted roots. An unreadable or invalid policy yields no client,
+    /// so nothing connects when the settings cannot be trusted.
     pub fn new() -> Result<Self, HttpError> {
-        Self::with_network(&NetworkConfig::default())
+        Self::from_loaded_network(NetworkConfig::load())
     }
 
-    /// Use the machine-wide proxy and certificate settings. An unreadable or
-    /// invalid policy yields no client.
-    pub fn from_admin_policy() -> Result<Self, HttpError> {
-        let network = NetworkConfig::load().map_err(|_| HttpError::ClientSetup)?;
+    fn from_loaded_network(
+        network: Result<NetworkConfig, AdminPolicyError>,
+    ) -> Result<Self, HttpError> {
+        let network = network.map_err(|_| HttpError::ClientSetup)?;
         Self::with_network(&network)
     }
 
     /// Route through the configured proxy and trust the configured extra roots.
     /// Certificate validation always stays on, and environment proxies are ignored.
+    /// Proxy credentials are accepted only for an `https://` proxy, because an
+    /// `http://` proxy would receive the Basic password unencrypted.
     pub fn with_network(network: &NetworkConfig) -> Result<Self, HttpError> {
         let mut builder = Client::builder()
             .use_rustls_tls()
@@ -78,6 +86,9 @@ impl PolicyHttpClient {
 
         match (network.proxy(), network.credentials()) {
             (Some(url), credentials) => {
+                if credentials.is_some() && url.scheme() != "https" {
+                    return Err(HttpError::ClientSetup);
+                }
                 // Only HTTPS destinations pass the allowlist, so the proxy only tunnels.
                 let mut proxy = Proxy::https(url.as_str()).map_err(|_| HttpError::ClientSetup)?;
                 if let Some(credentials) = credentials {
@@ -168,15 +179,10 @@ impl HttpResponse {
     }
 }
 
-/// Read a bounded PEM bundle. Failures never carry the path or file contents.
+/// Read a bounded PEM bundle from a regular local file. Failures never carry
+/// the path or file contents.
 fn read_ca_certificates(path: &Path) -> Result<Vec<Certificate>, HttpError> {
-    let mut pem = Vec::new();
-    File::open(path)
-        .and_then(|file| file.take(MAX_CA_FILE_BYTES + 1).read_to_end(&mut pem))
-        .map_err(|_| HttpError::ClientSetup)?;
-    if pem.len() as u64 > MAX_CA_FILE_BYTES {
-        return Err(HttpError::ClientSetup);
-    }
+    let pem = ca_file::read_regular_file(path, MAX_CA_FILE_BYTES).ok_or(HttpError::ClientSetup)?;
 
     let certificates = Certificate::from_pem_bundle(&pem).map_err(|_| HttpError::ClientSetup)?;
     if certificates.is_empty() || certificates.len() > MAX_CA_CERTIFICATES {
@@ -235,12 +241,19 @@ b+11z3ZfBqtA1SSJuKkIJJkGHjqEKZGWxMPfcAk//c4=
 -----END CERTIFICATE-----
 ";
 
+    /// The real temp directory: no short names or links, which the loader refuses.
+    fn plain_temp_dir() -> PathBuf {
+        let real = fs::canonicalize(std::env::temp_dir()).unwrap();
+        let real = real.to_string_lossy();
+        PathBuf::from(real.strip_prefix(r"\\?\").unwrap_or(&real))
+    }
+
     struct TempFile(PathBuf);
 
     impl TempFile {
         fn new(name: &str, contents: &[u8]) -> Self {
-            let path = std::env::temp_dir()
-                .join(format!("evren-policy-{}-{name}.pem", std::process::id()));
+            let path =
+                plain_temp_dir().join(format!("evren-policy-{}-{name}.pem", std::process::id()));
             fs::write(&path, contents).unwrap();
             Self(path)
         }
@@ -336,14 +349,18 @@ b+11z3ZfBqtA1SSJuKkIJJkGHjqEKZGWxMPfcAk//c4=
         assert!(contacted.is_err(), "the proxy was contacted");
     }
 
-    #[tokio::test]
-    async fn proxy_credentials_are_sent_to_the_proxy_and_stay_out_of_errors() {
-        let (network, head) = fake_proxy().await;
-        let network = network.with_proxy_credentials(ProxyCredentials::new("user", "secret-pass"));
-        let client = PolicyHttpClient::with_network(&network).unwrap();
+    fn credentials() -> ProxyCredentials {
+        ProxyCredentials::new("user", "secret-pass")
+    }
 
-        let error = get(&client, START).await.err().unwrap();
-        assert_eq!(error, HttpError::Connection);
+    #[tokio::test]
+    async fn proxy_credentials_are_refused_for_a_plain_http_proxy_without_any_connection() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let network = proxy_network(listener.local_addr().unwrap().port())
+            .with_proxy_credentials(credentials());
+
+        let error = PolicyHttpClient::with_network(&network).err().unwrap();
+        assert_eq!(error, HttpError::ClientSetup);
         for output in [
             error.to_string(),
             format!("{error:?}"),
@@ -352,18 +369,68 @@ b+11z3ZfBqtA1SSJuKkIJJkGHjqEKZGWxMPfcAk//c4=
             assert!(!output.contains("secret-pass"));
             assert!(!output.contains("127.0.0.1"));
         }
+        let contacted = tokio::time::timeout(Duration::from_millis(200), listener.accept()).await;
+        assert!(contacted.is_err(), "the proxy was contacted");
+    }
+
+    #[tokio::test]
+    async fn proxy_credentials_for_an_https_proxy_never_travel_in_clear_text() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let network =
+            NetworkConfig::from_toml(&format!("[network]\nproxy = 'https://127.0.0.1:{port}'"))
+                .unwrap()
+                .with_proxy_credentials(credentials());
+        let client = PolicyHttpClient::with_network(&network).unwrap();
+        let first_bytes = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut buffer = [0u8; 4096];
+            let read = stream.read(&mut buffer).await.unwrap();
+            buffer[..read].to_vec()
+        });
+
+        let error = get(&client, START).await.err().unwrap();
+        assert_eq!(error, HttpError::Connection);
+        let received = first_bytes.await.unwrap();
+        // A TLS handshake record, not an HTTP CONNECT head.
+        assert_eq!(received.first(), Some(&0x16));
+        let text = String::from_utf8_lossy(&received).to_ascii_lowercase();
+        assert!(!text.contains("connect") && !text.contains("proxy-authorization"));
         // base64("user:secret-pass")
-        assert!(head.await.unwrap().contains("dXNlcjpzZWNyZXQtcGFzcw=="));
+        assert!(!text.contains("dxnlcjpzzwnyzxqtcgfzcw"));
+        assert!(!format!("{error} {error:?} {network:?}").contains("secret-pass"));
     }
 
     #[test]
-    fn credentials_without_a_proxy_are_refused() {
-        let network = NetworkConfig::default()
-            .with_proxy_credentials(ProxyCredentials::new("user", "secret-pass"));
-        assert!(matches!(
-            PolicyHttpClient::with_network(&network),
-            Err(HttpError::ClientSetup)
-        ));
+    fn credentials_without_any_proxy_or_with_an_http_proxy_are_refused() {
+        for network in [
+            NetworkConfig::default().with_proxy_credentials(credentials()),
+            proxy_network(3128).with_proxy_credentials(credentials()),
+            NetworkConfig::from_toml("[network]\nproxy = 'http://proxy.example'")
+                .unwrap()
+                .with_proxy_credentials(credentials()),
+        ] {
+            assert!(matches!(
+                PolicyHttpClient::with_network(&network),
+                Err(HttpError::ClientSetup)
+            ));
+        }
+        let https = NetworkConfig::from_toml("[network]\nproxy = 'https://proxy.example:8443'")
+            .unwrap()
+            .with_proxy_credentials(credentials());
+        assert!(PolicyHttpClient::with_network(&https).is_ok());
+    }
+
+    #[test]
+    fn the_default_client_refuses_to_start_when_the_machine_policy_cannot_be_trusted() {
+        for error in [AdminPolicyError::Unreadable, AdminPolicyError::Invalid] {
+            let refused = PolicyHttpClient::from_loaded_network(Err(error));
+            assert_eq!(refused.err(), Some(HttpError::ClientSetup));
+        }
+        let direct = PolicyHttpClient::from_loaded_network(Ok(NetworkConfig::default()));
+        assert!(direct.is_ok());
+        let file = TempFile::new("policy-loaded", TEST_CA_PEM.as_bytes());
+        assert!(PolicyHttpClient::from_loaded_network(Ok(network_with_ca(&file))).is_ok());
     }
 
     #[test]
@@ -405,7 +472,7 @@ b+11z3ZfBqtA1SSJuKkIJJkGHjqEKZGWxMPfcAk//c4=
         ));
         let directory = NetworkConfig::from_toml(&format!(
             "[network]\nca_file = '{}'",
-            std::env::temp_dir().to_string_lossy()
+            plain_temp_dir().to_string_lossy()
         ))
         .unwrap();
         assert!(matches!(

@@ -12,5 +12,8 @@ thiserror = "2"
 toml = { version = "1", default-features = false, features = ["parse", "serde"] }
 tokio = { version = "1", features = ["time"] }
 
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
 [dev-dependencies]
 tokio = { version = "1", features = ["io-util", "macros", "net", "rt"] }

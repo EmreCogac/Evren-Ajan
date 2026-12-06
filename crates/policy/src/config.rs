@@ -8,6 +8,11 @@
 //! corporate proxy (`proxy = "http://host:port"`) and an extra root certificate
 //! file (`ca_file = "<absolute path>"`, PEM). There is deliberately no setting
 //! that relaxes certificate checks, and nothing is read from the environment.
+//!
+//! On Windows `ca_file` must be a plain local disk path such as
+//! `C:\ProgramData\evren-ajan\ca.pem`; network shares, device names, links and
+//! junctions are refused. The file and its directory must be writable only by
+//! administrators, the same assumption that protects `policy.toml` itself.
 
 use std::{
     fmt,
@@ -19,6 +24,8 @@ use std::{fs, io};
 use reqwest::Url;
 use serde::Deserialize;
 use thiserror::Error;
+
+use crate::ca_file;
 
 // These locations must not depend on the caller's environment or working directory.
 #[cfg(target_os = "windows")]
@@ -209,11 +216,12 @@ struct RawNetwork {
 impl RawNetwork {
     fn validate(&self) -> Result<NetworkConfig, AdminPolicyError> {
         let proxy = self.proxy.as_deref().map(parse_proxy_url).transpose()?;
-        // A relative path would depend on the caller's working directory.
+        // A relative path would depend on the caller's working directory, and a
+        // network or device path could start traffic when the file is opened.
         if self
             .ca_file
             .as_ref()
-            .is_some_and(|path| !path.is_absolute())
+            .is_some_and(|path| !ca_file::is_acceptable_path(path))
         {
             return Err(AdminPolicyError::Invalid);
         }
@@ -415,6 +423,31 @@ mod tests {
             assert!(config.is_locked());
             assert_eq!(config.admin_error(), Some(AdminPolicyError::Invalid));
         }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_ca_file_must_be_a_plain_local_disk_path() {
+        for path in [
+            r"\\server\share\ca.pem",
+            r"\\127.0.0.1\c$\ca.pem",
+            r"\\.\pipe\evren",
+            r"\\?\C:\ca.pem",
+            r"\\?\UNC\server\share\ca.pem",
+            r"C:\dir\..\ca.pem",
+            r"C:\dir\ca.pem:stream",
+            r"C:\CON",
+            r"C:ca.pem",
+        ] {
+            let policy = format!("[network]\nca_file = '{path}'");
+            assert_eq!(
+                NetworkConfig::from_toml(&policy).unwrap_err(),
+                AdminPolicyError::Invalid,
+                "{path}"
+            );
+        }
+        let plain = r"C:\ProgramData\evren-ajan\ca.pem";
+        assert!(NetworkConfig::from_toml(&format!("[network]\nca_file = '{plain}'")).is_ok());
     }
 
     #[test]
