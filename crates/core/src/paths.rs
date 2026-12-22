@@ -1,8 +1,9 @@
-//! Workspace-confined path resolution for file tools.
+//! Workspace-confined path resolution and file access for file tools.
 //!
 //! Tools receive model-controlled strings. [`Workspace::resolve`] turns such a
-//! string into a path under the workspace root or refuses it. Absolute paths
-//! are rejected here, so callers do not need a separate check.
+//! string into a workspace-relative name list or refuses it, and
+//! [`Workspace::open_file`] / [`Workspace::open_dir`] open what it names.
+//! Absolute paths are rejected here, so callers do not need a separate check.
 //!
 //! # Rules
 //!
@@ -43,72 +44,88 @@
 //!   (NFS, SMB, `sshfs`, ...) is refused. The check is best effort: if
 //!   `/proc/self/mountinfo` cannot be read the root is accepted.
 //!
-//! The stored root is the canonical, link-free result. Every later
-//! [`Workspace::resolve`] walks it again from the top with `symlink_metadata`,
-//! so an ancestor that was swapped for a link after the workspace was opened
-//! is noticed before anything below it is touched.
+//! The result is the canonical, link-free spelling of the root. It is then
+//! opened **once** as a directory handle, again without following any link in
+//! any component, and that handle is the workspace from then on. The stored
+//! path is for display only and is never used to reach the disk again.
 //!
 //! What the root check cannot do without `unsafe` or a platform crate: tell a
 //! mapped network drive from a local one before the first `stat` (that single
-//! metadata request is the only access that happens before the refusal), and
-//! recognise a bind mount.
+//! metadata request is the only access that happens before the refusal).
 //!
-//! # Resolving
+//! # Access below the root
 //!
-//! The path is walked from the root one component at a time with
-//! `symlink_metadata`, so links are never followed. A symbolic link, junction
-//! or other reparse point in any component, including the last one, is
-//! refused outright instead of being resolved. A path to something that does
-//! not exist yet is accepted only when asked for ([`Existence::MayBeNew`]);
-//! the part that exists is still verified and the rest is checked by the
-//! lexical rules alone. Nothing is created or modified.
+//! Every access to an existing file or folder goes through the root handle
+//! with the validated relative names, and the operating system is told not to
+//! follow links:
+//!
+//! - **Linux:** `openat2` relative to the root handle with `RESOLVE_BENEATH`,
+//!   `RESOLVE_NO_SYMLINKS`, `RESOLVE_NO_MAGICLINKS` and `RESOLVE_NO_XDEV`
+//!   (kernel 5.6 or newer). A symbolic link, a mount point or a bind mount in
+//!   any component, the last included, makes the call fail. The same call
+//!   opens the root itself. Where `openat2` is unavailable (an old kernel, a
+//!   sandbox that blocks the call) the workspace cannot be opened and the
+//!   error is [`PathError::Unsupported`]; nothing falls back to paths.
+//! - **Windows:** the `cap-std` crate (4.0.3 or newer; older releases have
+//!   known sandbox escapes) opens each component relative to the handle of
+//!   the one before it, without following links, and the opened handle is
+//!   checked again. A symbolic link, a junction or any other reparse point
+//!   (OneDrive placeholders included) is refused by its attribute, whatever
+//!   its tag.
+//! - **Other hosts** have no such primitive here; opening a workspace fails
+//!   with [`PathError::Unsupported`].
+//!
+//! Content is read and written through the returned handle only. A file must
+//! be a regular file with a link count of one; a hard link is refused because
+//! it may be a second name for something outside the workspace
+//! ([`PathError::HardLink`]; legitimately multiply-linked files are refused
+//! too).
 //!
 //! # What is and is not guaranteed
 //!
-//! [`ResolvedPath`] is a **check-time answer**. Another process that can
-//! change the workspace between [`Workspace::resolve`] and a file operation
-//! can swap a directory for a link in that window (time of check to time of
-//! use). Std has no way to open "relative to a verified directory without
-//! following links", so for paths that are used by name this module narrows
-//! the window but does not close it. A workspace that hostile local processes
-//! can write to is outside the threat model.
+//! Because the handle is fixed when the workspace is opened and each open is
+//! resolved by the operating system below that handle, replacing, renaming or
+//! linking a folder of the workspace (or an ancestor of the root) afterwards
+//! cannot make an open reach outside the workspace. The root handle keeps
+//! meaning the folder that was opened.
 //!
-//! Reading and changing the content of an **existing regular file** is the
-//! one case that is closed, by [`Workspace::open_file`]: the file is opened
-//! without following a final link, then the whole chain is verified again,
-//! and the opened handle must be the very file now found at that path and
-//! must have no other name (no hard link). All further I/O goes through the
-//! returned handle, never through the path. The residual risks of that
-//! function are listed on it.
+//! What remains:
 //!
-//! Hard links in the workspace cannot be seen by [`Workspace::resolve`]
-//! (`symlink_metadata` does not report the link count on Windows), only by
-//! [`Workspace::open_file`]. Reparse points that are not links (for example
-//! OneDrive placeholders) are refused inside the workspace too, because they
-//! cannot be told apart from links without `unsafe` code.
-//!
-//! # Contract for tools
-//!
-//! - Content of an existing file: [`Workspace::resolve`] for the approval
-//!   prompt and audit target (`relative()`), then [`Workspace::open_file`]
-//!   after approval; read or write through the returned `File` only. Never
-//!   reopen [`ResolvedPath::absolute`].
-//! - Listing a folder, creating a file or folder, renaming, deleting: these
-//!   go by name and keep the window described above. Resolve immediately
-//!   before, never follow what the OS returns (skip links in listings,
-//!   re-resolve each child by its relative path), create new files with
-//!   `create_new` and never with a truncating open, and do not claim more
-//!   than "checked at time of use" to the user.
+//! - [`ResolvedPath`] is a check-time answer for the approval prompt and the
+//!   audit target. Another process may have replaced the file by another
+//!   *regular file of the workspace* before it is opened; callers that must
+//!   notice compare what they read to what was shown, as a snapshot does.
+//! - After an open returns, nothing protects the *name*: the file can be
+//!   renamed or replaced while the caller holds the handle.
+//! - The root is reached from the filesystem root without links, so on Windows
+//!   a volume mounted into a folder is refused. On Linux a mount point
+//!   *below* the root is refused by `RESOLVE_NO_XDEV`; one at or above the
+//!   root is accepted because it is how the root is reached.
+//! - Linux: opening a regular file may update its access time.
+//! - Creating, renaming and deleting are not part of this module. They must
+//!   be built on handle-relative operations (a later task) and must not use
+//!   [`Workspace::root`] or any path built from it.
 
 use std::{
     ffi::{OsStr, OsString},
     fmt,
-    fs::{self, File, OpenOptions},
+    fs::{self, File},
     io,
     path::{Component, Path, PathBuf},
+    sync::Arc,
 };
 
 use thiserror::Error;
+
+#[cfg(target_os = "linux")]
+#[path = "paths/linux.rs"]
+mod platform;
+#[cfg(windows)]
+#[path = "paths/windows.rs"]
+mod platform;
+#[cfg(not(any(target_os = "linux", windows)))]
+#[path = "paths/unsupported.rs"]
+mod platform;
 
 const MAX_INPUT_BYTES: usize = 4096;
 const MAX_NAME_BYTES: usize = 255;
@@ -162,6 +179,11 @@ pub enum PathError {
     HardLink,
     #[error("Dosya denetlenirken değişti. İşlemi yeniden dene.")]
     Changed,
+    #[error(
+        "Bu bilgisayarda çalışma klasörü sınırı güvenli biçimde uygulanamıyor, bu yüzden \
+         dosyalara erişilmiyor. İşletim sistemini güncelle veya BT birimine bildir."
+    )]
+    Unsupported,
 }
 
 /// Whether the final target of a resolution has to exist already.
@@ -182,35 +204,41 @@ pub enum FileAccess {
     ReadWrite,
 }
 
-/// A path that passed every check at the time it was resolved.
+/// What an entry of a workspace folder is. Links and special files are never
+/// reported as either.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EntryKind {
+    File,
+    Directory,
+}
+
+/// One entry of [`WorkspaceDir::entries`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DirEntry {
+    pub name: String,
+    pub kind: EntryKind,
+}
+
+/// A workspace-relative target that passed every check at the time it was
+/// resolved. It holds names only; it cannot be turned into a path.
 ///
 /// Its `Debug` output omits the location, so logging it does not leak what the
 /// model asked for.
 #[derive(Clone, PartialEq, Eq)]
 pub struct ResolvedPath {
-    absolute: PathBuf,
     relative: String,
-    exists: bool,
-    is_dir: bool,
+    kind: Option<EntryKind>,
 }
 
 impl fmt::Debug for ResolvedPath {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("ResolvedPath")
-            .field("exists", &self.exists)
+            .field("exists", &self.exists())
             .finish_non_exhaustive()
     }
 }
 
 impl ResolvedPath {
-    /// The location as it was at check time. It is **not** a promise about
-    /// the next file operation: the workspace may have changed since. Use it
-    /// for listing and creating by name only as the module documentation
-    /// describes, and use [`Workspace::open_file`] for file content.
-    pub fn absolute(&self) -> &Path {
-        &self.absolute
-    }
-
     /// The workspace-relative form with `/` separators, `.` for the root.
     /// Use this for approval prompts and audit targets.
     pub fn relative(&self) -> &str {
@@ -219,21 +247,46 @@ impl ResolvedPath {
 
     /// Whether the target existed when it was resolved.
     pub fn exists(&self) -> bool {
-        self.exists
+        self.kind.is_some()
     }
 
-    /// Same caveat as [`ResolvedPath::absolute`].
-    pub fn into_path_buf(self) -> PathBuf {
-        self.absolute
+    /// Whether the target existed as a folder when it was resolved.
+    pub fn is_dir(&self) -> bool {
+        self.kind == Some(EntryKind::Directory)
+    }
+}
+
+/// An open folder of the workspace, reached through the root handle.
+pub struct WorkspaceDir {
+    inner: platform::Directory,
+}
+
+impl fmt::Debug for WorkspaceDir {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("WorkspaceDir").finish_non_exhaustive()
+    }
+}
+
+impl WorkspaceDir {
+    /// The regular files and folders directly inside, in no particular order.
+    /// Links, mount points, special files and names that the path rules would
+    /// refuse are left out. To use an entry, resolve its relative path again.
+    pub fn entries(&self) -> Result<Vec<DirEntry>, PathError> {
+        let mut entries = self.inner.entries()?;
+        entries.retain(|entry| validate_name(&entry.name).is_ok());
+        Ok(entries)
     }
 }
 
 /// A local folder that file tools are confined to.
 ///
-/// Its `Debug` output omits the location.
-#[derive(Clone, PartialEq, Eq)]
+/// It owns a directory handle that was opened once, without following links;
+/// see the module documentation. Clones share that handle. Its `Debug` output
+/// omits the location.
+#[derive(Clone)]
 pub struct Workspace {
     root: PathBuf,
+    handle: Arc<platform::Root>,
 }
 
 impl fmt::Debug for Workspace {
@@ -246,148 +299,69 @@ impl Workspace {
     /// Opens `root`, which the user picked. See the module documentation for
     /// how the root is checked before anything is read from it. A filesystem
     /// root is refused because it would make the boundary meaningless.
+    ///
+    /// Fails with [`PathError::Unsupported`] where the host cannot open
+    /// handle-relative paths without following links.
     pub fn open(root: impl AsRef<Path>) -> Result<Self, PathError> {
+        let root = resolve_root(root.as_ref())?;
+        let handle = platform::Root::open(&root)?;
         Ok(Self {
-            root: resolve_root(root.as_ref())?,
+            root,
+            handle: Arc::new(handle),
         })
     }
 
+    /// The canonical location of the root **for display**. Never build a path
+    /// from it to reach the disk; use the methods of this type.
     pub fn root(&self) -> &Path {
         &self.root
     }
 
-    /// Resolves a workspace-relative `input` without following links.
+    /// Checks `input` and looks it up below the root handle without following
+    /// links. A link in any component, the last one included, is refused.
     pub fn resolve(&self, input: &str, existence: Existence) -> Result<ResolvedPath, PathError> {
         let names = parse_relative(input)?;
-        self.verify_root_chain()?;
-
-        let mut current = self.root.clone();
-        let mut deepest_existing = self.root.clone();
-        let mut exists = true;
-        let mut is_dir = true;
-        for (index, name) in names.iter().enumerate() {
-            current.push(name);
-            match fs::symlink_metadata(&current) {
-                Ok(metadata) => {
-                    if is_link(&metadata) {
-                        return Err(PathError::LinkNotAllowed);
-                    }
-                    if index + 1 < names.len() {
-                        if !metadata.is_dir() {
-                            return Err(PathError::NotADirectory);
-                        }
-                    } else if !metadata.is_dir() && !metadata.is_file() {
-                        return Err(PathError::SpecialFile);
-                    }
-                    is_dir = metadata.is_dir();
-                    deepest_existing.clone_from(&current);
-                }
-                Err(error) if error.kind() == io::ErrorKind::NotFound => {
-                    if existence == Existence::MustExist {
-                        return Err(PathError::NotFound);
-                    }
-                    exists = false;
-                    is_dir = false;
-                    current.extend(&names[index + 1..]);
-                    break;
-                }
-                Err(error) => return Err(PathError::Io(error.kind())),
-            }
+        let kind = self.handle.lookup(&names)?;
+        if kind.is_none() && existence == Existence::MustExist {
+            return Err(PathError::NotFound);
         }
-
-        self.ensure_within(&deepest_existing)?;
-
-        let relative = if names.is_empty() {
-            ".".to_owned()
-        } else {
-            names.join("/")
-        };
         Ok(ResolvedPath {
-            absolute: current,
-            relative,
-            exists,
-            is_dir,
+            relative: relative_text(&names),
+            kind,
         })
     }
 
     /// Opens an existing regular file of the workspace and returns a handle
     /// that is known to be that file.
     ///
-    /// The target is resolved again here, so a stale or long-approved
-    /// [`ResolvedPath`] cannot be used to reach something that was swapped in
-    /// since. The file is opened without following a final link, the chain
-    /// from the filesystem root is verified once more, and the opened handle
-    /// must be the same file (device and inode, or volume and file index) that
-    /// the verified path names now, a regular file, not a link, with a link
-    /// count of one. A file that has other names, such as a hard link to
-    /// something outside the workspace, is refused with
-    /// [`PathError::HardLink`]; so are legitimate multiply-linked files.
-    ///
-    /// Read and write through the returned handle only.
-    ///
-    /// # Residual risks
-    ///
-    /// - The file at `target` may have been replaced by another file since
-    ///   the target was resolved (for example between an approval prompt and
-    ///   this call). Callers that must notice that compare what they read to
-    ///   what was shown, as a snapshot does.
-    /// - Opening goes by name, so a local attacker can make `open` itself
-    ///   touch another file during the window; the file is closed again
-    ///   before anything is read, but access-time updates and a blocking
-    ///   open of a special file cannot be ruled out (Linux opens with
-    ///   `O_NONBLOCK` to avoid the second).
-    /// - A bind mount or a mount point inside the workspace is not visible.
-    /// - After this call returns, nothing protects the *name*: the file can be
-    ///   renamed or replaced while the caller holds the handle.
+    /// The target is looked up again here, below the root handle, so a stale
+    /// or long-approved [`ResolvedPath`] cannot be used to reach anything
+    /// outside the workspace. The opened handle must be a regular file with a
+    /// link count of one; other names for the file are refused with
+    /// [`PathError::HardLink`]. Read and write through the returned handle
+    /// only. The residual risks are listed in the module documentation.
     pub fn open_file(&self, target: &ResolvedPath, access: FileAccess) -> Result<File, PathError> {
-        let before = self.resolve(&target.relative, Existence::MustExist)?;
-        if before.is_dir {
+        let names = parse_relative(&target.relative)?;
+        if names.is_empty() {
             return Err(PathError::SpecialFile);
         }
-        let file = open_without_following(&before.absolute, access).map_err(open_error)?;
-        // Anything that was swapped before the open shows up in this second
-        // walk, or as a different file in the identity check below.
-        let after = self.resolve(&target.relative, Existence::MustExist)?;
-        if after.is_dir {
-            return Err(PathError::SpecialFile);
-        }
-        verify_opened(&file, &after.absolute)?;
-        Ok(file)
+        self.handle.open_file(&names, access)
     }
 
-    /// Walks the stored root from the filesystem root down. The root is the
-    /// link-free result of [`resolve_root`], so a link here means something
-    /// was swapped after [`Workspace::open`].
-    fn verify_root_chain(&self) -> Result<(), PathError> {
-        let mut current = PathBuf::new();
-        for component in self.root.components() {
-            current.push(component.as_os_str());
-            if matches!(component, Component::Prefix(_) | Component::RootDir) {
-                continue;
-            }
-            let metadata = fs::symlink_metadata(&current).map_err(|error| match error.kind() {
-                io::ErrorKind::NotFound => PathError::InvalidRoot,
-                kind => PathError::Io(kind),
-            })?;
-            if metadata.file_type().is_symlink() {
-                return Err(PathError::LinkNotAllowed);
-            }
-            if !metadata.is_dir() {
-                return Err(PathError::InvalidRoot);
-            }
-        }
-        Ok(())
+    /// Opens an existing folder of the workspace for listing.
+    pub fn open_dir(&self, target: &ResolvedPath) -> Result<WorkspaceDir, PathError> {
+        let names = parse_relative(&target.relative)?;
+        Ok(WorkspaceDir {
+            inner: self.handle.open_dir(&names)?,
+        })
     }
+}
 
-    /// Last line of defense: whatever the walk accepted must still
-    /// canonicalize to somewhere under the root.
-    fn ensure_within(&self, existing: &Path) -> Result<(), PathError> {
-        let canonical = fs::canonicalize(existing).map_err(|error| PathError::Io(error.kind()))?;
-        if canonical.starts_with(&self.root) {
-            Ok(())
-        } else {
-            Err(PathError::OutsideWorkspace)
-        }
+fn relative_text(names: &[&str]) -> String {
+    if names.is_empty() {
+        ".".to_owned()
+    } else {
+        names.join("/")
     }
 }
 
@@ -712,137 +686,6 @@ fn is_reserved_device_name(name: &str) -> bool {
         })
 }
 
-fn is_link(metadata: &fs::Metadata) -> bool {
-    #[cfg(windows)]
-    let reparse_point = {
-        use std::os::windows::fs::MetadataExt;
-        metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
-    };
-    #[cfg(not(windows))]
-    let reparse_point = false;
-    metadata.file_type().is_symlink() || reparse_point
-}
-
-#[cfg(windows)]
-const FILE_ATTRIBUTE_DIRECTORY: u64 = 0x10;
-// Junctions and every other reparse point, whatever their tag.
-#[cfg(windows)]
-const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
-#[cfg(windows)]
-const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
-#[cfg(windows)]
-const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
-#[cfg(windows)]
-const FILE_READ_ATTRIBUTES: u32 = 0x80;
-
-#[cfg(unix)]
-fn open_without_following(path: &Path, access: FileAccess) -> io::Result<File> {
-    use std::os::unix::fs::OpenOptionsExt;
-
-    // `O_NOFOLLOW` refuses a final link; `O_NONBLOCK` keeps a file that was
-    // swapped for a FIFO from blocking the open; `O_NOCTTY` keeps a swapped
-    // terminal from becoming the controlling one.
-    OpenOptions::new()
-        .read(true)
-        .write(access == FileAccess::ReadWrite)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_NOCTTY)
-        .open(path)
-}
-
-#[cfg(windows)]
-fn open_without_following(path: &Path, access: FileAccess) -> io::Result<File> {
-    use std::os::windows::fs::OpenOptionsExt;
-
-    // A final link is opened as the link itself, and found out afterwards.
-    OpenOptions::new()
-        .read(true)
-        .write(access == FileAccess::ReadWrite)
-        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
-        .open(path)
-}
-
-fn open_error(error: io::Error) -> PathError {
-    #[cfg(unix)]
-    if error.raw_os_error() == Some(libc::ELOOP) {
-        return PathError::LinkNotAllowed;
-    }
-    match error.kind() {
-        io::ErrorKind::NotFound => PathError::NotFound,
-        kind => PathError::Io(kind),
-    }
-}
-
-/// Checks that `file`, already open, is a plain regular file with no other
-/// name and is the one that `path` names right now.
-#[cfg(unix)]
-fn verify_opened(file: &File, path: &Path) -> Result<(), PathError> {
-    use std::os::unix::fs::MetadataExt;
-
-    let opened = file
-        .metadata()
-        .map_err(|error| PathError::Io(error.kind()))?;
-    if !opened.is_file() {
-        return Err(PathError::SpecialFile);
-    }
-    if opened.nlink() == 0 {
-        return Err(PathError::Changed);
-    }
-    if opened.nlink() != 1 {
-        return Err(PathError::HardLink);
-    }
-    let current = fs::symlink_metadata(path).map_err(changed_error)?;
-    if !current.is_file() || current.dev() != opened.dev() || current.ino() != opened.ino() {
-        return Err(PathError::Changed);
-    }
-    Ok(())
-}
-
-#[cfg(windows)]
-fn verify_opened(file: &File, path: &Path) -> Result<(), PathError> {
-    use std::os::windows::fs::OpenOptionsExt;
-
-    let information = |file: &File| {
-        winapi_util::file::information(file).map_err(|error| PathError::Io(error.kind()))
-    };
-    let opened = information(file)?;
-    if opened.file_attributes() & u64::from(FILE_ATTRIBUTE_REPARSE_POINT) != 0 {
-        return Err(PathError::LinkNotAllowed);
-    }
-    if opened.file_attributes() & FILE_ATTRIBUTE_DIRECTORY != 0 {
-        return Err(PathError::SpecialFile);
-    }
-    if opened.number_of_links() == 0 {
-        return Err(PathError::Changed);
-    }
-    if opened.number_of_links() != 1 {
-        return Err(PathError::HardLink);
-    }
-    // A second handle to whatever the path names now, taken without following
-    // a final link and without asking for any data access.
-    let probe = OpenOptions::new()
-        .access_mode(FILE_READ_ATTRIBUTES)
-        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS)
-        .open(path)
-        .map_err(changed_error)?;
-    let current = information(&probe)?;
-    if current.file_attributes() & u64::from(FILE_ATTRIBUTE_REPARSE_POINT) != 0 {
-        return Err(PathError::LinkNotAllowed);
-    }
-    if current.volume_serial_number() != opened.volume_serial_number()
-        || current.file_index() != opened.file_index()
-    {
-        return Err(PathError::Changed);
-    }
-    Ok(())
-}
-
-fn changed_error(error: io::Error) -> PathError {
-    match error.kind() {
-        io::ErrorKind::NotFound => PathError::Changed,
-        kind => PathError::Io(kind),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use std::{
@@ -1132,11 +975,7 @@ mod tests {
         let file = resolve(&scratch, "docs/rapor.docx").unwrap();
         assert_eq!(file.relative(), "docs/rapor.docx");
         assert!(file.exists());
-        assert!(file.absolute().starts_with(scratch.workspace().root()));
-        assert!(
-            file.absolute()
-                .ends_with(Path::new("docs").join("rapor.docx"))
-        );
+        assert!(!file.is_dir());
 
         assert_eq!(resolve(&scratch, ".\\docs\\\\rapor.docx").unwrap(), file);
         assert_eq!(resolve(&scratch, "docs").unwrap().relative(), "docs");
@@ -1149,7 +988,8 @@ mod tests {
 
         let root = resolve(&scratch, ".").unwrap();
         assert_eq!(root.relative(), ".");
-        assert_eq!(root.absolute(), scratch.workspace().root());
+        assert!(root.is_dir());
+        assert!(resolve(&scratch, "docs").unwrap().is_dir());
     }
 
     #[test]
@@ -1163,10 +1003,6 @@ mod tests {
         let new_file = resolve_new(&scratch, "docs/yeni.txt").unwrap();
         assert!(!new_file.exists());
         assert_eq!(new_file.relative(), "docs/yeni.txt");
-        assert_eq!(
-            new_file.absolute(),
-            scratch.workspace().root().join("docs").join("yeni.txt")
-        );
 
         let nested = resolve_new(&scratch, "yeni/klasör/dosya.txt").unwrap();
         assert!(!nested.exists());
@@ -1219,34 +1055,15 @@ mod tests {
     }
 
     #[test]
-    fn ensure_within_rejects_paths_that_canonicalize_elsewhere() {
-        let scratch = Scratch::new();
-        let workspace = scratch.workspace();
-        assert_eq!(workspace.ensure_within(workspace.root()), Ok(()));
-        assert_eq!(
-            workspace.ensure_within(&scratch.outside()),
-            Err(PathError::OutsideWorkspace)
-        );
-        assert_eq!(
-            workspace.ensure_within(&scratch.outside().join("secret.txt")),
-            Err(PathError::OutsideWorkspace)
-        );
-        assert_eq!(
-            workspace.ensure_within(&scratch.ws_path("yok")),
-            Err(PathError::Io(io::ErrorKind::NotFound))
-        );
-    }
-
-    #[test]
     fn open_requires_an_existing_folder_that_is_not_a_filesystem_root() {
         let scratch = Scratch::new();
         assert_eq!(
-            Workspace::open(scratch.ws_path("yok")),
+            open_workspace(scratch.ws_path("yok")),
             Err(PathError::InvalidRoot)
         );
         scratch.file("dosya.txt");
         assert_eq!(
-            Workspace::open(scratch.ws_path("dosya.txt")),
+            open_workspace(scratch.ws_path("dosya.txt")),
             Err(PathError::InvalidRoot)
         );
         let drive_root = std::env::temp_dir()
@@ -1254,7 +1071,7 @@ mod tests {
             .last()
             .unwrap()
             .to_path_buf();
-        assert_eq!(Workspace::open(drive_root), Err(PathError::InvalidRoot));
+        assert_eq!(open_workspace(drive_root), Err(PathError::InvalidRoot));
 
         let opened = Workspace::open(scratch.base.join("ws").join(".")).unwrap();
         assert_eq!(opened.root(), scratch.workspace().root());
@@ -1280,6 +1097,7 @@ mod tests {
             PathError::RemoteRoot,
             PathError::HardLink,
             PathError::Changed,
+            PathError::Unsupported,
         ] {
             let message = error.to_string();
             assert!(!message.is_empty());
@@ -1428,7 +1246,7 @@ malformed line\n";
     fn open_refuses_parent_segments_in_the_root() {
         let scratch = Scratch::new();
         assert_eq!(
-            Workspace::open(scratch.base.join("ws").join("..").join("ws")),
+            open_workspace(scratch.base.join("ws").join("..").join("ws")),
             Err(PathError::InvalidRoot)
         );
     }
@@ -1803,7 +1621,7 @@ malformed line\n";
             symlink(&first, &second).unwrap();
             scratch.track_link(first.clone());
             scratch.track_link(second);
-            assert_eq!(Workspace::open(&first), Err(PathError::InvalidRoot));
+            assert_eq!(open_workspace(&first), Err(PathError::InvalidRoot));
 
             let mut previous = scratch.base.join("ws");
             for index in 0..=MAX_ROOT_LINK_HOPS {
@@ -1812,7 +1630,7 @@ malformed line\n";
                 scratch.track_link(link.clone());
                 previous = link;
             }
-            assert_eq!(Workspace::open(&previous), Err(PathError::InvalidRoot));
+            assert_eq!(open_workspace(&previous), Err(PathError::InvalidRoot));
         }
 
         #[test]
@@ -1875,9 +1693,9 @@ malformed line\n";
                 "\\\\?\\GLOBALROOT\\Device\\Mup\\192.0.2.1\\x".to_owned(),
                 "\\??\\UNC\\192.0.2.1\\x".to_owned(),
             ] {
-                assert_eq!(Workspace::open(&root), Err(PathError::RemoteRoot), "{root}");
+                assert_eq!(open_workspace(&root), Err(PathError::RemoteRoot), "{root}");
             }
-            assert_eq!(Workspace::open("C:work"), Err(PathError::InvalidRoot));
+            assert_eq!(open_workspace("C:work"), Err(PathError::InvalidRoot));
             assert!(
                 started.elapsed() < Duration::from_secs(2),
                 "refusal took {:?}, so something reached out",
@@ -1898,9 +1716,9 @@ malformed line\n";
             scratch.track_link(link.clone());
 
             let started = Instant::now();
-            assert_eq!(Workspace::open(&link), Err(PathError::RemoteRoot));
+            assert_eq!(open_workspace(&link), Err(PathError::RemoteRoot));
             assert_eq!(
-                Workspace::open(link.join("alt").join("klasor")),
+                open_workspace(link.join("alt").join("klasor")),
                 Err(PathError::RemoteRoot)
             );
             assert!(started.elapsed() < Duration::from_secs(2));
