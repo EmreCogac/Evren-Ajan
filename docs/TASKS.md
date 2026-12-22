@@ -139,6 +139,11 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T0.8
   - Bitti sayılır: Sınır aşılınca çıktı kırpılıyor ve kırpıldığı belirtiliyor; UTF-8 karakteri bölünmüyor; tam çıktı diske yazılmıyor; testli.
 
+- [ ] **T1.35** — `serde_json` güvenlik uyarılarını gider (RUSTSEC-2026-0649, -0650, -0659)
+  - Yer: `Cargo.lock`
+  - Bağımlı: T0.8
+  - Bitti sayılır: `serde_json` 1.0.157 veya üstü; `cargo audit` açık bildirmiyor; `main` CI yeşil.
+
 ### Normal
 
 - [x] **T1.6** — Hata tipleri: karar `error.code` üzerinden, `Retry-After` ayrıştırma — Ajan: opencode/deepseek-v4.1-flash · 2026-12-06 · 684f4307136b9df08bf68e86fedc617526fd707e
@@ -238,7 +243,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T1.7
   - Bitti sayılır: Kaydet, oku, sil çalışıyor; anahtar zinciri yoksa düz dosyaya düşülmüyor, Türkçe hata veriliyor; testler gerçek anahtar zincirine yazmıyor.
 
-- [~] **T1.23** — Çalışma klasörü sınırı (güvenli yol çözümleme) — Ajan: claude-code/sonnet-5.6 · 2026-12-22
+- [!] **T1.23** — Çalışma klasörü sınırı (güvenli yol çözümleme) — Ajan: claude-code/sonnet-5.6 · 2026-12-22 · 9eb0dafae8f76c1815c583ff7e84288c0b5fb641
   - Yer: `crates/core/src/paths.rs`
   - Bağımlı: T0.8
   - Bitti sayılır: `..`, mutlak yol, sembolik bağlantı / junction ve Windows özel yolları (UNC, aygıt adları) ile klasör dışına çıkılamıyor; Windows ve Linux için testli.
