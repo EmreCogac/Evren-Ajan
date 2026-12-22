@@ -2,15 +2,18 @@ use std::{ffi::OsStr, fmt};
 
 use anyhow::anyhow;
 
+pub mod eval;
+
 pub const PROGRAM: &str = "evren-ajan";
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Action {
     Help,
     Version,
     Login,
     Chat,
+    Eval(eval::EvalCommand),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -20,6 +23,7 @@ pub enum CliError {
     UnknownOption,
     UnexpectedArgument,
     InvalidArgumentEncoding,
+    Eval(eval::ArgError),
 }
 
 impl fmt::Display for CliError {
@@ -32,6 +36,7 @@ impl fmt::Display for CliError {
             CliError::InvalidArgumentEncoding => {
                 f.write_str("Komut satırı geçerli metin içermiyor.")
             }
+            CliError::Eval(error) => write!(f, "{error}"),
         }
     }
 }
@@ -49,6 +54,7 @@ Kullanım
 Komutlar
   login    EVREN anahtarını doğrular ve kullanım şartlarını gösterir (henüz hazır değil)
   chat     Modelle sohbet eder (henüz hazır değil)
+  eval     Türkçe araç çağrısı ölçümü yapar; ayrıntı için `{PROGRAM} eval` yazın
   help     Bu yardım metnini gösterir
 
 Seçenekler
@@ -78,6 +84,9 @@ where
         "-V" | "--version" | "version" => Action::Version,
         "login" => Action::Login,
         "chat" => Action::Chat,
+        "eval" => {
+            return eval::parse(args).map(Action::Eval).map_err(CliError::Eval);
+        }
         other if other.starts_with('-') => return Err(CliError::UnknownOption),
         _ => return Err(CliError::UnknownCommand),
     };
@@ -95,6 +104,7 @@ fn dispatch(action: Action) -> anyhow::Result<()> {
     match action {
         Action::Login => Err(anyhow!("`login` komutu henüz hazır değil.")),
         Action::Chat => Err(anyhow!("`chat` komutu henüz hazır değil.")),
+        Action::Eval(command) => eval::run(command),
         Action::Help | Action::Version => Ok(()),
     }
 }
@@ -231,6 +241,45 @@ mod tests {
                 .to_string()
                 .contains("henüz hazır değil")
         );
+    }
+
+    #[test]
+    fn eval_command_is_listed_in_help_and_parsed() {
+        assert!(help_text().contains("eval"));
+        assert_eq!(
+            parse(["eval"]).unwrap(),
+            Action::Eval(eval::EvalCommand::Help)
+        );
+        assert_eq!(
+            parse(["eval", "senaryolar"]).unwrap(),
+            Action::Eval(eval::EvalCommand::Scenarios)
+        );
+        assert!(matches!(
+            parse(["eval", "canli", "--model", "model-a"]).unwrap(),
+            Action::Eval(eval::EvalCommand::Live(_))
+        ));
+    }
+
+    #[test]
+    fn eval_errors_are_turkish_and_do_not_echo_arguments() {
+        let secret = "evren_llm_example_token";
+        let error = parse(["eval", "canli", "--model", "a", secret]).unwrap_err();
+        assert_eq!(error, CliError::Eval(eval::ArgError::UnexpectedArgument));
+        assert!(error.to_string().contains("Beklenmeyen argüman"));
+        assert!(!format!("{error:?} {error}").contains(secret));
+
+        let error = parse(["eval", "canli"]).unwrap_err();
+        assert!(error.to_string().contains("--model"));
+    }
+
+    #[test]
+    fn eval_exit_codes_never_start_a_live_measurement_by_themselves() {
+        assert_eq!(run(["eval"]), 0);
+        assert_eq!(run(["eval", "senaryolar"]), 0);
+        // Naming no model, or a bad option, fails before anything is sent.
+        assert_eq!(run(["eval", "canli"]), 2);
+        assert_eq!(run(["eval", "canli", "--tekrar", "9"]), 2);
+        assert_eq!(run(["eval", "bilinmeyen"]), 2);
     }
 
     #[test]

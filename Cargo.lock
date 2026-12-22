@@ -295,8 +295,14 @@ name = "evren-cli"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "evren-client",
+ "evren-core",
+ "reqwest",
+ "serde_json",
+ "tokio",
  "tracing",
  "tracing-subscriber",
+ "wiremock",
 ]
 
 [[package]]
