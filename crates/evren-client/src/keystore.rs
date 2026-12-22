@@ -8,11 +8,15 @@
 use std::{collections::HashMap, fmt, sync::Arc};
 
 use keyring_core::{CredentialStore, Entry, Error as KeyringError};
+use zeroize::{Zeroize, Zeroizing};
 
 use crate::auth::ApiKey;
 
 const SERVICE: &str = "evren-ajan";
 const USER: &str = "evren-llm-api-key";
+/// Separate credential item for the local history key; never shares the API key item.
+const HISTORY_USER: &str = "evren-history-key-v1";
+const HISTORY_KEY_LEN: usize = 32;
 
 /// Failures of the credential store, carrying no key material or platform detail.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -49,10 +53,32 @@ impl fmt::Display for KeyStoreError {
 
 impl std::error::Error for KeyStoreError {}
 
-/// Saves, loads and deletes the single EVREN API key in a credential store.
-pub struct KeyStore {
+/// A credential store plus the backend options every entry needs.
+struct Vault {
     store: Arc<CredentialStore>,
     modifiers: HashMap<&'static str, &'static str>,
+}
+
+impl Vault {
+    fn from_store(
+        store: keyring_core::Result<Arc<CredentialStore>>,
+        modifiers: HashMap<&'static str, &'static str>,
+    ) -> Result<Self, KeyStoreError> {
+        let store = store.map_err(|_| KeyStoreError::BackendUnavailable)?;
+        Ok(Self { store, modifiers })
+    }
+
+    fn entry(&self, user: &str) -> Result<Entry, KeyStoreError> {
+        let modifiers = as_borrowed(&self.modifiers);
+        self.store
+            .build(SERVICE, user, (!modifiers.is_empty()).then_some(&modifiers))
+            .map_err(map_error)
+    }
+}
+
+/// Saves, loads and deletes the single EVREN API key in a credential store.
+pub struct KeyStore {
+    vault: Vault,
 }
 
 impl KeyStore {
@@ -68,8 +94,7 @@ impl KeyStore {
         store: keyring_core::Result<Arc<CredentialStore>>,
         modifiers: HashMap<&'static str, &'static str>,
     ) -> Result<Self, KeyStoreError> {
-        let store = store.map_err(|_| KeyStoreError::BackendUnavailable)?;
-        Ok(Self { store, modifiers })
+        Vault::from_store(store, modifiers).map(|vault| Self { vault })
     }
 
     /// Stores the key, replacing any previously saved one.
@@ -99,16 +124,110 @@ impl KeyStore {
     }
 
     fn entry(&self) -> Result<Entry, KeyStoreError> {
-        let modifiers = as_borrowed(&self.modifiers);
-        self.store
-            .build(SERVICE, USER, (!modifiers.is_empty()).then_some(&modifiers))
-            .map_err(map_error)
+        self.vault.entry(USER)
     }
 }
 
 impl fmt::Debug for KeyStore {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str("KeyStore { .. }")
+    }
+}
+
+/// The 256-bit key that encrypts local session history.
+///
+/// `Debug` is redacted and the bytes are overwritten when the value is dropped.
+pub struct HistoryKey([u8; HISTORY_KEY_LEN]);
+
+impl HistoryKey {
+    pub fn from_bytes(bytes: [u8; HISTORY_KEY_LEN]) -> Self {
+        Self(bytes)
+    }
+
+    pub fn expose_bytes(&self) -> &[u8; HISTORY_KEY_LEN] {
+        &self.0
+    }
+
+    fn to_hex(&self) -> Zeroizing<String> {
+        const DIGITS: &[u8; 16] = b"0123456789abcdef";
+        let mut text = Zeroizing::new(String::with_capacity(HISTORY_KEY_LEN * 2));
+        for byte in &self.0 {
+            text.push(char::from(DIGITS[usize::from(byte >> 4)]));
+            text.push(char::from(DIGITS[usize::from(byte & 0x0f)]));
+        }
+        text
+    }
+
+    fn from_hex(text: &str) -> Option<Self> {
+        fn digit(byte: u8) -> Option<u8> {
+            match byte {
+                b'0'..=b'9' => Some(byte - b'0'),
+                b'a'..=b'f' => Some(byte - b'a' + 10),
+                _ => None,
+            }
+        }
+
+        let text = text.as_bytes();
+        if text.len() != HISTORY_KEY_LEN * 2 {
+            return None;
+        }
+        let mut bytes = [0u8; HISTORY_KEY_LEN];
+        for (byte, pair) in bytes.iter_mut().zip(text.chunks_exact(2)) {
+            *byte = digit(pair[0])? << 4 | digit(pair[1])?;
+        }
+        Some(Self(bytes))
+    }
+}
+
+impl Drop for HistoryKey {
+    fn drop(&mut self) {
+        self.0.zeroize();
+    }
+}
+
+impl fmt::Debug for HistoryKey {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("HistoryKey(..)")
+    }
+}
+
+/// Saves and loads the history encryption key as its own credential item,
+/// separate from the EVREN API key, in the same local-only backends.
+pub struct HistoryKeyStore {
+    vault: Vault,
+}
+
+impl HistoryKeyStore {
+    /// Opens the operating system's credential store; it never falls back to a file.
+    pub fn native() -> Result<Self, KeyStoreError> {
+        native_backend().map(|keystore| Self {
+            vault: keystore.vault,
+        })
+    }
+
+    /// Reads the saved key, or `None` when none has been saved.
+    pub fn load(&self) -> Result<Option<HistoryKey>, KeyStoreError> {
+        match self.vault.entry(HISTORY_USER)?.get_password() {
+            Ok(value) => HistoryKey::from_hex(&Zeroizing::new(value))
+                .map(Some)
+                .ok_or(KeyStoreError::CorruptEntry),
+            Err(KeyringError::NoEntry) => Ok(None),
+            Err(error) => Err(map_error(error)),
+        }
+    }
+
+    /// Stores the key, replacing any previously saved one.
+    pub fn save(&self, key: &HistoryKey) -> Result<(), KeyStoreError> {
+        self.vault
+            .entry(HISTORY_USER)?
+            .set_password(&key.to_hex())
+            .map_err(map_error)
+    }
+}
+
+impl fmt::Debug for HistoryKeyStore {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("HistoryKeyStore { .. }")
     }
 }
 
@@ -363,6 +482,73 @@ mod tests {
         ] {
             assert!(error.to_string().contains("anahtar") || error.to_string().contains("Anahtar"));
         }
+    }
+
+    fn history_store() -> (HistoryKeyStore, KeyStore, Arc<CredentialStore>) {
+        let backend: Arc<CredentialStore> = mock::Store::new().expect("mock store");
+        let history = HistoryKeyStore {
+            vault: Vault::from_store(Ok(backend.clone()), HashMap::new()).expect("vault"),
+        };
+        let api = KeyStore::from_store(Ok(backend.clone()), HashMap::new()).expect("mock keystore");
+        (history, api, backend)
+    }
+
+    #[test]
+    fn history_key_round_trips_in_its_own_item() {
+        let (history, api, backend) = history_store();
+        let key = HistoryKey::from_bytes([0xa5; 32]);
+
+        assert!(history.load().expect("empty").is_none());
+        history.save(&key).expect("save");
+
+        assert_eq!(history.load().expect("load").expect("key").0, key.0);
+        assert!(api.load().expect("api load").is_none());
+        assert_eq!(
+            Entry::new_in_store(&backend, SERVICE, HISTORY_USER)
+                .expect("entry")
+                .get_password()
+                .expect("raw"),
+            "a5".repeat(32)
+        );
+    }
+
+    #[test]
+    fn history_key_does_not_touch_the_api_key() {
+        let (history, api, _) = history_store();
+        api.save(&ApiKey::new(SECRET).expect("valid key"))
+            .expect("save api key");
+
+        history
+            .save(&HistoryKey::from_bytes([1; 32]))
+            .expect("save history key");
+
+        let loaded = api.load().expect("load").expect("api key");
+        assert_eq!(loaded.expose_secret(), SECRET);
+    }
+
+    #[test]
+    fn malformed_history_key_is_a_corrupt_entry() {
+        let (history, _, backend) = history_store();
+        let raw = Entry::new_in_store(&backend, SERVICE, HISTORY_USER).expect("entry");
+        for value in [
+            "",
+            "zz",
+            &"A5".repeat(32),
+            &"a5".repeat(31),
+            &"a5".repeat(33),
+        ] {
+            raw.set_password(value).expect("raw write");
+            assert_eq!(history.load().unwrap_err(), KeyStoreError::CorruptEntry);
+        }
+    }
+
+    #[test]
+    fn history_key_debug_is_redacted() {
+        let (history, _, _) = history_store();
+        let key = HistoryKey::from_bytes([0x5c; 32]);
+
+        assert_eq!(format!("{key:?}"), "HistoryKey(..)");
+        assert_eq!(format!("{history:?}"), "HistoryKeyStore { .. }");
     }
 
     #[cfg(windows)]
