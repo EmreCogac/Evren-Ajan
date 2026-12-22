@@ -103,7 +103,14 @@ impl Root {
         let parent = self.walk(parents)?.ok_or(PathError::NotFound)?;
         // Say what is there before opening, so a link gets its own error.
         match parent.symlink_metadata(last) {
-            Ok(metadata) => refuse_link(&metadata)?,
+            Ok(metadata) => {
+                refuse_link(&metadata)?;
+                // Opening a folder as a file fails with "access denied",
+                // which would read as a permission problem.
+                if metadata.is_dir() {
+                    return Err(PathError::SpecialFile);
+                }
+            }
             Err(error) if error.kind() == io::ErrorKind::NotFound => {
                 return Err(PathError::NotFound);
             }
@@ -184,7 +191,10 @@ fn enter(parent: &Dir, name: &str) -> Result<Option<Dir>, PathError> {
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(error) => return Err(io_error(&error)),
     };
-    let handle = dir.try_clone().map_err(|error| io_error(&error))?.into_std_file();
+    let handle = dir
+        .try_clone()
+        .map_err(|error| io_error(&error))?
+        .into_std_file();
     check_handle(&handle, Expect::Directory)?;
     Ok(Some(dir))
 }

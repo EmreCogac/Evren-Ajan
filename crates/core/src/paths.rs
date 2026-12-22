@@ -101,6 +101,9 @@
 //!   a volume mounted into a folder is refused. On Linux a mount point
 //!   *below* the root is refused by `RESOLVE_NO_XDEV`; one at or above the
 //!   root is accepted because it is how the root is reached.
+//! - Windows: every ancestor of the root is opened on the way, so the account
+//!   must be allowed to read each of them; otherwise opening fails. While a
+//!   workspace is open, its root and the folders above it cannot be renamed.
 //! - Linux: opening a regular file may update its access time.
 //! - Creating, renaming and deleting are not part of this module. They must
 //!   be built on handle-relative operations (a later task) and must not use
@@ -269,8 +272,9 @@ impl fmt::Debug for WorkspaceDir {
 
 impl WorkspaceDir {
     /// The regular files and folders directly inside, in no particular order.
-    /// Links, mount points, special files and names that the path rules would
-    /// refuse are left out. To use an entry, resolve its relative path again.
+    /// Links, special files and names that the path rules would refuse are
+    /// left out. To use an entry, resolve its relative path again; on Linux
+    /// that is also where a listed mount point is refused.
     pub fn entries(&self) -> Result<Vec<DirEntry>, PathError> {
         let mut entries = self.inner.entries()?;
         entries.retain(|entry| validate_name(&entry.name).is_ok());
@@ -754,6 +758,10 @@ mod tests {
             }
             let _ = fs::remove_dir_all(&self.base);
         }
+    }
+
+    fn open_workspace(root: impl AsRef<Path>) -> Result<(), PathError> {
+        Workspace::open(root).map(drop)
     }
 
     fn resolve(scratch: &Scratch, input: &str) -> Result<ResolvedPath, PathError> {
@@ -1251,46 +1259,49 @@ malformed line\n";
         );
     }
 
-    #[test]
-    fn a_root_that_became_a_link_after_open_is_refused() {
-        let mut scratch = Scratch::new();
-        scratch.file("a.txt");
-        let workspace = scratch.workspace();
-        assert!(workspace.resolve("a.txt", Existence::MustExist).is_ok());
-
-        let root = scratch.base.join("ws");
-        fs::remove_dir_all(&root).unwrap();
-        make_dir_link(&root, &scratch.outside());
-        scratch.track_link(root);
-
-        assert_eq!(
-            workspace.resolve("secret.txt", Existence::MustExist),
-            Err(PathError::LinkNotAllowed)
-        );
-        assert_eq!(
-            workspace.resolve("yeni.txt", Existence::MayBeNew),
-            Err(PathError::LinkNotAllowed)
-        );
+    /// Moves `folder` away and puts a link to `outside/` in its place. Windows
+    /// refuses the move while the workspace holds a handle at or below it.
+    fn try_swap_for_outside_link(scratch: &mut Scratch, folder: PathBuf) {
+        let moved = folder.with_extension("eski");
+        let renamed = fs::rename(&folder, moved);
+        assert_eq!(renamed.is_ok(), !cfg!(windows), "{renamed:?}");
+        if renamed.is_ok() {
+            make_dir_link(&folder, &scratch.outside());
+            scratch.track_link(folder);
+        }
     }
 
     #[test]
-    fn an_ancestor_of_the_root_that_became_a_link_after_open_is_refused() {
+    fn replacing_the_root_after_open_never_redirects_access() {
+        let mut scratch = Scratch::new();
+        scratch.file("a.txt");
+        let workspace = scratch.workspace();
+
+        let root = scratch.base.join("ws");
+        try_swap_for_outside_link(&mut scratch, root);
+
+        assert_eq!(
+            workspace.resolve("secret.txt", Existence::MustExist),
+            Err(PathError::NotFound)
+        );
+        assert!(workspace.resolve("a.txt", Existence::MustExist).is_ok());
+    }
+
+    #[test]
+    fn replacing_an_ancestor_of_the_root_never_redirects_access() {
         let mut scratch = Scratch::new();
         fs::create_dir_all(scratch.base.join("derin").join("ws")).unwrap();
         fs::write(scratch.base.join("derin").join("ws").join("a.txt"), "x").unwrap();
         let workspace = Workspace::open(scratch.base.join("derin").join("ws")).unwrap();
-        assert!(workspace.resolve("a.txt", Existence::MustExist).is_ok());
 
-        // Same content, reachable again through a link.
-        fs::rename(scratch.base.join("derin"), scratch.base.join("derin-eski")).unwrap();
-        let link = scratch.base.join("derin");
-        make_dir_link(&link, &scratch.base.join("derin-eski"));
-        scratch.track_link(link);
+        let ancestor = scratch.base.join("derin");
+        try_swap_for_outside_link(&mut scratch, ancestor);
 
         assert_eq!(
-            workspace.resolve("a.txt", Existence::MustExist),
-            Err(PathError::LinkNotAllowed)
+            workspace.resolve("secret.txt", Existence::MustExist),
+            Err(PathError::NotFound)
         );
+        assert!(workspace.resolve("a.txt", Existence::MustExist).is_ok());
     }
 
     fn open_file(scratch: &Scratch, input: &str, access: FileAccess) -> Result<File, PathError> {
@@ -1335,10 +1346,12 @@ malformed line\n";
     fn open_file_refuses_what_is_not_an_existing_regular_file() {
         let scratch = Scratch::new();
         scratch.dir("klasor");
-        assert_eq!(
-            open_file(&scratch, "klasor", FileAccess::Read).map(drop),
-            Err(PathError::SpecialFile)
-        );
+        for access in [FileAccess::Read, FileAccess::ReadWrite] {
+            assert_eq!(
+                open_file(&scratch, "klasor", access).map(drop),
+                Err(PathError::SpecialFile)
+            );
+        }
         assert_eq!(
             open_file(&scratch, ".", FileAccess::Read).map(drop),
             Err(PathError::SpecialFile)
@@ -1413,57 +1426,58 @@ malformed line\n";
         assert!(open_file(&scratch, "ic.txt", FileAccess::Read).is_ok());
     }
 
+    fn listing(dir: &WorkspaceDir) -> Vec<(String, EntryKind)> {
+        let mut found: Vec<_> = dir
+            .entries()
+            .unwrap()
+            .into_iter()
+            .map(|entry| (entry.name, entry.kind))
+            .collect();
+        found.sort_by(|a, b| a.0.cmp(&b.0));
+        found
+    }
+
     #[test]
-    fn a_handle_for_another_file_than_the_one_at_the_path_is_rejected() {
-        let scratch = Scratch::new();
+    fn lists_only_the_files_and_folders_directly_inside() {
+        let mut scratch = Scratch::new();
         scratch.file("a.txt");
-        scratch.file("b.txt");
-        let a = File::open(scratch.ws_path("a.txt")).unwrap();
+        scratch.file("alt/derin.txt");
+        let link = scratch.ws_path("kisayol");
+        make_dir_link(&link, &scratch.outside());
+        scratch.track_link(link);
 
-        assert_eq!(verify_opened(&a, &scratch.ws_path("a.txt")), Ok(()));
+        let workspace = scratch.workspace();
+        let root = workspace.resolve(".", Existence::MustExist).unwrap();
         assert_eq!(
-            verify_opened(&a, &scratch.ws_path("b.txt")),
-            Err(PathError::Changed)
+            listing(&workspace.open_dir(&root).unwrap()),
+            [
+                ("a.txt".to_owned(), EntryKind::File),
+                ("alt".to_owned(), EntryKind::Directory),
+            ]
         );
+        let sub = workspace.resolve("alt", Existence::MustExist).unwrap();
         assert_eq!(
-            verify_opened(&a, &scratch.ws_path("yok.txt")),
-            Err(PathError::Changed)
-        );
-
-        // The name now belongs to a different file with the same content.
-        fs::remove_file(scratch.ws_path("a.txt")).unwrap();
-        scratch.file("a.txt");
-        assert_eq!(
-            verify_opened(&a, &scratch.ws_path("a.txt")),
-            Err(PathError::Changed)
+            listing(&workspace.open_dir(&sub).unwrap()),
+            [("derin.txt".to_owned(), EntryKind::File)]
         );
     }
 
     #[test]
-    fn a_handle_for_a_directory_is_not_a_file() {
-        let scratch = Scratch::new();
+    fn open_dir_resolves_again_instead_of_trusting_a_stale_result() {
+        let mut scratch = Scratch::new();
         scratch.dir("klasor");
-        #[cfg(unix)]
-        {
-            let directory = File::open(scratch.ws_path("klasor")).unwrap();
-            assert_eq!(
-                verify_opened(&directory, &scratch.ws_path("klasor")),
-                Err(PathError::SpecialFile)
-            );
-        }
-        #[cfg(windows)]
-        {
-            use std::os::windows::fs::OpenOptionsExt;
-            let directory = OpenOptions::new()
-                .read(true)
-                .custom_flags(FILE_FLAG_BACKUP_SEMANTICS)
-                .open(scratch.ws_path("klasor"))
-                .unwrap();
-            assert_eq!(
-                verify_opened(&directory, &scratch.ws_path("klasor")),
-                Err(PathError::SpecialFile)
-            );
-        }
+        let workspace = scratch.workspace();
+        let resolved = workspace.resolve("klasor", Existence::MustExist).unwrap();
+
+        let folder = scratch.ws_path("klasor");
+        fs::remove_dir(&folder).unwrap();
+        make_dir_link(&folder, &scratch.outside());
+        scratch.track_link(folder);
+
+        assert_eq!(
+            workspace.open_dir(&resolved).map(drop),
+            Err(PathError::LinkNotAllowed)
+        );
     }
 
     #[cfg(unix)]
@@ -1634,23 +1648,33 @@ malformed line\n";
         }
 
         #[test]
-        fn opening_does_not_follow_a_final_symlink() {
+        fn a_file_swapped_for_a_symlink_is_not_opened() {
             let mut scratch = Scratch::new();
-            let link = scratch.ws_path("kisayol.txt");
-            symlink(scratch.outside().join("secret.txt"), &link).unwrap();
-            scratch.track_link(link.clone());
+            scratch.file("a.txt");
+            let workspace = scratch.workspace();
+            let resolved = workspace.resolve("a.txt", Existence::MustExist).unwrap();
 
-            let error = open_without_following(&link, FileAccess::Read).unwrap_err();
-            assert_eq!(open_error(error), PathError::LinkNotAllowed);
-            assert_eq!(
-                open_file(&scratch, "kisayol.txt", FileAccess::Read).map(drop),
-                Err(PathError::LinkNotAllowed)
-            );
+            let link = scratch.ws_path("a.txt");
+            fs::remove_file(&link).unwrap();
+            symlink(scratch.outside().join("secret.txt"), &link).unwrap();
+            scratch.track_link(link);
+
+            for access in [FileAccess::Read, FileAccess::ReadWrite] {
+                assert_eq!(
+                    workspace.open_file(&resolved, access).map(drop),
+                    Err(PathError::LinkNotAllowed)
+                );
+            }
         }
 
         #[test]
-        fn opening_a_fifo_does_not_block() {
+        fn a_file_swapped_for_a_fifo_is_refused_without_blocking() {
             let scratch = Scratch::new();
+            scratch.file("boru");
+            let workspace = scratch.workspace();
+            let resolved = workspace.resolve("boru", Existence::MustExist).unwrap();
+
+            fs::remove_file(scratch.ws_path("boru")).unwrap();
             let made = process::Command::new("mkfifo")
                 .arg(scratch.ws_path("boru"))
                 .status();
@@ -1658,11 +1682,8 @@ malformed line\n";
                 eprintln!("mkfifo unavailable; skipping");
                 return;
             }
-            // A FIFO swapped in after the check: the open returns at once and
-            // the handle check refuses it.
-            let file = open_without_following(&scratch.ws_path("boru"), FileAccess::Read).unwrap();
             assert_eq!(
-                verify_opened(&file, &scratch.ws_path("boru")),
+                workspace.open_file(&resolved, FileAccess::Read).map(drop),
                 Err(PathError::SpecialFile)
             );
         }
@@ -1731,27 +1752,6 @@ malformed line\n";
             assert_eq!(
                 Workspace::open(&verbatim).unwrap().root(),
                 scratch.workspace().root()
-            );
-        }
-
-        #[test]
-        fn a_file_symlink_is_not_a_regular_file_for_open_file() {
-            use std::os::windows::fs::symlink_file;
-
-            let mut scratch = Scratch::new();
-            let link = scratch.ws_path("kisayol.txt");
-            if symlink_file(scratch.outside().join("secret.txt"), &link).is_err() {
-                eprintln!("symbolic links not permitted for this account; skipping");
-                return;
-            }
-            scratch.track_link(link.clone());
-
-            // Opened as the link itself, then recognised by the handle check.
-            let file = open_without_following(&link, FileAccess::Read).unwrap();
-            assert_eq!(verify_opened(&file, &link), Err(PathError::LinkNotAllowed));
-            assert_eq!(
-                open_file(&scratch, "kisayol.txt", FileAccess::Read).map(drop),
-                Err(PathError::LinkNotAllowed)
             );
         }
 
@@ -1828,6 +1828,10 @@ malformed line\n";
                 scratch.track_link(file_link);
                 assert_eq!(
                     resolve(&scratch, "dosya-kisayolu.txt"),
+                    Err(PathError::LinkNotAllowed)
+                );
+                assert_eq!(
+                    open_file(&scratch, "dosya-kisayolu.txt", FileAccess::Read).map(drop),
                     Err(PathError::LinkNotAllowed)
                 );
             }

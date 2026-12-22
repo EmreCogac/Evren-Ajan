@@ -15,8 +15,8 @@ use std::{
 
 use rustix::{
     fs::{
-        AtFlags, Dir, FileType, Mode, OFlags, ResolveFlags, fcntl_getfl, fcntl_setfl, fstat,
-        open, openat2, statat,
+        AtFlags, Dir, FileType, Mode, OFlags, ResolveFlags, fcntl_getfl, fcntl_setfl, fstat, open,
+        openat2, statat,
     },
     io::Errno,
 };
@@ -42,9 +42,7 @@ impl Root {
     /// component. A mount point may lie on the way: that is how the root is
     /// reached.
     pub(super) fn open(root: &Path) -> Result<Self, PathError> {
-        let relative = root
-            .strip_prefix("/")
-            .map_err(|_| PathError::InvalidRoot)?;
+        let relative = root.strip_prefix("/").map_err(|_| PathError::InvalidRoot)?;
         let top = open(
             "/",
             OFlags::PATH | OFlags::DIRECTORY | OFlags::CLOEXEC,
@@ -70,15 +68,17 @@ impl Root {
     pub(super) fn lookup(&self, names: &[&str]) -> Result<Option<EntryKind>, PathError> {
         let mut current = self.dir.try_clone().map_err(io_error)?;
         for (index, name) in names.iter().enumerate() {
-            let last = index + 1 == names.len();
-            let mut flags = OFlags::PATH | OFlags::NOFOLLOW | OFlags::CLOEXEC;
-            if !last {
-                flags |= OFlags::DIRECTORY;
-            }
+            // `O_PATH | O_NOFOLLOW` gives a descriptor for a trailing link
+            // itself, so each step can be classified. Adding `O_DIRECTORY`
+            // would report a link as "not a directory" instead.
+            let flags = OFlags::PATH | OFlags::NOFOLLOW | OFlags::CLOEXEC;
             match openat2(&current, *name, flags, Mode::empty(), STRICT) {
                 Ok(next) => current = next,
                 Err(Errno::NOENT) => return Ok(None),
                 Err(error) => return Err(map_errno(error)),
+            }
+            if index + 1 < names.len() && classify(&current)? != EntryKind::Directory {
+                return Err(PathError::NotADirectory);
             }
         }
         classify(&current).map(Some)
@@ -182,6 +182,8 @@ fn map_errno(error: Errno) -> PathError {
         Errno::LOOP | Errno::XDEV => PathError::LinkNotAllowed,
         Errno::NOENT => PathError::NotFound,
         Errno::NOTDIR => PathError::NotADirectory,
+        // A folder opened for writing.
+        Errno::ISDIR => PathError::SpecialFile,
         // The call itself is not available: an old kernel, or a sandbox that
         // filters it (which may answer `EPERM`).
         Errno::NOSYS | Errno::PERM | Errno::INVAL | Errno::TOOBIG => PathError::Unsupported,
