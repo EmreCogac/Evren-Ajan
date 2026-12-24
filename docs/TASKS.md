@@ -268,7 +268,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T1.4, T1.13, T1.19, T1.22
   - Bitti sayılır: Anahtar ekranda görünmüyor; yanlış anahtar türünde Türkçe uyarı; şartlar yalnızca kullanıcı açıkça onaylarsa kabul ediliyor; `wiremock` ile testli.
 
-- [ ] **T1.28** — CLI `chat`: akışlı sohbet, onay soruları, geri alma
+- [~] **T1.28** — CLI `chat`: akışlı sohbet, onay soruları, geri alma — Ajan: claude-code/sonnet-5.6 · 2026-12-25
   - Yer: `crates/cli/src/`
   - Bağımlı: T1.24, T1.25, T1.26, T1.27, T1.32
   - Bitti sayılır: Seçilen klasörde dosya okunup onayla düzenlenebiliyor ve geri alınabiliyor; yalnızca araç destekli modeller kullanılıyor; kalan kota gösteriliyor; `wiremock` ile testli.
