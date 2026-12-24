@@ -336,17 +336,17 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T1.29
   - Bitti sayılır: Dosyalarda gerçek kişisel veri yok; Türkçe karakter, formül ve çok sayfa örnekleri var; bir test hepsini buluyor.
 
-- [ ] **T2.6** — Excel okuma (`calamine`)
+- [~] **T2.6** — Excel okuma (`calamine`) — Ajan: claude-code/sonnet-5.6 · 2026-12-25
   - Yer: `crates/mcp-office/src/excel/read.rs`
   - Bağımlı: T2.5, T2.18
   - Bitti sayılır: Sayfa listesi ve hücre aralığı okunuyor; büyük dosya sınırlı çıktı veriyor; testli.
 
-- [ ] **T2.7** — Excel yazma: hücre ve yeni sütun (`umya-spreadsheet`)
+- [~] **T2.7** — Excel yazma: hücre ve yeni sütun (`umya-spreadsheet`) — Ajan: claude-code/sonnet-5.6 · 2026-12-25
   - Yer: `crates/mcp-office/src/excel/write.rs`
   - Bağımlı: T2.6
   - Bitti sayılır: Onay seviyesi "yazma"; yazmadan önce anlık görüntü; dokunulmayan hücre, biçim ve sayfalar korunuyor; testli.
 
-- [ ] **T2.8** — Excel formül, biçim ve sayfa işlemleri
+- [~] **T2.8** — Excel formül, biçim ve sayfa işlemleri — Ajan: claude-code/sonnet-5.6 · 2026-12-25
   - Yer: `crates/mcp-office/src/excel/`
   - Bağımlı: T2.7
   - Bitti sayılır: Formül yazma, temel biçim, sayfa ekleme / adlandırma / silme onaylı çalışıyor; testli.
