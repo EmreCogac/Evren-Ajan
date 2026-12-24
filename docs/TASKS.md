@@ -356,6 +356,11 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T2.5, T2.18
   - Bitti sayılır: Metinli PDF okunuyor; taranmış PDF ayırt ediliyor; hiçbir ağ çağrısı yok; testli.
 
+- [ ] **T2.23** — Oturum başında sınırlı hafıza bağlamı
+  - Yer: `crates/core/src/memory/context.rs`
+  - Bağımlı: T2.15, T2.21, T2.24
+  - Bitti sayılır: Sistem istemine girmiyor; ayrı mesaj olarak oturum başında bir kez ekleniyor ve oturum boyunca değişmiyor. İçerik veri olarak işaretli (talimat, onay ve güvenlik kurallarını değiştiremiyor). Boyut sınırı var, kırpılan yer belirtiliyor. Modele maskelenerek gidiyor; hafıza kapalıysa hiçbir şey eklenmiyor; testli.
+
 ### Orta
 
 - [ ] **T2.13** — Maskeleme motoru: maskele ve yanıtta geri çöz
@@ -393,9 +398,24 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T2.12, T2.15
   - Bitti sayılır: Görüntü maskelenemediği için her gönderimde açık uyarı ve onay; yalnızca base64 data URI; `policy` istemcisi; `wiremock` ile testli.
 
+- [ ] **T2.21** — Şifreli hafıza deposu
+  - Yer: `crates/core/src/memory/`
+  - Bağımlı: T1.26, T1.29
+  - Bitti sayılır: Hafıza çalışma klasörünün dışında, uygulama veri klasöründe; bölümler: hakkımda, kurallar, son oturum, açık işler, serbest notlar. Şifreleme T1.26 ile aynı yöntem, anahtar anahtar zincirinde; diskte düz metin yok (testle doğrulanmış); anahtar zinciri yoksa düz dosyaya düşülmüyor. Kurcalanmış kayıt reddediliyor; boyut sınırı var; tümü silinebiliyor; testli.
+
+- [ ] **T2.24** — Hafızayı açma/kapama ve yönetici kilidi
+  - Yer: `crates/policy/src/config.rs`
+  - Bağımlı: T2.21
+  - Bitti sayılır: Varsayılan kapalı; yalnızca kullanıcı açıkça açarsa etkin; `policy.toml` yönetici kilidi her zaman kazanıyor; bozuk ayarda kapalı kalıyor; testli.
+
+- [ ] **T2.22** — Hafıza araçları: oku, ara, kaydet, değiştir, sil
+  - Yer: `crates/core/src/tools/`, `crates/core/src/memory/`
+  - Bağımlı: T2.13, T2.21, T2.24
+  - Bitti sayılır: Okuma ve arama otomatik; kaydetme, değiştirme, silme onaylı ve yazılacak metin onayda tam gösteriliyor. TC kimlik no, IBAN ve API anahtarı içeren kayıt reddediliyor. Araçlar yalnızca hafıza deposuna erişiyor. Arama Türkçe büyük/küçük harfi (İ/ı) doğru eşliyor. Denetim kaydında içerik yok; testli.
+
 - [ ] **T2.20** — Faz 2 kapanışı: doğrulama, güvenlik gözden geçirmesi, belge güncellemesi
   - Yer: `docs/PLAN.md`, `AGENTS.md`, `docs/TASKS.md`
-  - Bağımlı: T2.1, T2.2, T2.3, T2.4, T2.5, T2.6, T2.7, T2.8, T2.9, T2.10, T2.11, T2.12, T2.13, T2.14, T2.15, T2.16, T2.17, T2.18, T2.19
+  - Bağımlı: T2.1, T2.2, T2.3, T2.4, T2.5, T2.6, T2.7, T2.8, T2.9, T2.10, T2.11, T2.12, T2.13, T2.14, T2.15, T2.16, T2.17, T2.18, T2.19, T2.21, T2.22, T2.23, T2.24
   - Bitti sayılır: `PLAN.md` Faz 2 örnek görevi (ortalama hesapla, yeni sütuna yaz) maskeli veriyle uçtan uca gösterilmiş. CI yeşil; yeni ağ çağrısı, araç ve bağımlılıklar gözden geçirilmiş; faz tablosu güncel; Faz 3 görevleri gözden geçirilmiş; insan onayı verilmiş.
 
 ---
@@ -434,6 +454,11 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T3.16
   - Bitti sayılır: Teknik olmayan dil; kurulumdan ilk Excel işine kadar adım adım; kişisel veri uyarıları var.
 
+- [ ] **T3.21** — Kurulum sihirbazında hafızayı açma adımı
+  - Yer: `app/src/wizard/`
+  - Bağımlı: T3.7, T2.24
+  - Bitti sayılır: Ne saklanacağı sade dille anlatılıyor; kutu önceden işaretli değil; atlanabiliyor; yönetici kilidi varsa adım seçenek sunmuyor; testli.
+
 ### Normal
 
 - [ ] **T3.7** — Kurulum sihirbazı: portalı açma, e-Devlet girişini anlatma, bağlantı testi
@@ -460,6 +485,11 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Yer: `app/src/chat/`
   - Bağımlı: T3.9, T3.15
   - Bitti sayılır: Son değişiklik hangi dosya olduğu gösterilerek tek tıkla geri alınıyor; testli.
+
+- [ ] **T3.20** — "Ajan benim hakkımda ne biliyor?" ekranı
+  - Yer: `app/src/screens/`
+  - Bağımlı: T3.13, T2.22
+  - Bitti sayılır: Hafızadaki her kayıt görülebiliyor, düzeltilebiliyor, silinebiliyor ve tümü silinebiliyor; açık/kapalı durumu görünüyor; kişisel veri uyarısı var (maskeleme ad ve sağlık bilgisini tanımaz); testli.
 
 ### Orta
 
@@ -500,7 +530,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
 
 - [ ] **T3.19** — Faz 3 kapanışı: doğrulama, güvenlik gözden geçirmesi, belge güncellemesi
   - Yer: `docs/PLAN.md`, `AGENTS.md`, `docs/TASKS.md`
-  - Bağımlı: T3.1, T3.2, T3.3, T3.4, T3.5, T3.6, T3.7, T3.8, T3.9, T3.10, T3.11, T3.12, T3.13, T3.14, T3.15, T3.16, T3.17, T3.18
+  - Bağımlı: T3.1, T3.2, T3.3, T3.4, T3.5, T3.6, T3.7, T3.8, T3.9, T3.10, T3.11, T3.12, T3.13, T3.14, T3.15, T3.16, T3.17, T3.18, T3.20, T3.21
   - Bitti sayılır: Teknik olmayan bir test kullanıcısı yardım almadan kurulumu bitirip bir Excel işi yaptırmış. CI yeşil; yeni ağ çağrısı, araç ve bağımlılıklar gözden geçirilmiş; faz tablosu güncel; Faz 4 görevleri gözden geçirilmiş; insan onayı verilmiş.
 
 ---
@@ -539,6 +569,11 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T4.7
   - Bitti sayılır: Özel nitelikli veri uyarısı var (bkz. Ö9). Yükleyici hatasız okuyor; örneklerde gerçek kişisel veri yok; belge resmi ürün izlenimi vermiyor.
 
+- [ ] **T4.13** — Hazır skill: beni tanı
+  - Yer: `skills/beni-tani/SKILL.md`
+  - Bağımlı: T4.7, T2.22
+  - Bitti sayılır: Kısa sorularla görev, hitap ve yazım tercihlerini öğreniyor; her kayıt onaylı; sağlık, siyasi görüş gibi hassas bilgi sorulmuyor. Yükleyici hatasız okuyor; örneklerde gerçek kişisel veri yok.
+
 ### Normal
 
 - [ ] **T4.7** — `SKILL.md` ayrıştırıcı (OpenCode / Claude uyumlu üst bilgi)
@@ -570,7 +605,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
 
 - [ ] **T4.12** — Faz 4 kapanışı: doğrulama, güvenlik gözden geçirmesi, belge güncellemesi
   - Yer: `docs/PLAN.md`, `AGENTS.md`, `docs/TASKS.md`
-  - Bağımlı: T4.1, T4.2, T4.3, T4.4, T4.5, T4.6, T4.7, T4.8, T4.9, T4.10, T4.11
+  - Bağımlı: T4.1, T4.2, T4.3, T4.4, T4.5, T4.6, T4.7, T4.8, T4.9, T4.10, T4.11, T4.13
   - Bitti sayılır: Hazır skillerin her biri arayüzden bir örnek belge üretmiş. CI yeşil; yeni ağ çağrısı, araç ve bağımlılıklar gözden geçirilmiş; faz tablosu güncel; Faz 5 görevleri gözden geçirilmiş; insan onayı verilmiş.
 
 ---

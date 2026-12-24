@@ -77,6 +77,12 @@ Bu dosya projenin faz faz yol haritasıdır. Her faz bitmeden bir sonrakine geç
 - [ ] PDF metin çıkarma; taranmış PDF için EVREN `/v1/ocr`
 - [ ] Ajan bu araçları MCP üzerinden kullanıyor
 
+### 2.3 Hafıza (yerel, şifreli)
+- [ ] Şifreli hafıza deposu: hakkımda, kurallar, son oturum, açık işler, notlar (düz dosya yok)
+- [ ] Onaylı hafıza araçları; TC kimlik no, IBAN ve anahtarlar kaydedilmez
+- [ ] Oturum başında sınırlı ve maskeli hafıza bağlamı (sistem istemine girmez)
+- [ ] Varsayılan kapalı; yönetici politikasıyla kilitlenebilir
+
 **Bitti sayılır:** "Bu Excel'deki öğrencilerin ortalamasını hesapla, yeni sütuna yaz" gibi bir görev uçtan uca çalışıyor, kişisel veriler maskeli gidiyor.
 
 ---
@@ -97,6 +103,7 @@ Bu dosya projenin faz faz yol haritasıdır. Her faz bitmeden bir sonrakine geç
 - [ ] Onay pencereleri (ne yapılacağı sade dille)
 - [ ] Durum çubuğu: 🔒 Güvenli Mod rozeti, kalan kota, kredi, yoğun saat uyarısı
 - [ ] Bağlantı hatası: "EVREN'e erişilemiyor… Sorun sürerse BT birimine veya amirine bildir."
+- [ ] Hafıza ekranı (gör, düzelt, sil) ve sihirbazda isteğe bağlı açma adımı
 - [ ] Tam Türkçe arayüz
 
 **Bitti sayılır:** Teknik olmayan bir test kullanıcısı yardım almadan kurulumu bitirip bir Excel işini yaptırabiliyor.
@@ -116,6 +123,7 @@ Bu dosya projenin faz faz yol haritasıdır. Her faz bitmeden bir sonrakine geç
   - [ ] Toplantı tutanağı / karar defteri
   - [ ] Not çizelgesi ve sınıf listeleri
   - [ ] BEP hazırlama
+  - [ ] Beni tanı (hafızayı ilk doldurma)
 - [ ] Skill'ler ağ erişimi isteyemez (policy kontrolü)
 
 ---
