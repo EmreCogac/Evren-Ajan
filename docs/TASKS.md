@@ -288,7 +288,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T1.25, T1.26
   - Bitti sayılır: Kullanıcı durdurunca akış ve araçlar kesiliyor; yeniden açılışta yarım çağrılar "kesildi" işaretleniyor ve asla otomatik tekrar çalıştırılmıyor; testli.
 
-- [~] **T1.37** — Dosya değiştirmede izinlerin, akışların ve gerçek adın korunması — Ajan: claude-code/sonnet-5.6 · 2026-12-25
+- [x] **T1.37** — Dosya değiştirmede izinlerin, akışların ve gerçek adın korunması — Ajan: claude-code/sonnet-5.6 · 2026-12-25 · 77e4dd9
   - Yer: `crates/core/src/paths.rs`, `crates/core/src/paths/`
   - Bağımlı: T1.23, T1.24
   - Bitti sayılır: Windows'ta özel erişim izinleri ve `Zone.Identifier` akışı, Linux'ta izin, grup ve ek öznitelikler düzenlemede ve geri almada korunuyor; korunamıyorsa dosya değiştirilmeden Türkçe uyarı veriliyor. Geçici dosya hiçbir an özgün dosyadan daha açık değil. Kısa ad (8.3) veya farklı büyük/küçük harfle verilen ad dosyayı yeniden adlandırmıyor; testli.
@@ -393,12 +393,12 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T2.13, T2.14
   - Bitti sayılır: Kullanıcı mesajı, araç sonucu ve geçmiş maskeli gidiyor; araç argümanları dosyaya yazılmadan çözülüyor; giden istek gövdesi `wiremock` ile denetleniyor.
 
-- [ ] **T2.16** — `mcp-office` yerleşik MCP sunucusu ve onay seviyeleri
+- [~] **T2.16** — `mcp-office` yerleşik MCP sunucusu ve onay seviyeleri — Ajan: claude-code/sonnet-5.6 · 2026-12-25
   - Yer: `crates/mcp-office/src/server.rs`
   - Bağımlı: T2.8, T2.9, T2.11, T2.12
   - Bitti sayılır: Her aracın onay seviyesi var; ağ portu açılmıyor; araç tanımları sabit sırada; testli.
 
-- [ ] **T2.17** — Çekirdeğin MCP istemcisi: yalnızca yerleşik sunucu
+- [~] **T2.17** — Çekirdeğin MCP istemcisi: yalnızca yerleşik sunucu — Ajan: claude-code/sonnet-5.6 · 2026-12-25
   - Yer: `crates/core/src/mcp.rs`
   - Bağımlı: T2.15, T2.16
   - Bitti sayılır: Dış MCP sunucusu eklenemiyor; onay ve denetim kaydı uygulanıyor; sunucu hatası ajanı çökertmiyor; testli.

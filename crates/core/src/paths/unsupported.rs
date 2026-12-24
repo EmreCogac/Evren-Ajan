@@ -34,11 +34,11 @@ impl Root {
         Err(PathError::Unsupported)
     }
 
-    pub(super) fn rename(
+    pub(super) fn replace(
         &self,
         _parents: &[&str],
-        _from: &str,
-        _to: &str,
+        _name: &str,
+        _content: &[u8],
     ) -> Result<(), PathError> {
         Err(PathError::Unsupported)
     }

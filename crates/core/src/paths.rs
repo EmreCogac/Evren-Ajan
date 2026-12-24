@@ -105,11 +105,37 @@
 //!   must be allowed to read each of them; otherwise opening fails. While a
 //!   workspace is open, its root and the folders above it cannot be renamed.
 //! - Linux: opening a regular file may update its access time.
-//! - Creating, replacing and deleting use the same handle-relative walk. A
-//!   replacement is written to a temporary file in the same folder and renamed
-//!   over the target, so a crash leaves either the old or the new content. A
-//!   name swapped for a link just before the rename is replaced itself; what
-//!   it points to is not touched.
+//! - Creating, replacing and deleting use the same handle-relative walk.
+//!
+//! # Names
+//!
+//! An existing file or folder is used only under the exact name of its
+//! directory entry. Another letter case or a Windows 8.3 short name is refused
+//! with [`PathError::NameMismatch`], so that the approval prompt and the audit
+//! log name what is really touched. (Linux checks this only before replacing a
+//! file, for case-insensitive volumes such as FAT.)
+//!
+//! # Replacing a file
+//!
+//! A replacement keeps the file's metadata or does not happen.
+//!
+//! - **Linux:** the new content goes to a temporary file in the same folder,
+//!   which is renamed over the target, so a crash leaves either the old or the
+//!   new content. The temporary file is created readable by its owner only,
+//!   then gets the owner, group, extended attributes (POSIX ACL included) and
+//!   mode of the target. If one of them cannot be given, the target is left
+//!   alone ([`PathError::MetadataNotKept`]); a file owned by another account
+//!   is the usual case. A name swapped for a link just before the rename is
+//!   replaced itself; what it points to is not touched.
+//! - **Windows:** the content is rewritten in place through the checked handle.
+//!   The security descriptor, alternate streams (`Zone.Identifier`),
+//!   attributes, encryption and creation time stay because the file stays.
+//!   Copying them to a new file is not possible without `unsafe`, and
+//!   path-based calls such as `ReplaceFileW` would leave the handle boundary.
+//!   The price: a crash or power loss **during** the write can leave a mix of
+//!   old and new content. A failed write is undone from memory, and space for a
+//!   longer content is reserved before anything is overwritten. Other programs
+//!   cannot write, rename or delete the file meanwhile.
 
 use std::{
     ffi::{OsStr, OsString},
@@ -117,10 +143,7 @@ use std::{
     fs::{self, File},
     io::{self, Write},
     path::{Component, Path, PathBuf},
-    sync::{
-        Arc,
-        atomic::{AtomicU32, Ordering},
-    },
+    sync::Arc,
 };
 
 use thiserror::Error;
@@ -187,6 +210,23 @@ pub enum PathError {
     HardLink,
     #[error("Dosya denetlenirken değişti. İşlemi yeniden dene.")]
     Changed,
+    #[error(
+        "Bu öğe diskte farklı yazılmış bir adla duruyor (büyük/küçük harf veya kısa ad farkı). \
+         Klasörü listeleyip adı aynen yaz."
+    )]
+    NameMismatch,
+    #[error("Dosya başka bir programda açık. O programı kapatıp yeniden dene.")]
+    InUse,
+    #[error(
+        "Dosyanın sahibi, izinleri veya ek bilgileri korunamadığı için dosya değiştirilmedi. \
+         Dosyanın bir kopyasını oluşturup onunla devam edebilirsin."
+    )]
+    MetadataNotKept,
+    #[error(
+        "Dosya yazılırken hata oluştu ve eski içerik geri yazılamadı. Dosyayı açıp kontrol et; \
+         bozulmuşsa bir yedeğinden geri yükle."
+    )]
+    Damaged,
     #[error("Bu adda bir dosya veya klasör zaten var.")]
     AlreadyExists,
     #[error(
@@ -388,32 +428,15 @@ impl Workspace {
         Ok(created)
     }
 
-    /// Atomically replaces the content of an existing regular file.
+    /// Replaces the content of an existing regular file, keeping its name,
+    /// permissions and other metadata. See the module documentation for how
+    /// this is done on each host and what a crash can leave behind.
     pub fn replace_file(&self, target: &ResolvedPath, content: &[u8]) -> Result<(), PathError> {
-        static NEXT: AtomicU32 = AtomicU32::new(0);
         let names = parse_relative(&target.relative)?;
-        // Refuses links, hard links and special files before anything changes.
-        let existing = self.open_file(target, FileAccess::ReadWrite)?;
-        let permissions = existing.metadata().map_err(write_error)?.permissions();
-        drop(existing);
         let Some((last, parents)) = names.split_last() else {
             return Err(PathError::SpecialFile);
         };
-
-        let temporary = format!(
-            ".evren-tmp-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        );
-        let mut file = self.handle.create_new(parents, &temporary)?;
-        let written = write_all_synced(&mut file, content)
-            .and_then(|()| file.set_permissions(permissions).map_err(write_error));
-        drop(file);
-        let result = written.and_then(|()| self.handle.rename(parents, &temporary, last));
-        if result.is_err() {
-            let _ = self.handle.remove_file(parents, &temporary);
-        }
-        result
+        self.handle.replace(parents, last, content)
     }
 
     /// Deletes a file. A link is never followed.
@@ -784,7 +807,10 @@ fn is_reserved_device_name(name: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use std::process;
+    use std::{
+        process,
+        sync::atomic::{AtomicU32, Ordering},
+    };
 
     use super::*;
 
@@ -1851,6 +1877,316 @@ malformed line\n";
                 workspace.open_file(&resolved, FileAccess::Read).map(drop),
                 Err(PathError::SpecialFile)
             );
+        }
+    }
+
+    #[cfg(windows)]
+    mod replace_windows {
+        use super::*;
+
+        fn run(program: &str, arguments: &[&OsStr]) -> Vec<u8> {
+            let output = process::Command::new(program)
+                .args(arguments)
+                .output()
+                .unwrap();
+            assert!(output.status.success(), "{program} failed");
+            output.stdout
+        }
+
+        fn acl(path: &Path) -> Vec<u8> {
+            run("icacls", &[path.as_os_str()])
+        }
+
+        fn stream(path: &Path) -> PathBuf {
+            let mut name = path.as_os_str().to_owned();
+            name.push(":Zone.Identifier");
+            name.into()
+        }
+
+        fn real_names(scratch: &Scratch) -> Vec<OsString> {
+            fs::read_dir(scratch.ws_path(""))
+                .unwrap()
+                .map(|entry| entry.unwrap().file_name())
+                .collect()
+        }
+
+        #[test]
+        fn replacing_keeps_an_explicit_acl_and_alternate_streams() {
+            let scratch = Scratch::new();
+            scratch.file("a.txt");
+            let path = scratch.ws_path("a.txt");
+            let user = String::from_utf8_lossy(&run("whoami", &[]))
+                .trim()
+                .to_owned();
+            run(
+                "icacls",
+                &[
+                    path.as_os_str(),
+                    "/inheritance:r".as_ref(),
+                    "/grant:r".as_ref(),
+                    format!("{user}:F").as_ref(),
+                ],
+            );
+            fs::write(stream(&path), "[ZoneTransfer]\r\nZoneId=3\r\n").unwrap();
+            let before = acl(&path);
+
+            let workspace = scratch.workspace();
+            let target = planned(&workspace, "a.txt");
+            // Longer, then shorter than what is there.
+            for content in ["a much longer new content", "x"] {
+                workspace.replace_file(&target, content.as_bytes()).unwrap();
+                assert_eq!(fs::read_to_string(&path).unwrap(), content);
+                assert_eq!(acl(&path), before);
+                assert_eq!(
+                    fs::read_to_string(stream(&path)).unwrap(),
+                    "[ZoneTransfer]\r\nZoneId=3\r\n"
+                );
+            }
+        }
+
+        #[test]
+        fn another_spelling_of_a_name_never_renames_the_file() {
+            let scratch = Scratch::new();
+            scratch.file("Uzun Klasor Adi/Uzun Dosya Adi.xlsx");
+            let workspace = scratch.workspace();
+            for input in [
+                "Uzun Klasor Adi/UZUN DOSYA ADI.XLSX",
+                "uzun klasor adi/Uzun Dosya Adi.xlsx",
+            ] {
+                assert_eq!(
+                    workspace.resolve(input, Existence::MayBeNew),
+                    Err(PathError::NameMismatch),
+                    "{input}"
+                );
+            }
+            // A result made before the file got its present spelling.
+            let stale = ResolvedPath {
+                relative: "Uzun Klasor Adi/uzun dosya adi.xlsx".to_owned(),
+                kind: Some(EntryKind::File),
+            };
+            assert_eq!(
+                workspace.replace_file(&stale, b"x"),
+                Err(PathError::NameMismatch)
+            );
+            assert_eq!(
+                workspace.open_file(&stale, FileAccess::Read).map(drop),
+                Err(PathError::NameMismatch)
+            );
+        }
+
+        #[test]
+        fn a_short_name_is_refused_and_the_long_name_survives() {
+            let scratch = Scratch::new();
+            scratch.file("Uzun Musteri Listesi.xlsx");
+            let workspace = scratch.workspace();
+            // Short names can be switched off per volume.
+            if !scratch.ws_path("UZUNMU~1.XLS").exists() {
+                eprintln!("8.3 names are off; skipping");
+                return;
+            }
+            assert_eq!(
+                workspace.resolve("UZUNMU~1.XLS", Existence::MayBeNew),
+                Err(PathError::NameMismatch)
+            );
+            assert_eq!(real_names(&scratch), ["Uzun Musteri Listesi.xlsx"]);
+        }
+
+        #[test]
+        fn a_file_another_program_holds_for_writing_is_left_alone() {
+            use std::os::windows::fs::OpenOptionsExt;
+
+            let scratch = Scratch::new();
+            scratch.file("a.txt");
+            let workspace = scratch.workspace();
+            // Share for reading only, as office programs do.
+            let held = fs::OpenOptions::new()
+                .read(true)
+                .write(true)
+                .share_mode(1)
+                .open(scratch.ws_path("a.txt"))
+                .unwrap();
+            assert_eq!(
+                workspace.replace_file(&planned(&workspace, "a.txt"), b"x"),
+                Err(PathError::InUse)
+            );
+            drop(held);
+            assert_eq!(
+                fs::read_to_string(scratch.ws_path("a.txt")).unwrap(),
+                "content"
+            );
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    mod replace_linux {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+
+        use rustix::fs::{XattrFlags, getxattr, setxattr};
+
+        use super::*;
+
+        const ACCESS_ACL: &str = "system.posix_acl_access";
+        const DEFAULT_ACL: &str = "system.posix_acl_default";
+
+        /// `user::rw-, user:<id>:rw-, group::r--, mask::rw-, other::---` in the
+        /// kernel's binary form.
+        fn acl_with_user(id: u32) -> Vec<u8> {
+            let mut value = 2u32.to_le_bytes().to_vec();
+            for (tag, permissions, who) in [
+                (0x01u16, 6u16, u32::MAX),
+                (0x02, 6, id),
+                (0x04, 4, u32::MAX),
+                (0x10, 6, u32::MAX),
+                (0x20, 0, u32::MAX),
+            ] {
+                value.extend(tag.to_le_bytes());
+                value.extend(permissions.to_le_bytes());
+                value.extend(who.to_le_bytes());
+            }
+            value
+        }
+
+        fn attribute(path: &Path, name: &str) -> Option<Vec<u8>> {
+            let mut buffer = [0u8; 1024];
+            getxattr(path, name, &mut buffer)
+                .ok()
+                .map(|length| buffer[..length].to_vec())
+        }
+
+        fn replace(scratch: &Scratch, name: &str) {
+            let workspace = scratch.workspace();
+            workspace
+                .replace_file(&planned(&workspace, name), b"new")
+                .unwrap();
+            assert_eq!(fs::read(scratch.ws_path(name)).unwrap(), b"new");
+        }
+
+        fn mode(path: &Path) -> u32 {
+            fs::metadata(path).unwrap().mode() & 0o7777
+        }
+
+        #[test]
+        fn replacing_keeps_mode_group_and_extended_attributes() {
+            let scratch = Scratch::new();
+            scratch.file("a.txt");
+            let path = scratch.ws_path("a.txt");
+            // A second group of this account, when it has one.
+            let output = process::Command::new("id").arg("-G").output().unwrap();
+            let own = fs::metadata(&path).unwrap().gid();
+            let other = String::from_utf8(output.stdout)
+                .unwrap()
+                .split_whitespace()
+                .filter_map(|group| group.parse::<u32>().ok())
+                .find(|group| *group != own);
+            if let Some(group) = other {
+                std::os::unix::fs::chown(&path, None, Some(group)).unwrap();
+            }
+            setxattr(&path, "user.note", b"keep", XattrFlags::empty()).unwrap();
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o640)).unwrap();
+            let gid = fs::metadata(&path).unwrap().gid();
+
+            replace(&scratch, "a.txt");
+            assert_eq!(mode(&path), 0o640);
+            assert_eq!(fs::metadata(&path).unwrap().gid(), gid);
+            assert_eq!(attribute(&path, "user.note").unwrap(), b"keep");
+        }
+
+        #[test]
+        fn replacing_keeps_an_access_acl() {
+            let scratch = Scratch::new();
+            scratch.file("a.txt");
+            let path = scratch.ws_path("a.txt");
+            setxattr(
+                &path,
+                ACCESS_ACL,
+                &acl_with_user(12345),
+                XattrFlags::empty(),
+            )
+            .unwrap();
+            let before = attribute(&path, ACCESS_ACL).unwrap();
+
+            replace(&scratch, "a.txt");
+            assert_eq!(attribute(&path, ACCESS_ACL).unwrap(), before);
+            assert_eq!(mode(&path), 0o660);
+        }
+
+        #[test]
+        fn a_default_acl_of_the_folder_is_not_added_to_the_file() {
+            let scratch = Scratch::new();
+            scratch.file("klasor/a.txt");
+            let path = scratch.ws_path("klasor/a.txt");
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o660)).unwrap();
+            setxattr(
+                scratch.ws_path("klasor"),
+                DEFAULT_ACL,
+                &acl_with_user(12345),
+                XattrFlags::empty(),
+            )
+            .unwrap();
+
+            replace(&scratch, "klasor/a.txt");
+            assert_eq!(attribute(&path, ACCESS_ACL), None);
+            assert_eq!(mode(&path), 0o660);
+        }
+
+        #[test]
+        fn a_private_file_is_never_more_readable_while_it_is_replaced() {
+            use std::sync::atomic::AtomicBool;
+
+            let scratch = Scratch::new();
+            scratch.file("klasor/a.txt");
+            let folder = scratch.ws_path("klasor");
+            let path = folder.join("a.txt");
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+            let workspace = scratch.workspace();
+            let target = planned(&workspace, "klasor/a.txt");
+            let done = AtomicBool::new(false);
+            let content = vec![b'x'; 1 << 20];
+
+            std::thread::scope(|scope| {
+                let watcher = scope.spawn(|| {
+                    let mut widest = 0;
+                    while !done.load(Ordering::Relaxed) {
+                        for entry in fs::read_dir(&folder).unwrap().flatten() {
+                            if let Ok(metadata) = entry.metadata() {
+                                widest |= metadata.mode() & 0o077;
+                            }
+                        }
+                    }
+                    widest
+                });
+                for _ in 0..50 {
+                    workspace.replace_file(&target, &content).unwrap();
+                }
+                done.store(true, Ordering::Relaxed);
+                assert_eq!(watcher.join().unwrap(), 0);
+            });
+            assert_eq!(mode(&path), 0o600);
+        }
+
+        #[test]
+        fn a_file_whose_owner_cannot_be_kept_is_not_changed() {
+            let scratch = Scratch::new();
+            scratch.file("a.txt");
+            let path = scratch.ws_path("a.txt");
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o666)).unwrap();
+            // Another account's file needs root to set up, which CI has.
+            let handed_over = process::Command::new("sudo")
+                .args(["-n", "chown", "0"])
+                .arg(&path)
+                .status();
+            if fs::metadata(&path).unwrap().uid() != 0 || handed_over.is_err() {
+                return;
+            }
+            let workspace = scratch.workspace();
+            let replaced = workspace.replace_file(&planned(&workspace, "a.txt"), b"new");
+            // Root itself may keep the owner.
+            if replaced.is_err() {
+                assert_eq!(replaced, Err(PathError::MetadataNotKept));
+                assert_eq!(fs::read(&path).unwrap(), b"content");
+            }
+            assert_eq!(fs::metadata(&path).unwrap().uid(), 0);
+            assert_eq!(fs::read_dir(scratch.ws_path("")).unwrap().count(), 1);
         }
     }
 
