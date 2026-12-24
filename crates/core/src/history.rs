@@ -2,7 +2,8 @@
 //!
 //! A library for callers that explicitly keep a conversation on this computer;
 //! nothing here opens a default history or runs on its own. Each session is one
-//! file in a directory the caller names:
+//! file in a directory the caller names. The directory also holds a random,
+//! non-secret key id, so that every store has a key of its own:
 //!
 //! ```text
 //! "EVRNHIST" | version u16 BE | nonce [24] | XChaCha20-Poly1305(JSON, tag 16)
@@ -13,9 +14,14 @@
 //! file all fail to open. Every write draws a fresh 192-bit nonce from the
 //! operating system's CSPRNG. The 256-bit key lives in its own credential
 //! store item (see [`HistoryKeyStore`]), never in a file, and never shares the
-//! EVREN API key item. Files are written to a temporary name, flushed and
-//! renamed over the old one under an exclusive directory lock, so a crash or a
-//! concurrent writer leaves either the old or the new session, never a mix.
+//! EVREN API key item or another store's key. Files are written to a temporary
+//! name, flushed and renamed over the old one under an exclusive directory
+//! lock, so a crash or a concurrent writer leaves either the old or the new
+//! session, never a mix.
+//!
+//! Known limit: an older copy of a session file, put back by someone who can
+//! already write to the directory, is accepted. Encryption does not detect a
+//! rollback, so a deleted or replaced session can reappear that way.
 //!
 //! The history stays on this computer: there is no export, upload or sync, and
 //! the key is bound to this machine's credential store. `Debug` output and
@@ -52,6 +58,8 @@ const FILE_SUFFIX: &str = ".evh";
 const TEMP_PREFIX: &str = ".session-";
 const TEMP_SUFFIX: &str = ".tmp";
 const LOCK_FILE: &str = ".lock";
+const KEY_ID_FILE: &str = ".key-id";
+const KEY_ID_LEN: usize = 32;
 
 /// Why a history operation failed. Carries no content, key or path.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -70,6 +78,8 @@ pub enum HistoryError {
     AuthenticationFailed,
     /// History exists but its key is gone from the credential store.
     KeyMissing,
+    /// The directory's key id is damaged.
+    KeyIdDamaged,
     /// The operating system's credential store failed.
     KeyStore(KeyStoreError),
     /// The operating system could not provide random bytes.
@@ -98,7 +108,17 @@ impl fmt::Display for HistoryError {
                 "Geçmiş dosyası değiştirilmiş, bozulmuş veya başka bir anahtarla şifrelenmiş. Dosya açılmadı."
             }
             Self::KeyMissing => {
-                "Geçmişi çözecek anahtar bu bilgisayarın anahtar saklama alanında yok. Mevcut geçmiş açılamaz; yeni anahtar oluşturulmadı."
+                "Geçmişi çözecek anahtar bu bilgisayarın anahtar saklama alanında yok. Kayıtlı geçmiş açılamaz; geçmişi sıfırlayarak yeniden başlayabilirsin."
+            }
+            Self::KeyIdDamaged => {
+                "Geçmiş klasöründeki anahtar bilgisi bozulmuş. Kayıtlı geçmiş açılamaz; geçmişi sıfırlayarak yeniden başlayabilirsin."
+            }
+            // The key store's own messages speak of the API key.
+            Self::KeyStore(KeyStoreError::CorruptEntry) => {
+                "Geçmişin şifreleme anahtarı bozulmuş. Kayıtlı geçmiş açılamaz; geçmişi sıfırlayarak yeniden başlayabilirsin."
+            }
+            Self::KeyStore(KeyStoreError::Failed) => {
+                "Geçmişin şifreleme anahtarı için saklama alanında işlem tamamlanamadı. Tekrar dene. Sorun sürerse BT birimine veya amirine bildir."
             }
             Self::KeyStore(error) => return fmt::Display::fmt(error, formatter),
             Self::Random => {
@@ -169,20 +189,25 @@ fn hex(bytes: &[u8]) -> String {
     text
 }
 
-/// Where the history key is kept. The native implementation is the operating
-/// system's credential store; tests substitute an in-memory one.
+/// Where history keys are kept, one per store. The native implementation is the
+/// operating system's credential store; tests substitute an in-memory one.
 pub trait KeyVault: Send + Sync {
-    fn load(&self) -> Result<Option<HistoryKey>, KeyStoreError>;
-    fn save(&self, key: &HistoryKey) -> Result<(), KeyStoreError>;
+    fn load(&self, store_id: &str) -> Result<Option<HistoryKey>, KeyStoreError>;
+    fn save(&self, store_id: &str, key: &HistoryKey) -> Result<(), KeyStoreError>;
+    fn delete(&self, store_id: &str) -> Result<(), KeyStoreError>;
 }
 
 impl KeyVault for HistoryKeyStore {
-    fn load(&self) -> Result<Option<HistoryKey>, KeyStoreError> {
-        HistoryKeyStore::load(self)
+    fn load(&self, store_id: &str) -> Result<Option<HistoryKey>, KeyStoreError> {
+        HistoryKeyStore::load(self, store_id)
     }
 
-    fn save(&self, key: &HistoryKey) -> Result<(), KeyStoreError> {
-        HistoryKeyStore::save(self, key)
+    fn save(&self, store_id: &str, key: &HistoryKey) -> Result<(), KeyStoreError> {
+        HistoryKeyStore::save(self, store_id, key)
+    }
+
+    fn delete(&self, store_id: &str) -> Result<(), KeyStoreError> {
+        HistoryKeyStore::delete(self, store_id)
     }
 }
 
@@ -224,17 +249,22 @@ impl HistoryStore {
     pub fn save(&self, id: &SessionId, messages: &[Message]) -> Result<(), HistoryError> {
         let mut buffer = encode(messages)?;
         let _lock = self.lock()?;
-        self.remove_stale_temp_files();
+        // Leftovers are only ciphertext; failing to remove one must not lose this save.
+        let _ = self.remove_stale_temp_files();
         let key = self.key_for_write()?;
         let file = seal(&key, id, &mut buffer)?;
-        self.write_atomically(id, &file)
+        self.write_atomically(&self.session_path(id), &file)
     }
 
     /// Opens and verifies the saved history of `id`.
     pub fn load(&self, id: &SessionId) -> Result<Vec<Message>, HistoryError> {
         let file = read_limited(&self.session_path(id))?;
         check_header(&file)?;
-        let key = self.vault.load()?.ok_or(HistoryError::KeyMissing)?;
+        let store_id = self.key_id()?.ok_or(HistoryError::KeyMissing)?;
+        let key = self
+            .vault
+            .load(&store_id)?
+            .ok_or(HistoryError::KeyMissing)?;
         decode(&open(&key, id, &file)?)
     }
 
@@ -260,13 +290,49 @@ impl HistoryStore {
         Ok(ids)
     }
 
-    /// Deletes the saved history of `id`. Succeeds when none was saved.
+    /// Deletes the saved history of `id`, including copies left by interrupted
+    /// writes. Succeeds when none was saved.
     pub fn delete(&self, id: &SessionId) -> Result<(), HistoryError> {
         let _lock = self.lock()?;
-        match fs::remove_file(self.session_path(id)) {
-            Ok(()) => sync_dir(&self.dir),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
-            Err(error) => Err(error.into()),
+        remove_if_present(&self.session_path(id))?;
+        self.remove_stale_temp_files()?;
+        sync_dir(&self.dir)
+    }
+
+    /// Deletes every saved session and this store's key, so that saving works
+    /// again after the key was lost or damaged. Nothing can be recovered.
+    pub fn reset(&self) -> Result<(), HistoryError> {
+        let _lock = self.lock()?;
+        for id in self.list()? {
+            remove_if_present(&self.session_path(&id))?;
+        }
+        self.remove_stale_temp_files()?;
+        match self.key_id() {
+            // A damaged id names no key that could be deleted.
+            Ok(None) | Err(HistoryError::KeyIdDamaged) => {}
+            Ok(Some(store_id)) => self.vault.delete(&store_id)?,
+            Err(error) => return Err(error),
+        }
+        remove_if_present(&self.dir.join(KEY_ID_FILE))?;
+        sync_dir(&self.dir)
+    }
+
+    /// The id under which this directory's key is stored, if one was assigned.
+    fn key_id(&self) -> Result<Option<String>, HistoryError> {
+        let file = match File::open(self.dir.join(KEY_ID_FILE)) {
+            Ok(file) => file,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(error) => return Err(error.into()),
+        };
+        let mut bytes = Vec::new();
+        file.take(KEY_ID_LEN as u64 + 1).read_to_end(&mut bytes)?;
+        let valid = bytes.len() == KEY_ID_LEN
+            && bytes
+                .iter()
+                .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'));
+        match String::from_utf8(bytes) {
+            Ok(store_id) if valid => Ok(Some(store_id)),
+            _ => Err(HistoryError::KeyIdDamaged),
         }
     }
 
@@ -291,52 +357,63 @@ impl HistoryStore {
     /// Returns the key, creating it only in a directory with no history yet.
     /// Must run under the directory lock so two writers never create two keys.
     fn key_for_write(&self) -> Result<HistoryKey, HistoryError> {
-        if let Some(key) = self.vault.load()? {
+        let existing = self.key_id()?;
+        if let Some(store_id) = &existing
+            && let Some(key) = self.vault.load(store_id)?
+        {
             return Ok(key);
         }
         if !self.list()?.is_empty() {
             return Err(HistoryError::KeyMissing);
         }
+        let store_id = match existing {
+            Some(store_id) => store_id,
+            None => {
+                // Written before the key, so a crash here leaves no orphan key.
+                let store_id = SessionId::generate()?.0;
+                // Write nothing at all if the credential store cannot be used.
+                self.vault.load(&store_id)?;
+                self.write_atomically(&self.dir.join(KEY_ID_FILE), store_id.as_bytes())?;
+                store_id
+            }
+        };
         let mut bytes = [0u8; 32];
         getrandom::fill(&mut bytes).map_err(|_| HistoryError::Random)?;
         let key = HistoryKey::from_bytes(bytes);
         bytes.zeroize();
-        self.vault.save(&key)?;
+        self.vault.save(&store_id, &key)?;
         // Never write data under a key the store did not keep.
-        match self.vault.load()? {
+        match self.vault.load(&store_id)? {
             Some(stored) if stored.expose_bytes() == key.expose_bytes() => Ok(key),
             _ => Err(KeyStoreError::Failed.into()),
         }
     }
 
-    /// Temporary files left by a crashed writer. Only called under the lock,
-    /// so no live writer owns any of them.
-    fn remove_stale_temp_files(&self) {
-        let Ok(entries) = fs::read_dir(&self.dir) else {
-            return;
-        };
-        for entry in entries.flatten() {
+    /// Removes temporary files left by a crashed writer. Only called under the
+    /// lock, so no live writer owns any of them.
+    fn remove_stale_temp_files(&self) -> Result<(), HistoryError> {
+        for entry in fs::read_dir(&self.dir)? {
+            let entry = entry?;
             let stale = entry
                 .file_name()
                 .to_str()
                 .is_some_and(|name| name.starts_with(TEMP_PREFIX) && name.ends_with(TEMP_SUFFIX));
             if stale {
-                let _ = fs::remove_file(entry.path());
+                remove_if_present(&entry.path())?;
             }
         }
+        Ok(())
     }
 
-    fn write_atomically(&self, id: &SessionId, file: &[u8]) -> Result<(), HistoryError> {
+    fn write_atomically(&self, target: &Path, bytes: &[u8]) -> Result<(), HistoryError> {
         let mut suffix = [0u8; 8];
         getrandom::fill(&mut suffix).map_err(|_| HistoryError::Random)?;
-        let temp = self.dir.join(format!(
-            "{TEMP_PREFIX}{}-{}{TEMP_SUFFIX}",
-            id.as_str(),
-            hex(&suffix)
-        ));
+        let temp = self
+            .dir
+            .join(format!("{TEMP_PREFIX}{}{TEMP_SUFFIX}", hex(&suffix)));
 
-        let result = write_synced(&temp, file)
-            .and_then(|()| fs::rename(&temp, self.session_path(id)))
+        let result = write_synced(&temp, bytes)
+            .and_then(|()| fs::rename(&temp, target))
             .and_then(|()| sync_dir(&self.dir).map_err(|_| io::ErrorKind::Other.into()));
         if let Err(error) = result {
             let _ = fs::remove_file(&temp);
@@ -349,6 +426,14 @@ impl HistoryStore {
 impl fmt::Debug for HistoryStore {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str("HistoryStore { .. }")
+    }
+}
+
+fn remove_if_present(path: &Path) -> Result<(), HistoryError> {
+    match fs::remove_file(path) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(error.into()),
     }
 }
 
@@ -567,7 +652,7 @@ fn decode(plaintext: &[u8]) -> Result<Vec<Message>, HistoryError> {
 #[cfg(test)]
 mod tests {
     use std::{
-        collections::HashSet,
+        collections::{HashMap, HashSet},
         sync::{
             Arc, Mutex,
             atomic::{AtomicUsize, Ordering},
@@ -620,7 +705,7 @@ mod tests {
     /// An in-memory vault that counts calls and can fail or stall on demand.
     #[derive(Default)]
     struct MemoryVault {
-        key: Mutex<Option<[u8; 32]>>,
+        keys: Mutex<HashMap<String, [u8; 32]>>,
         saves: AtomicUsize,
         fail: Mutex<Option<KeyStoreError>>,
         stall_when_empty: bool,
@@ -628,24 +713,21 @@ mod tests {
     }
 
     impl MemoryVault {
-        fn with_key(bytes: [u8; 32]) -> Self {
-            Self {
-                key: Mutex::new(Some(bytes)),
-                ..Self::default()
-            }
-        }
-
+        /// The only key in the vault, if there is exactly one.
         fn stored(&self) -> Option<[u8; 32]> {
-            *self.key.lock().unwrap()
+            let keys = self.keys.lock().unwrap();
+            (keys.len() == 1)
+                .then(|| keys.values().next().copied())
+                .flatten()
         }
     }
 
     impl KeyVault for Arc<MemoryVault> {
-        fn load(&self) -> Result<Option<HistoryKey>, KeyStoreError> {
+        fn load(&self, store_id: &str) -> Result<Option<HistoryKey>, KeyStoreError> {
             if let Some(error) = *self.fail.lock().unwrap() {
                 return Err(error);
             }
-            let found = self.stored();
+            let found = self.keys.lock().unwrap().get(store_id).copied();
             if found.is_none() && self.stall_when_empty {
                 // Widen the window in which a second writer could also see "no key".
                 thread::sleep(Duration::from_millis(30));
@@ -653,11 +735,22 @@ mod tests {
             Ok(found.map(HistoryKey::from_bytes))
         }
 
-        fn save(&self, key: &HistoryKey) -> Result<(), KeyStoreError> {
+        fn save(&self, store_id: &str, key: &HistoryKey) -> Result<(), KeyStoreError> {
             self.saves.fetch_add(1, Ordering::SeqCst);
             if !self.drop_saves {
-                *self.key.lock().unwrap() = Some(*key.expose_bytes());
+                self.keys
+                    .lock()
+                    .unwrap()
+                    .insert(store_id.to_string(), *key.expose_bytes());
             }
+            Ok(())
+        }
+
+        fn delete(&self, store_id: &str) -> Result<(), KeyStoreError> {
+            if let Some(error) = *self.fail.lock().unwrap() {
+                return Err(error);
+            }
+            self.keys.lock().unwrap().remove(store_id);
             Ok(())
         }
     }
@@ -745,8 +838,8 @@ mod tests {
         }
         assert_eq!(
             scanned,
-            2,
-            "session file and lock file only: {:?}",
+            3,
+            "session, key id and lock file only: {:?}",
             dir.file_names()
         );
         let session = fs::read(session_file(&dir, "s1")).unwrap();
@@ -857,17 +950,20 @@ mod tests {
 
         let store = store_in(&dir, &vault);
         assert!(candidates.contains(&store.load(&id("s1")).unwrap()));
-        assert_eq!(dir.file_names(), vec![".lock", "session-s1.evh"]);
+        assert_eq!(dir.file_names(), vec![".key-id", ".lock", "session-s1.evh"]);
     }
 
     #[test]
     fn wrong_key_is_rejected() {
         let dir = TempDir::new();
-        store_in(&dir, &Arc::new(MemoryVault::with_key([1; 32])))
+        store_in(&dir, &Arc::new(MemoryVault::default()))
             .save(&id("s1"), &sample())
             .unwrap();
+        let store_id = fs::read_to_string(dir.0.join(".key-id")).unwrap();
+        let other_vault = Arc::new(MemoryVault::default());
+        other_vault.keys.lock().unwrap().insert(store_id, [2; 32]);
 
-        let other = store_in(&dir, &Arc::new(MemoryVault::with_key([2; 32])));
+        let other = store_in(&dir, &other_vault);
 
         assert_eq!(
             other.load(&id("s1")).unwrap_err(),
@@ -990,7 +1086,7 @@ mod tests {
         );
 
         assert_eq!(store.load(&id("s1")).unwrap(), sample());
-        assert_eq!(dir.file_names(), vec![".lock", "session-s1.evh"]);
+        assert_eq!(dir.file_names(), vec![".key-id", ".lock", "session-s1.evh"]);
     }
 
     #[test]
@@ -1025,7 +1121,7 @@ mod tests {
             .unwrap_err();
 
         assert_eq!(error, HistoryError::KeyStore(KeyStoreError::Failed));
-        assert_eq!(dir.file_names(), vec![".lock"]);
+        assert_eq!(dir.file_names(), vec![".key-id", ".lock"]);
     }
 
     #[test]
@@ -1091,7 +1187,7 @@ mod tests {
         let error = store.save(&id("s1"), &sample()).unwrap_err();
 
         assert!(matches!(error, HistoryError::Io(_)), "{error:?}");
-        assert_eq!(dir.file_names(), vec![".lock", "session-s1.evh"]);
+        assert_eq!(dir.file_names(), vec![".key-id", ".lock", "session-s1.evh"]);
         assert!(store.list().unwrap().is_empty());
     }
 
@@ -1148,6 +1244,8 @@ mod tests {
             HistoryError::UnsupportedVersion,
             HistoryError::AuthenticationFailed,
             HistoryError::KeyMissing,
+            HistoryError::KeyIdDamaged,
+            HistoryError::KeyStore(KeyStoreError::CorruptEntry),
             HistoryError::KeyStore(KeyStoreError::Failed),
             HistoryError::Random,
             HistoryError::Io(io::ErrorKind::PermissionDenied),
@@ -1170,6 +1268,113 @@ mod tests {
             ] {
                 assert!(!text.contains(needle), "{text}");
             }
+        }
+    }
+
+    #[test]
+    fn stores_sharing_a_vault_get_separate_keys() {
+        let vault = Arc::new(MemoryVault {
+            stall_when_empty: true,
+            ..MemoryVault::default()
+        });
+        let dirs = [TempDir::new(), TempDir::new()];
+
+        let writers: Vec<_> = dirs
+            .iter()
+            .map(|dir| {
+                let (path, vault) = (dir.0.clone(), vault.clone());
+                thread::spawn(move || {
+                    let store = HistoryStore::open(path, vault).unwrap();
+                    store.save(&id("s1"), &sample()).unwrap();
+                })
+            })
+            .collect();
+        for writer in writers {
+            writer.join().unwrap();
+        }
+
+        for dir in &dirs {
+            assert_eq!(store_in(dir, &vault).load(&id("s1")).unwrap(), sample());
+        }
+        let keys: HashSet<_> = vault.keys.lock().unwrap().values().copied().collect();
+        assert_eq!(keys.len(), 2);
+    }
+
+    #[test]
+    fn delete_also_removes_copies_left_by_interrupted_writes() {
+        let dir = TempDir::new();
+        let store = store_in(&dir, &Arc::new(MemoryVault::default()));
+        store.save(&id("s1"), &sample()).unwrap();
+        fs::write(dir.0.join(".session-00ff00ff00ff00ff.tmp"), b"half a write").unwrap();
+
+        store.delete(&id("s1")).unwrap();
+
+        assert_eq!(dir.file_names(), vec![".key-id", ".lock"]);
+    }
+
+    #[test]
+    fn reset_recovers_from_a_lost_key_and_keeps_other_files() {
+        let dir = TempDir::new();
+        store_in(&dir, &Arc::new(MemoryVault::default()))
+            .save(&id("s1"), &sample())
+            .unwrap();
+        fs::write(dir.0.join("notes.txt"), b"not ours").unwrap();
+        let vault = Arc::new(MemoryVault::default());
+        let store = store_in(&dir, &vault);
+        assert_eq!(
+            store.save(&id("s2"), &sample()).unwrap_err(),
+            HistoryError::KeyMissing
+        );
+
+        store.reset().unwrap();
+
+        assert_eq!(dir.file_names(), vec![".lock", "notes.txt"]);
+        store.save(&id("s2"), &sample()).unwrap();
+        assert_eq!(store.load(&id("s2")).unwrap(), sample());
+    }
+
+    #[test]
+    fn reset_deletes_the_key_so_old_copies_stay_unreadable() {
+        let dir = TempDir::new();
+        let vault = Arc::new(MemoryVault::default());
+        let store = store_in(&dir, &vault);
+        store.save(&id("s1"), &sample()).unwrap();
+
+        store.reset().unwrap();
+
+        assert!(vault.keys.lock().unwrap().is_empty());
+        assert_eq!(dir.file_names(), vec![".lock"]);
+    }
+
+    #[test]
+    fn a_damaged_key_id_is_reported_and_can_be_reset() {
+        let dir = TempDir::new();
+        let store = store_in(&dir, &Arc::new(MemoryVault::default()));
+        store.save(&id("s1"), &sample()).unwrap();
+
+        for damaged in ["", "../..", &"A".repeat(32), &"a".repeat(33)] {
+            fs::write(dir.0.join(".key-id"), damaged).unwrap();
+            assert_eq!(
+                store.load(&id("s1")).unwrap_err(),
+                HistoryError::KeyIdDamaged,
+                "{damaged:?}"
+            );
+            assert_eq!(
+                store.save(&id("s1"), &sample()).unwrap_err(),
+                HistoryError::KeyIdDamaged
+            );
+        }
+
+        store.reset().unwrap();
+        store.save(&id("s1"), &sample()).unwrap();
+        assert_eq!(store.load(&id("s1")).unwrap(), sample());
+    }
+
+    #[test]
+    fn history_key_errors_do_not_talk_about_the_api_key() {
+        for error in [KeyStoreError::CorruptEntry, KeyStoreError::Failed] {
+            let message = HistoryError::KeyStore(error).to_string();
+            assert!(!message.contains("API"), "{message}");
         }
     }
 

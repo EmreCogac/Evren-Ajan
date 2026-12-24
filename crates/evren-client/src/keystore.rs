@@ -14,8 +14,9 @@ use crate::auth::ApiKey;
 
 const SERVICE: &str = "evren-ajan";
 const USER: &str = "evren-llm-api-key";
-/// Separate credential item for the local history key; never shares the API key item.
-const HISTORY_USER: &str = "evren-history-key-v1";
+/// Prefix of the credential items holding local history keys, one per store;
+/// none of them ever shares the API key item.
+const HISTORY_USER_PREFIX: &str = "evren-history-key-v1";
 const HISTORY_KEY_LEN: usize = 32;
 
 /// Failures of the credential store, carrying no key material or platform detail.
@@ -191,8 +192,10 @@ impl fmt::Debug for HistoryKey {
     }
 }
 
-/// Saves and loads the history encryption key as its own credential item,
-/// separate from the EVREN API key, in the same local-only backends.
+/// Saves, loads and deletes history encryption keys, each as its own credential
+/// item separate from the EVREN API key, in the same local-only backends.
+///
+/// `store_id` names the history store a key belongs to. It is not a secret.
 pub struct HistoryKeyStore {
     vault: Vault,
 }
@@ -206,8 +209,8 @@ impl HistoryKeyStore {
     }
 
     /// Reads the saved key, or `None` when none has been saved.
-    pub fn load(&self) -> Result<Option<HistoryKey>, KeyStoreError> {
-        match self.vault.entry(HISTORY_USER)?.get_password() {
+    pub fn load(&self, store_id: &str) -> Result<Option<HistoryKey>, KeyStoreError> {
+        match self.entry(store_id)?.get_password() {
             Ok(value) => HistoryKey::from_hex(&Zeroizing::new(value))
                 .map(Some)
                 .ok_or(KeyStoreError::CorruptEntry),
@@ -217,11 +220,23 @@ impl HistoryKeyStore {
     }
 
     /// Stores the key, replacing any previously saved one.
-    pub fn save(&self, key: &HistoryKey) -> Result<(), KeyStoreError> {
-        self.vault
-            .entry(HISTORY_USER)?
+    pub fn save(&self, store_id: &str, key: &HistoryKey) -> Result<(), KeyStoreError> {
+        self.entry(store_id)?
             .set_password(&key.to_hex())
             .map_err(map_error)
+    }
+
+    /// Deletes the key, even a corrupt one. Succeeds when none was saved.
+    pub fn delete(&self, store_id: &str) -> Result<(), KeyStoreError> {
+        match self.entry(store_id)?.delete_credential() {
+            Ok(()) | Err(KeyringError::NoEntry) => Ok(()),
+            Err(error) => Err(map_error(error)),
+        }
+    }
+
+    fn entry(&self, store_id: &str) -> Result<Entry, KeyStoreError> {
+        self.vault
+            .entry(&format!("{HISTORY_USER_PREFIX}.{store_id}"))
     }
 }
 
@@ -493,23 +508,44 @@ mod tests {
         (history, api, backend)
     }
 
+    const STORE: &str = "0123456789abcdef0123456789abcdef";
+    const ITEM: &str = "evren-history-key-v1.0123456789abcdef0123456789abcdef";
+
     #[test]
     fn history_key_round_trips_in_its_own_item() {
         let (history, api, backend) = history_store();
         let key = HistoryKey::from_bytes([0xa5; 32]);
 
-        assert!(history.load().expect("empty").is_none());
-        history.save(&key).expect("save");
+        assert!(history.load(STORE).expect("empty").is_none());
+        history.save(STORE, &key).expect("save");
 
-        assert_eq!(history.load().expect("load").expect("key").0, key.0);
+        assert_eq!(history.load(STORE).expect("load").expect("key").0, key.0);
         assert!(api.load().expect("api load").is_none());
         assert_eq!(
-            Entry::new_in_store(&backend, SERVICE, HISTORY_USER)
+            Entry::new_in_store(&backend, SERVICE, ITEM)
                 .expect("entry")
                 .get_password()
                 .expect("raw"),
             "a5".repeat(32)
         );
+    }
+
+    #[test]
+    fn each_store_has_its_own_key_and_deleting_one_keeps_the_others() {
+        let (history, _, _) = history_store();
+        let other = "f".repeat(32);
+        history
+            .save(STORE, &HistoryKey::from_bytes([1; 32]))
+            .expect("save");
+        history
+            .save(&other, &HistoryKey::from_bytes([2; 32]))
+            .expect("save");
+
+        history.delete(STORE).expect("delete");
+        history.delete(STORE).expect("delete again");
+
+        assert!(history.load(STORE).expect("load").is_none());
+        assert_eq!(history.load(&other).expect("load").expect("key").0, [2; 32]);
     }
 
     #[test]
@@ -519,17 +555,18 @@ mod tests {
             .expect("save api key");
 
         history
-            .save(&HistoryKey::from_bytes([1; 32]))
+            .save(STORE, &HistoryKey::from_bytes([1; 32]))
             .expect("save history key");
+        history.delete(STORE).expect("delete history key");
 
         let loaded = api.load().expect("load").expect("api key");
         assert_eq!(loaded.expose_secret(), SECRET);
     }
 
     #[test]
-    fn malformed_history_key_is_a_corrupt_entry() {
+    fn malformed_history_key_is_a_corrupt_entry_that_can_be_deleted() {
         let (history, _, backend) = history_store();
-        let raw = Entry::new_in_store(&backend, SERVICE, HISTORY_USER).expect("entry");
+        let raw = Entry::new_in_store(&backend, SERVICE, ITEM).expect("entry");
         for value in [
             "",
             "zz",
@@ -538,8 +575,14 @@ mod tests {
             &"a5".repeat(33),
         ] {
             raw.set_password(value).expect("raw write");
-            assert_eq!(history.load().unwrap_err(), KeyStoreError::CorruptEntry);
+            assert_eq!(
+                history.load(STORE).unwrap_err(),
+                KeyStoreError::CorruptEntry
+            );
         }
+
+        history.delete(STORE).expect("delete");
+        assert!(history.load(STORE).expect("load").is_none());
     }
 
     #[test]
