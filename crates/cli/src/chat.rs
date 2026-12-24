@@ -8,11 +8,15 @@ use std::{
 };
 
 use anyhow::{Context, anyhow, bail};
-use evren_client::{client::EvrenClient, keystore::KeyStore, models::Model};
+use evren_client::{
+    client::EvrenClient,
+    keystore::{KeyStore, KeyStoreError},
+    models::Model,
+};
 use evren_core::{
     agent::{Agent, AgentEvent},
     evren::EvrenModel,
-    history::{HistoryStore, SessionId},
+    history::{HistoryError, HistoryStore, SessionId},
     message::Message,
     paths::Workspace,
     registry::ToolRegistry,
@@ -37,6 +41,7 @@ const HELP: &str = "\
 /yeni    yeni bir sohbet başlatır
 /kaydet  bu sohbeti şifreli olarak bu bilgisayara kaydetmeye başlar
 /devam   son kaydedilen sohbeti açar
+/sil     bu bilgisayarda kayıtlı bütün sohbetleri siler
 /yardım  bu listeyi gösterir
 /çık     programdan çıkar
 Yanıt gelirken durdurmak için Ctrl+C.";
@@ -109,14 +114,18 @@ impl<C: Console, I: Input> Approver for Ask<C, I> {
             printable(request.target)
         ));
         Ok(self.input.line().await.map(|answer| {
-            // Only a clear yes counts.
-            if matches!(answer.as_str(), "e" | "E" | "evet" | "Evet" | "EVET") {
+            if is_yes(&answer) {
                 UserDecision::Approved
             } else {
                 UserDecision::Denied
             }
         }))
     }
+}
+
+/// Only a clear yes counts.
+fn is_yes(answer: &str) -> bool {
+    matches!(answer, "e" | "E" | "evet" | "Evet" | "EVET")
 }
 
 fn action_name(tool: &str) -> &str {
@@ -242,10 +251,54 @@ fn save(console: &impl Console, saved: &Option<Saved>, history: &[Message]) {
     }
 }
 
+fn store_history(saved: &Option<Saved>, history: &[Message]) -> anyhow::Result<()> {
+    if let Some(saved) = saved {
+        saved.store.save(&saved.session, history)?;
+    }
+    Ok(())
+}
+
 fn open_history(settings: &Settings) -> anyhow::Result<HistoryStore> {
     Ok(HistoryStore::open_native(
         settings.data_dir.join("history"),
     )?)
+}
+
+fn history_problem(console: &impl Console, error: &anyhow::Error) {
+    console.say(&error.to_string());
+    if matches!(
+        error.downcast_ref::<HistoryError>(),
+        Some(
+            HistoryError::KeyMissing
+                | HistoryError::KeyIdDamaged
+                | HistoryError::KeyStore(KeyStoreError::CorruptEntry)
+                | HistoryError::AuthenticationFailed
+                | HistoryError::Unreadable
+        )
+    ) {
+        console.say("Kayıtlı sohbetleri silip yeniden başlamak için /sil yazabilirsin.");
+    }
+}
+
+/// Removes every saved conversation, only after a clear yes. Returns whether
+/// they are gone.
+async fn delete_history(console: &impl Console, input: &impl Input, settings: &Settings) -> bool {
+    input.discard_pending();
+    console.show("Kayıtlı bütün sohbetler kalıcı olarak silinecek. Emin misin? [e/h]: ");
+    if !input.line().await.is_some_and(|answer| is_yes(&answer)) {
+        console.say("Silinmedi.");
+        return false;
+    }
+    match open_history(settings).and_then(|store| Ok(store.reset()?)) {
+        Ok(()) => {
+            console.say("Kayıtlı sohbetler silindi.");
+            true
+        }
+        Err(error) => {
+            console.say(&error.to_string());
+            false
+        }
+    }
 }
 
 /// The saved session written most recently.
@@ -321,10 +374,16 @@ where
             {
                 Ok((store, session)) => {
                     saved = Some(Saved { store, session });
-                    save(console.as_ref(), &saved, agent.history());
-                    console.say("Bu sohbet artık şifreli olarak bu bilgisayara kaydediliyor.");
+                    match store_history(&saved, agent.history()) {
+                        Ok(()) => console
+                            .say("Bu sohbet artık şifreli olarak bu bilgisayara kaydediliyor."),
+                        Err(error) => {
+                            saved = None;
+                            history_problem(console.as_ref(), &error);
+                        }
+                    }
                 }
-                Err(error) => console.say(&error.to_string()),
+                Err(error) => history_problem(console.as_ref(), &error),
             },
             "/devam" => {
                 let loaded = open_history(&settings).and_then(|store| {
@@ -340,7 +399,13 @@ where
                         agent.restore(history);
                         saved = Some(Saved { store, session });
                     }
-                    Err(error) => console.say(&error.to_string()),
+                    Err(error) => history_problem(console.as_ref(), &error),
+                }
+            }
+            "/sil" => {
+                if delete_history(console.as_ref(), input.as_ref(), &settings).await {
+                    // Saving on would bring the conversation straight back.
+                    saved = None;
                 }
             }
             command if command.starts_with('/') => {
@@ -583,6 +648,23 @@ mod tests {
             assert_eq!(fs::read_to_string(&file).unwrap(), "Ali: 70\n", "{answer}");
             assert!(shown.contains("onay verilmedi"), "{shown}");
         }
+    }
+
+    #[tokio::test]
+    async fn saved_conversations_are_deleted_only_after_a_clear_yes() {
+        for typed in [&["/sil", "h"][..], &["/sil", ""], &["/sil"]] {
+            let sandbox = Sandbox::new();
+            let (shown, _server) = run(&sandbox, typed).await;
+            assert!(shown.contains("Emin misin?"), "{shown}");
+            assert!(shown.contains("Silinmedi."), "{shown}");
+        }
+    }
+
+    #[test]
+    fn a_lost_history_key_points_to_the_delete_command() {
+        let script = Script::new(&[]);
+        history_problem(&script, &HistoryError::KeyMissing.into());
+        assert!(script.shown().contains("/sil"));
     }
 
     #[test]
