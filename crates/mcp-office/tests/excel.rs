@@ -1,15 +1,16 @@
 //! Excel reading and writing on real workbook bytes.
 
-use std::io::{Cursor, Write};
+use std::io::{Cursor, Read, Write};
 
 use evren_mcp_office::{
     excel::{
         ExcelError,
         read::{ReadRequest, list_sheets, read_range},
+        write::{CellValue, Change, Written, apply},
     },
     limits::RunError,
 };
-use zip::{ZipWriter, write::SimpleFileOptions};
+use zip::{ZipArchive, ZipWriter, write::SimpleFileOptions};
 
 fn fixture() -> Vec<u8> {
     std::fs::read(concat!(
@@ -194,4 +195,242 @@ fn large_sheets_are_cut_with_a_way_to_continue() {
         false,
     );
     assert!(text.contains("60 sütun daha var"), "{text}");
+}
+
+fn write(bytes: &[u8], changes: &[Change]) -> Result<Written, ExcelError> {
+    retry(|| apply(bytes, changes))
+}
+
+fn set(sheet: &str, cell: &str, value: CellValue) -> Change {
+    Change::SetCell {
+        sheet: sheet.to_owned(),
+        cell: cell.to_owned(),
+        value,
+        number_format: None,
+    }
+}
+
+fn text(value: &str) -> CellValue {
+    CellValue::Text(value.to_owned())
+}
+
+/// Every part of a package by name.
+fn parts(bytes: &[u8]) -> std::collections::BTreeMap<String, Vec<u8>> {
+    let mut zip = ZipArchive::new(Cursor::new(bytes)).unwrap();
+    (0..zip.len())
+        .map(|i| {
+            let mut entry = zip.by_index(i).unwrap();
+            let mut data = Vec::new();
+            entry.read_to_end(&mut data).unwrap();
+            (entry.name().unwrap().into_owned(), data)
+        })
+        .collect()
+}
+
+fn part(bytes: &[u8], name: &str) -> String {
+    String::from_utf8(parts(bytes).remove(name).unwrap()).unwrap()
+}
+
+/// The fixture with some parts added or replaced.
+fn fixture_with(changes: &[(&str, &str)]) -> Vec<u8> {
+    let mut all = parts(&fixture());
+    for (name, data) in changes {
+        all.insert((*name).to_owned(), data.as_bytes().to_vec());
+    }
+    let mut zip = ZipWriter::new(Cursor::new(Vec::new()));
+    for (name, data) in all {
+        zip.start_file(name, SimpleFileOptions::default()).unwrap();
+        zip.write_all(&data).unwrap();
+    }
+    zip.finish().unwrap().into_inner()
+}
+
+#[test]
+fn writes_each_student_average_to_a_new_column() {
+    let original = fixture();
+    let table = read(&original, "9-A Notları", Some("A3:D7"), false);
+    let averages: Vec<CellValue> = (3..=7)
+        .map(|r| {
+            let exams: Vec<f64> = row(&table, r)[2..]
+                .iter()
+                .filter(|v| !v.is_empty())
+                .map(|v| v.replace(',', ".").parse().unwrap())
+                .collect();
+            CellValue::Number(exams.iter().sum::<f64>() / exams.len() as f64)
+        })
+        .collect();
+    let written = write(
+        &original,
+        &[Change::AddColumn {
+            sheet: "9-A Notları".to_owned(),
+            header_row: 2,
+            header: "Yeni Ortalama".to_owned(),
+            values: averages,
+            number_format: Some("0.00".to_owned()),
+        }],
+    )
+    .unwrap();
+
+    assert!(
+        written.summary.contains("Yeni sütun I"),
+        "{}",
+        written.summary
+    );
+    let after = read(&written.bytes, "9-A Notları", None, false);
+    assert_eq!(row(&after, 2)[8], "Yeni Ortalama");
+    let column: Vec<String> = (3..=7).map(|r| row(&after, r)[8].clone()).collect();
+    assert_eq!(column, ["85,00", "67,50", "55,00", "42,50", "97,50"]);
+
+    // Untouched parts are the same bytes, and merges and widths stay.
+    let (before, after) = (parts(&original), parts(&written.bytes));
+    for name in [
+        "xl/worksheets/sheet3.xml",
+        "xl/sharedStrings.xml",
+        "docProps/core.xml",
+    ] {
+        assert_eq!(before[name], after[name], "{name}");
+    }
+    let sheet = part(&written.bytes, "xl/worksheets/sheet1.xml");
+    assert!(sheet.contains("<mergeCell ref=\"A1:H1\"/>"));
+    assert!(sheet.contains("width=\"24\""));
+    // The header is bold like its neighbour.
+    let header = sheet.split("<c r=\"H2\" s=\"").nth(1).unwrap();
+    let style = header.split('"').next().unwrap();
+    assert!(
+        sheet.contains(&format!("<c r=\"I2\" s=\"{style}\"")),
+        "{sheet}"
+    );
+}
+
+#[test]
+fn keeps_types_and_turkish_text() {
+    let written = write(
+        &fixture(),
+        &[
+            set("Yoklama", "A6", text("00123")),
+            set("Yoklama", "B6", text("  İığ & <ş> \"x\" _x0041_\nsatır ")),
+            set("Yoklama", "C6", CellValue::Number(-12.5)),
+            set("Yoklama", "D6", CellValue::Bool(true)),
+            set(
+                "Yoklama",
+                "E6",
+                CellValue::Date {
+                    year: 2026,
+                    month: 12,
+                    day: 25,
+                },
+            ),
+            set("Yoklama", "A7", text("=1+1")),
+            set("Yoklama", "A2", CellValue::Empty),
+        ],
+    )
+    .unwrap();
+    let after = read(&written.bytes, "Yoklama", None, true);
+    assert_eq!(
+        row(&after, 6),
+        [
+            "00123",
+            "  İığ & <ş> \"x\" _x0041_\\nsatır ",
+            "-12,5",
+            "DOĞRU",
+            "25.12.2026"
+        ]
+    );
+    assert_eq!(row(&after, 7)[0], "=1+1");
+    assert_eq!(row(&after, 2)[0], "");
+    assert!(!part(&written.bytes, "xl/worksheets/sheet3.xml").contains("<f>"));
+}
+
+#[test]
+fn stale_formula_results_are_never_shown() {
+    let written = write(
+        &fixture(),
+        &[set("9-A Notları", "C3", CellValue::Number(10.0))],
+    )
+    .unwrap();
+    let after = read(&written.bytes, "9-A Notları", None, false);
+    assert_eq!(row(&after, 3)[4], "=AVERAGE(C3:D3) (hesaplanmadı)");
+    assert_eq!(row(&after, 8)[4], "=AVERAGE(E3:E7) (hesaplanmadı)");
+    assert!(part(&written.bytes, "xl/workbook.xml").contains("fullCalcOnLoad=\"1\""));
+    // Formulas on other sheets too.
+    assert!(!part(&written.bytes, "xl/worksheets/sheet2.xml").contains("<v>11</v>"));
+}
+
+#[test]
+fn overwriting_a_shared_formula_keeps_the_other_cells() {
+    let bytes = workbook_with(
+        "<row r=\"1\"><c r=\"A1\"><v>1</v></c><c r=\"B1\"><f t=\"shared\" ref=\"B1:B2\" si=\"0\">A1*2</f><v>2</v></c></row>\
+         <row r=\"2\"><c r=\"A2\"><v>3</v></c><c r=\"B2\"><f t=\"shared\" si=\"0\"/><v>6</v></c></row>",
+    );
+    let written = write(&bytes, &[set("S", "B1", CellValue::Number(7.0))]).unwrap();
+    let after = read(&written.bytes, "S", None, false);
+    assert_eq!(row(&after, 1), ["1", "7"]);
+    assert_eq!(row(&after, 2)[1], "=A2*2 (hesaplanmadı)");
+}
+
+#[test]
+fn keeps_parts_it_does_not_understand() {
+    let chart = "<c:chartSpace xmlns:c=\"urn:x\"><c:f>'9-A Notları'!$C$3:$C$7</c:f></c:chartSpace>";
+    let extra = [
+        ("xl/charts/chart1.xml", chart),
+        ("xl/media/image1.png", "not really an image"),
+        ("xl/comments1.xml", "<comments/>"),
+        ("custom/unknown.bin", "keep me"),
+    ];
+    let original = fixture_with(&extra);
+    let written = write(&original, &[set("Yoklama", "A9", text("x"))]).unwrap();
+    let after = parts(&written.bytes);
+    for (name, data) in extra {
+        assert_eq!(after[name], data.as_bytes(), "{name}");
+    }
+    assert_eq!(after.len(), parts(&original).len());
+}
+
+#[test]
+fn refuses_what_it_cannot_change_safely() {
+    let refused = |bytes: &[u8], change: Change| {
+        let error = write(bytes, &[change]).unwrap_err();
+        assert!(matches!(error, ExcelError::Refused(_)), "{error:?}");
+    };
+    let one = |cell: &str| set("9-A Notları", cell, CellValue::Number(1.0));
+    // Inside the merged title.
+    refused(&fixture(), one("B1"));
+    refused(
+        &fixture(),
+        set("Yoklama", "A1", CellValue::Number(f64::NAN)),
+    );
+    refused(&fixture(), set("Yoklama", "A1", text("\u{1}")));
+    refused(
+        &fixture(),
+        set(
+            "Yoklama",
+            "A1",
+            CellValue::Date {
+                year: 2026,
+                month: 2,
+                day: 30,
+            },
+        ),
+    );
+    refused(&fixture_with(&[("xl/vbaProject.bin", "x")]), one("A3"));
+    refused(
+        &fixture_with(&[("_xmlsignatures/sig1.xml", "<s/>")]),
+        one("A3"),
+    );
+    let locked = part(&fixture(), "xl/worksheets/sheet1.xml")
+        .replace("</sheetData>", "</sheetData><sheetProtection sheet=\"1\"/>");
+    refused(
+        &fixture_with(&[("xl/worksheets/sheet1.xml", &locked)]),
+        one("A3"),
+    );
+    // One bad change stops them all.
+    assert!(write(&fixture(), &[one("A3"), one("B1")]).is_err());
+}
+
+#[test]
+fn writing_to_a_far_cell_stays_small() {
+    let written = write(&fixture(), &[set("Yoklama", "XFD1048576", text("son"))]).unwrap();
+    assert!(written.bytes.len() < 20_000);
+    let after = read(&written.bytes, "Yoklama", Some("XFD1048576"), false);
+    assert_eq!(row(&after, 1_048_576), ["son"]);
 }

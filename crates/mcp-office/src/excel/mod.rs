@@ -8,6 +8,8 @@ mod book;
 mod format;
 mod formula;
 pub mod read;
+mod sheet;
+mod styles;
 pub mod write;
 mod xml;
 
