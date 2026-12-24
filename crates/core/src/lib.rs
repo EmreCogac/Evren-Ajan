@@ -1,5 +1,6 @@
 pub mod agent;
 pub mod canonical;
+pub mod context;
 pub mod evren;
 pub mod history;
 pub mod message;

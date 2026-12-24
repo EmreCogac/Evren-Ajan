@@ -6,6 +6,7 @@ use evren_policy::approval::Approver;
 use thiserror::Error;
 
 use crate::{
+    context::{ContextTooLarge, DEFAULT_CONTEXT_BYTES, fit},
     message::{Message, ToolCall},
     output::{OutputLimits, limit_output},
     prompt::system_prompt,
@@ -85,6 +86,8 @@ impl<F: FnMut(AgentEvent<'_>) + Send> Observer for F {
 pub enum AgentError {
     #[error(transparent)]
     Model(#[from] ModelError),
+    #[error(transparent)]
+    Context(#[from] ContextTooLarge),
     #[error("İş çok uzadığı için durduruldu. İstersen \"devam et\" yazabilirsin.")]
     TurnLimit,
 }
@@ -96,6 +99,7 @@ pub struct Agent<M, A> {
     tools_json: Vec<u8>,
     messages: Vec<Message>,
     max_turns: usize,
+    context_bytes: usize,
 }
 
 impl<M: ChatModel, A: Approver + Sync> Agent<M, A> {
@@ -108,11 +112,17 @@ impl<M: ChatModel, A: Approver + Sync> Agent<M, A> {
             tools_json,
             messages: vec![Message::system(system_prompt())],
             max_turns: DEFAULT_MAX_TURNS,
+            context_bytes: DEFAULT_CONTEXT_BYTES,
         }
     }
 
     pub fn with_max_turns(mut self, max_turns: usize) -> Self {
         self.max_turns = max_turns.max(1);
+        self
+    }
+
+    pub fn with_context_bytes(mut self, context_bytes: usize) -> Self {
+        self.context_bytes = context_bytes;
         self
     }
 
@@ -147,9 +157,10 @@ impl<M: ChatModel, A: Approver + Sync> Agent<M, A> {
     ) -> Result<(), AgentError> {
         self.messages.push(Message::user(input));
         for turn in 1..=self.max_turns {
+            let request = fit(&self.messages, self.tools_json.len(), self.context_bytes)?;
             let answer = self
                 .model
-                .complete(&self.messages, &self.tools_json, &mut |delta| {
+                .complete(&request, &self.tools_json, &mut |delta| {
                     observer.on_event(match delta {
                         Delta::Text(text) => AgentEvent::Text(text),
                         Delta::Reasoning(text) => AgentEvent::Reasoning(text),
@@ -399,6 +410,32 @@ mod tests {
         }
         // Earlier entries never change.
         assert!(seen[2].0.starts_with(&seen[1].0));
+    }
+
+    #[tokio::test]
+    async fn a_long_conversation_is_trimmed_in_the_request_but_not_in_the_history() {
+        let sandbox = Sandbox::new();
+        sandbox.write("not.txt", "a".repeat(6000).as_bytes());
+        let turns = vec![
+            calls("read_file", json!({"path": "not.txt"})),
+            says("bir"),
+            says("iki"),
+        ];
+        let mut agent = agent(&sandbox, UserDecision::Approved, turns);
+        let fixed = agent.tools_json.len();
+        agent = agent.with_context_bytes(fixed + system_prompt().len() + 4000 + 6000);
+        let mut quiet = |_: AgentEvent<'_>| {};
+        agent.run("oku", &mut quiet).await.unwrap();
+        agent.run(&"b".repeat(5000), &mut quiet).await.unwrap();
+
+        let seen = agent.model().seen.lock().unwrap();
+        let sent = &seen[2].0;
+        assert!(sent[0] == Message::system(system_prompt()));
+        assert!(sent.iter().all(|message| !matches!(
+            message,
+            Message::Tool { content, .. } if content.len() >= 6000
+        )));
+        assert_eq!(results(&agent)[0].len(), 6000);
     }
 
     #[tokio::test]
