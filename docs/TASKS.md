@@ -393,12 +393,12 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T2.13, T2.14
   - Bitti sayılır: Kullanıcı mesajı, araç sonucu ve geçmiş maskeli gidiyor; araç argümanları dosyaya yazılmadan çözülüyor; giden istek gövdesi `wiremock` ile denetleniyor.
 
-- [ ] **T2.16** — `mcp-office` yerleşik MCP sunucusu ve onay seviyeleri
+- [~] **T2.16** — `mcp-office` yerleşik MCP sunucusu ve onay seviyeleri — Ajan: claude-code/sonnet-5.6 · 2026-12-25
   - Yer: `crates/mcp-office/src/server.rs`
   - Bağımlı: T2.8, T2.9, T2.11, T2.12
   - Bitti sayılır: Her aracın onay seviyesi var; ağ portu açılmıyor; araç tanımları sabit sırada; testli.
 
-- [ ] **T2.17** — Çekirdeğin MCP istemcisi: yalnızca yerleşik sunucu
+- [~] **T2.17** — Çekirdeğin MCP istemcisi: yalnızca yerleşik sunucu — Ajan: claude-code/sonnet-5.6 · 2026-12-25
   - Yer: `crates/core/src/mcp.rs`
   - Bağımlı: T2.15, T2.16
   - Bitti sayılır: Dış MCP sunucusu eklenemiyor; onay ve denetim kaydı uygulanıyor; sunucu hatası ajanı çökertmiyor; testli.
