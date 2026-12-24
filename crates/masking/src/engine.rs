@@ -251,7 +251,7 @@ impl Session {
     }
 }
 
-/// Records a match unless it overlaps an earlier one.
+/// Records a match. One that overlaps earlier matches widens them, so no part stays readable.
 fn add(
     found: &mut BTreeMap<usize, (usize, &'static str)>,
     text: &str,
@@ -270,13 +270,18 @@ fn add(
     while !text.is_char_boundary(end) {
         end += 1;
     }
-    let overlaps = found
+    let mut label = label;
+    while let Some((&other_start, &(other_end, other_label))) = found
         .range(..end)
         .next_back()
-        .is_some_and(|(_, &(other_end, _))| other_end > start);
-    if !overlaps {
-        found.insert(start, (end, label));
+        .filter(|(_, (other_end, _))| *other_end > start)
+    {
+        found.remove(&other_start);
+        start = start.min(other_start);
+        end = end.max(other_end);
+        label = other_label;
     }
+    found.insert(start, (end, label));
 }
 
 /// Restores a reply that arrives in pieces. Use one per stream of text.
@@ -424,7 +429,7 @@ mod tests {
     }
 
     #[test]
-    fn earlier_finders_win_overlaps() {
+    fn overlapping_matches_become_one_so_nothing_stays_readable() {
         fn wide(text: &str) -> Vec<Range<usize>> {
             all_of(text, &["abcd"])
         }
@@ -435,10 +440,27 @@ mod tests {
         let masked = s.mask("abcdef gh");
         assert_eq!(
             masked,
-            format!("{}ef {}", name(&s, IBAN, 1), name(&s, PHONE, 1))
+            format!("{} {}", name(&s, IBAN, 1), name(&s, PHONE, 1))
         );
+        assert_eq!(s.restore(&masked), "abcdef gh");
         let mut s = Session::with_finders(&[(Kind::Phone, narrow), (Kind::Iban, wide)]);
-        assert_eq!(s.mask("abcd"), format!("a{}d", name(&s, PHONE, 1)));
+        assert_eq!(s.mask("abcd"), name(&s, PHONE, 1));
+    }
+
+    #[test]
+    fn the_real_finders_hide_a_class_list_and_restore_it() {
+        let text =
+            "Ali,10000000146,0532 555 12 34,ali@example.com,85\nTR330006100519786457841326 500 TL";
+        let mut s = Session::new();
+        let masked = s.mask(text);
+        for secret in ["10000000146", "555 12 34", "example.com", "0006100519"] {
+            assert!(!masked.contains(secret), "{masked}");
+        }
+        assert!(
+            masked.contains(",85\n") && masked.ends_with(" 500 TL"),
+            "{masked}"
+        );
+        assert_eq!(s.restore(&masked), text);
     }
 
     #[test]

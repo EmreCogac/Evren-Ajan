@@ -191,3 +191,20 @@ fn the_tc_number_check_recognises_a_valid_checksum() {
     assert!(is_tc_number(&[1, 0, 0, 0, 0, 0, 0, 0, 1, 4, 6]));
     assert!(!is_tc_number(&[1, 0, 0, 0, 0, 0, 0, 0, 1, 4, 7]));
 }
+
+#[test]
+fn the_fixtures_pass_the_gate_for_untrusted_files() {
+    use evren_mcp_office::limits::{Kind, inspect};
+
+    for (name, kind) in [
+        ("sinif-listesi.xlsx", Kind::Xlsx),
+        ("sinif-listesi.ods", Kind::Ods),
+        ("tutanak.docx", Kind::Docx),
+        ("duyuru.pdf", Kind::Pdf),
+        ("tarama.pdf", Kind::Pdf),
+    ] {
+        let info = inspect(&fs::read(path(name)).unwrap()).expect(name);
+        assert_eq!(info.kind, kind, "{name}");
+        assert!(!info.has_macros && !info.has_external_links, "{name}");
+    }
+}
