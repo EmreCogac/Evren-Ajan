@@ -263,7 +263,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T1.10, T1.22
   - Bitti sayılır: Diskte düz metin yok (testle doğrulanmış); şifre anahtarı anahtar zincirinde; kurcalanmış dosya reddediliyor; kullanılan şifreleme kütüphanesi gerekçesiyle belirtilmiş.
 
-- [~] **T1.27** — CLI `login`: anahtar girişi, şartların gösterilmesi ve onayı — Ajan: claude-code/sonnet-5.6 · 2026-12-25
+- [x] **T1.27** — CLI `login`: anahtar girişi, şartların gösterilmesi ve onayı — Ajan: claude-code/sonnet-5.6 · 2026-12-25 · 4803714a51e031959e71e7a867df43c25604aed7
   - Yer: `crates/cli/src/`
   - Bağımlı: T1.4, T1.13, T1.19, T1.22
   - Bitti sayılır: Anahtar ekranda görünmüyor; yanlış anahtar türünde Türkçe uyarı; şartlar yalnızca kullanıcı açıkça onaylarsa kabul ediliyor; `wiremock` ile testli.
