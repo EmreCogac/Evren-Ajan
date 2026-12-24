@@ -288,7 +288,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T1.25, T1.26
   - Bitti sayılır: Kullanıcı durdurunca akış ve araçlar kesiliyor; yeniden açılışta yarım çağrılar "kesildi" işaretleniyor ve asla otomatik tekrar çalıştırılmıyor; testli.
 
-- [~] **T1.37** — Dosya değiştirmede izinlerin, akışların ve gerçek adın korunması — Ajan: claude-code/sonnet-5.6 · 2026-12-25
+- [x] **T1.37** — Dosya değiştirmede izinlerin, akışların ve gerçek adın korunması — Ajan: claude-code/sonnet-5.6 · 2026-12-25 · 77e4dd9
   - Yer: `crates/core/src/paths.rs`, `crates/core/src/paths/`
   - Bağımlı: T1.23, T1.24
   - Bitti sayılır: Windows'ta özel erişim izinleri ve `Zone.Identifier` akışı, Linux'ta izin, grup ve ek öznitelikler düzenlemede ve geri almada korunuyor; korunamıyorsa dosya değiştirilmeden Türkçe uyarı veriliyor. Geçici dosya hiçbir an özgün dosyadan daha açık değil. Kısa ad (8.3) veya farklı büyük/küçük harfle verilen ad dosyayı yeniden adlandırmıyor; testli.
