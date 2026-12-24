@@ -268,9 +268,14 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T1.4, T1.13, T1.19, T1.22
   - Bitti sayılır: Anahtar ekranda görünmüyor; yanlış anahtar türünde Türkçe uyarı; şartlar yalnızca kullanıcı açıkça onaylarsa kabul ediliyor; `wiremock` ile testli.
 
+- [x] **T1.36** — Şifreli geçmiş deposu: inceleme bulgularının düzeltilmesi — Ajan: claude-code/sonnet-5.6 · 2026-12-25 · 6df7246c7add529cb6a8509eb68b44dfd14d5943
+  - Yer: `crates/core/src/history.rs`, `crates/evren-client/src/keystore.rs`
+  - Bağımlı: T1.26
+  - Bitti sayılır: İki klasöre aynı anda ilk kayıtta ikisi de açılabiliyor (her deponun kendi anahtarı var); anahtar bozuk veya kayıpsa mesaj geçmiş anahtarından söz ediyor ve depo sıfırlanabiliyor; silme, oturumun yarım kalmış geçici dosyasını da kaldırıyor; eski dosyanın geri konabilmesi sınırı belgelenmiş; testli.
+
 - [~] **T1.28** — CLI `chat`: akışlı sohbet, onay soruları, geri alma — Ajan: claude-code/sonnet-5.6 · 2026-12-25
   - Yer: `crates/cli/src/`
-  - Bağımlı: T1.24, T1.25, T1.26, T1.27, T1.32
+  - Bağımlı: T1.24, T1.25, T1.26, T1.27, T1.32, T1.36
   - Bitti sayılır: Seçilen klasörde dosya okunup onayla düzenlenebiliyor ve geri alınabiliyor; yalnızca araç destekli modeller kullanılıyor; kalan kota gösteriliyor; `wiremock` ile testli.
 
 - [x] **T1.30** — Bağlam sınırı yönetimi: uzun sohbette eski araç çıktılarını kısaltma / özetleme — Ajan: claude-code/sonnet-5.6 · 2026-12-25 · 6a371f98fc76dc2e88d28006d815ea709db70743
@@ -285,7 +290,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
 
 - [ ] **T1.29** — Faz 1 kapanışı: uçtan uca doğrulama ve belge güncellemesi
   - Yer: `docs/PLAN.md`, `AGENTS.md`, `docs/TASKS.md`
-  - Bağımlı: T1.1, T1.2, T1.3, T1.4, T1.5, T1.6, T1.7, T1.8, T1.9, T1.10, T1.11, T1.12, T1.13, T1.14, T1.15, T1.16, T1.17, T1.18, T1.19, T1.20, T1.21, T1.22, T1.23, T1.24, T1.25, T1.26, T1.27, T1.28, T1.30, T1.31, T1.32, T1.33, T1.34
+  - Bağımlı: T1.1, T1.2, T1.3, T1.4, T1.5, T1.6, T1.7, T1.8, T1.9, T1.10, T1.11, T1.12, T1.13, T1.14, T1.15, T1.16, T1.17, T1.18, T1.19, T1.20, T1.21, T1.22, T1.23, T1.24, T1.25, T1.26, T1.27, T1.28, T1.30, T1.31, T1.32, T1.33, T1.34, T1.35, T1.36
   - Bitti sayılır: `PLAN.md`'deki Faz 1 "bitti sayılır" maddeleri tek tek gösterilmiş (gerçek EVREN denemesini kullanıcı kendi anahtarıyla yapar); CI yeşil; faz güvenlik gözden geçirmesi yapılmış; faz tablosu güncel; Faz 2 görevleri gözden geçirilmiş; insan onayı verilmiş.
 
 ---
@@ -401,7 +406,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
 - [ ] **T2.21** — Şifreli hafıza deposu
   - Yer: `crates/core/src/memory/`
   - Bağımlı: T1.26, T1.29
-  - Bitti sayılır: Hafıza çalışma klasörünün dışında, uygulama veri klasöründe; bölümler: hakkımda, kurallar, son oturum, açık işler, serbest notlar. Şifreleme T1.26 ile aynı yöntem, anahtar anahtar zincirinde; diskte düz metin yok (testle doğrulanmış); anahtar zinciri yoksa düz dosyaya düşülmüyor. Kurcalanmış kayıt reddediliyor; boyut sınırı var; tümü silinebiliyor; testli.
+  - Bitti sayılır: Hafıza çalışma klasörünün dışında, uygulama veri klasöründe; bölümler: hakkımda, kurallar, son oturum, açık işler, serbest notlar. Şifreleme T1.26 ile aynı yöntem, anahtar anahtar zincirinde ve geçmiş anahtarından ayrı (T1.36); eski dosya geri konursa silinen kayıt geri gelebileceği belgelenmiş; diskte düz metin yok (testle doğrulanmış); anahtar zinciri yoksa düz dosyaya düşülmüyor. Kurcalanmış kayıt reddediliyor; boyut sınırı var; tümü silinebiliyor; testli.
 
 - [ ] **T2.24** — Hafızayı açma/kapama ve yönetici kilidi
   - Yer: `crates/policy/src/config.rs`
@@ -411,7 +416,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
 - [ ] **T2.22** — Hafıza araçları: oku, ara, kaydet, değiştir, sil
   - Yer: `crates/core/src/tools/`, `crates/core/src/memory/`
   - Bağımlı: T2.13, T2.21, T2.24
-  - Bitti sayılır: Okuma ve arama otomatik; kaydetme, değiştirme, silme onaylı ve yazılacak metin onayda tam gösteriliyor. TC kimlik no, IBAN ve API anahtarı içeren kayıt reddediliyor. Araçlar yalnızca hafıza deposuna erişiyor. Arama Türkçe büyük/küçük harfi (İ/ı) doğru eşliyor. Denetim kaydında içerik yok; testli.
+  - Bitti sayılır: Okuma ve arama otomatik; kaydetme, değiştirme, silme onaylı ve yazılacak metin onayda tam gösteriliyor. TC kimlik no, IBAN ve API anahtarı (`evren_llm_` / `evren_plt_` öneki dahil) içeren kayıt reddediliyor. Araçlar yalnızca hafıza deposuna erişiyor. Arama Türkçe büyük/küçük harfi (İ/ı) doğru eşliyor. Denetim kaydında içerik yok; testli.
 
 - [ ] **T2.20** — Faz 2 kapanışı: doğrulama, güvenlik gözden geçirmesi, belge güncellemesi
   - Yer: `docs/PLAN.md`, `AGENTS.md`, `docs/TASKS.md`
@@ -452,7 +457,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
 - [ ] **T3.6** — Kullanıcı kılavuzu
   - Yer: `docs/KILAVUZ.md`
   - Bağımlı: T3.16
-  - Bitti sayılır: Teknik olmayan dil; kurulumdan ilk Excel işine kadar adım adım; kişisel veri uyarıları var.
+  - Bitti sayılır: Teknik olmayan dil; kurulumdan ilk Excel işine kadar adım adım; kişisel veri uyarıları var; hafızanın ne sakladığı, nasıl kapatılıp silineceği anlatılmış.
 
 - [ ] **T3.21** — Kurulum sihirbazında hafızayı açma adımı
   - Yer: `app/src/wizard/`
@@ -679,7 +684,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
 - [ ] **T6.2** — BT birimleri için kurulum ve `policy.toml` kılavuzu
   - Yer: `docs/BT_KILAVUZU.md`
   - Bağımlı: T6.7, T6.8
-  - Bitti sayılır: Her ayar örnekle anlatılmış; örnek dosya çekirdeğin okuyucusuyla doğrulanmış; proxy ve CA adımları var.
+  - Bitti sayılır: Her ayar örnekle anlatılmış; örnek dosya çekirdeğin okuyucusuyla doğrulanmış; proxy, CA ve hafıza kilidi adımları var.
 
 - [ ] **T6.3** — GPO ile toplu dağıtım dokümanı
   - Yer: `docs/GPO.md`
