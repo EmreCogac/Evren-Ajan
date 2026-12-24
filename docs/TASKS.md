@@ -273,7 +273,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T1.24, T1.25, T1.26, T1.27, T1.32
   - Bitti sayılır: Seçilen klasörde dosya okunup onayla düzenlenebiliyor ve geri alınabiliyor; yalnızca araç destekli modeller kullanılıyor; kalan kota gösteriliyor; `wiremock` ile testli.
 
-- [ ] **T1.30** — Bağlam sınırı yönetimi: uzun sohbette eski araç çıktılarını kısaltma / özetleme
+- [~] **T1.30** — Bağlam sınırı yönetimi: uzun sohbette eski araç çıktılarını kısaltma / özetleme — Ajan: claude-code/sonnet-5.6 · 2026-12-25
   - Yer: `crates/core/src/context.rs`
   - Bağımlı: T1.25
   - Bitti sayılır: Model sınırı aşılmadan önce devreye giriyor; sistem istemi ve araç tanımları değişmiyor; sığmıyorsa Türkçe hata; sahte model ile testli.
