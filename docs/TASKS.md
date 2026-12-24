@@ -139,6 +139,11 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T0.8
   - Bitti sayılır: Sınır aşılınca çıktı kırpılıyor ve kırpıldığı belirtiliyor; UTF-8 karakteri bölünmüyor; tam çıktı diske yazılmıyor; testli.
 
+- [x] **T1.35** — `serde_json` güvenlik uyarılarını gider (RUSTSEC-2026-0649, -0650, -0659) — Ajan: claude-code/sonnet-5.6 · 2026-12-24 · 1c816d4905dda6f1dd88e5350a156878d9be78c4
+  - Yer: `Cargo.lock`
+  - Bağımlı: T0.8
+  - Bitti sayılır: `serde_json` 1.0.157 veya üstü; `cargo audit` açık bildirmiyor; `main` CI yeşil.
+
 ### Normal
 
 - [x] **T1.6** — Hata tipleri: karar `error.code` üzerinden, `Retry-After` ayrıştırma — Ajan: opencode/deepseek-v4.1-flash · 2026-12-06 · 684f4307136b9df08bf68e86fedc617526fd707e
@@ -166,12 +171,12 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T1.17
   - Bitti sayılır: Her araç onay seviyesi belirtmeden kaydedilemiyor; araç tanımları her seferinde aynı sırada ve aynı baytlarla serileştiriliyor; testli.
 
-- [ ] **T1.11** — Okuma araçları: dosya listele, dosya oku
+- [x] **T1.11** — Okuma araçları: dosya listele, dosya oku — Ajan: claude-code/sonnet-5.6 · 2026-12-24 · fa74fe337b2844081199eeb8a4393436610e4ccc
   - Yer: `crates/core/src/tools/`
   - Bağımlı: T1.10, T1.18, T1.23, T1.31, T1.33
   - Bitti sayılır: Onay seviyesi "okuma"; klasör dışına erişim reddediliyor; büyük ve ikili dosyalar anlaşılır Türkçe hatayla ele alınıyor; her işlem denetim kaydına yazılıyor; testli.
 
-- [ ] **T1.12** — Dosya anlık görüntüsü ve değişiklikleri geri alma
+- [x] **T1.12** — Dosya anlık görüntüsü ve değişiklikleri geri alma — Ajan: claude-code/sonnet-5.6 · 2026-12-24 · baa07d86838e2b6182ac581447f5a7d30ab47fac
   - Yer: `crates/core/src/snapshot.rs`
   - Bağımlı: T1.23
   - Bitti sayılır: Değiştirme ve yeni dosya oluşturma geri alınabiliyor; anlık görüntü alınamazsa yazma engelleniyor; testli.
@@ -203,7 +208,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T1.14
   - Bitti sayılır: Liste dışı istek ağa çıkmadan reddediliyor; yönlendirmeler de denetleniyor; güvenli modda yalnızca EVREN'e HTTPS; `reqwest` rustls; alt alan adı ve URL hileleri testli.
 
-- [~] **T1.16** — Kurumsal proxy ve özel CA sertifikası desteği — Ajan: claude-code/sonnet-5.5 · 2026-12-06
+- [x] **T1.16** — Kurumsal proxy ve özel CA sertifikası desteği — Ajan: claude-code/sonnet-5.6 · 2026-12-25 · 316b7c8824138bcc92cd7df95372e687a7aac8f7
   - Yer: `crates/policy/src/http.rs`, `crates/policy/src/config.rs`
   - Bağımlı: T1.15
   - Bitti sayılır: Proxy ve CA ayardan okunuyor; sertifika doğrulamasını kapatan seçenek yok; proxy parolası loglanmıyor; allowlist proxy ile de geçerli; testli.
@@ -228,7 +233,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T1.1, T1.8
   - Bitti sayılır: `reasoning` ve `reasoning_content` okunuyor; `:` satırları atlanıyor; okuma zaman aşımı en az 120 sn; düşünen modellerde `max_tokens` en az 2048; bölünmüş parçalar, kopan akış ve `<think>` kaçışı testli.
 
-- [~] **T1.21** — Tekrar deneme kuralları ve `GET /v1/requests/{id}` durum sorgusu — Ajan: claude-code/sonnet-5.5 · 2026-12-07
+- [x] **T1.21** — Tekrar deneme kuralları ve `GET /v1/requests/{id}` durum sorgusu — Ajan: claude-code/sonnet-5.5 · 2026-12-07 · 0e1a6e3ef004f7d7791ce14cfd2e2031d57d86bf
   - Yer: `crates/evren-client/src/retry.rs`
   - Bağımlı: T1.8, T1.20
   - Bitti sayılır: `429` `Retry-After` kadar bekliyor; `model_capacity_exhausted` / `service_busy` sınırlı sayıda deneniyor; `execution_unknown` asla otomatik tekrar edilmiyor; testli.
@@ -238,22 +243,22 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T1.7
   - Bitti sayılır: Kaydet, oku, sil çalışıyor; anahtar zinciri yoksa düz dosyaya düşülmüyor, Türkçe hata veriliyor; testler gerçek anahtar zincirine yazmıyor.
 
-- [~] **T1.23** — Çalışma klasörü sınırı (güvenli yol çözümleme) — Ajan: claude-code/sonnet-5.5 · 2026-12-06
+- [x] **T1.23** — Çalışma klasörü sınırı (güvenli yol çözümleme) — Ajan: claude-code/sonnet-5.6 · 2026-12-24 · 9eb0dafae8f76c1815c583ff7e84288c0b5fb641
   - Yer: `crates/core/src/paths.rs`
   - Bağımlı: T0.8
   - Bitti sayılır: `..`, mutlak yol, sembolik bağlantı / junction ve Windows özel yolları (UNC, aygıt adları) ile klasör dışına çıkılamıyor; Windows ve Linux için testli.
 
-- [ ] **T1.24** — Yazma araçları: dosya yaz, dosya düzenle
+- [x] **T1.24** — Yazma araçları: dosya yaz, dosya düzenle — Ajan: claude-code/sonnet-5.6 · 2026-12-24 · 433d4df297208ff8c12ffe562c9b9f133e117caf
   - Yer: `crates/core/src/tools/`
   - Bağımlı: T1.11, T1.12, T1.17, T1.18
   - Bitti sayılır: Onaysız yazma mümkün değil; yazmadan önce anlık görüntü alınıyor; klasör dışı reddediliyor; denetim kaydında içerik yok; testli.
 
-- [ ] **T1.25** — Ajan döngüsü: mesaj → model → araç çağrısı → onay → çalıştırma → sonuç → model
+- [x] **T1.25** — Ajan döngüsü: mesaj → model → araç çağrısı → onay → çalıştırma → sonuç → model — Ajan: claude-code/sonnet-5.6 · 2026-12-25 · 18daddf16be0ad9f4661afd5c60571c2b5063991
   - Yer: `crates/core/src/agent.rs`
   - Bağımlı: T1.5, T1.9, T1.10, T1.17, T1.18, T1.21
   - Bitti sayılır: Sahte model ile uçtan uca test; reddedilen araç çalışmıyor ve modele bildiriliyor; tur sınırı var; sistem istemi ve araç tanımları turlar arasında aynı.
 
-- [~] **T1.26** — Oturum geçmişi: yerel ve şifreli — Ajan: claude-code/sonnet-5.5 · 2026-12-07
+- [~] **T1.26** — Oturum geçmişi: yerel ve şifreli — Ajan: claude-code/sonnet-5.6 · 2026-12-25
   - Yer: `crates/core/src/history.rs`
   - Bağımlı: T1.10, T1.22
   - Bitti sayılır: Diskte düz metin yok (testle doğrulanmış); şifre anahtarı anahtar zincirinde; kurcalanmış dosya reddediliyor; kullanılan şifreleme kütüphanesi gerekçesiyle belirtilmiş.
@@ -714,6 +719,8 @@ Aşağıdakiler karar bekliyor. Hiçbir görev silinmedi, `docs/PLAN.md` değiş
 - **Ö8.** Faz 5'te hangi sağlayıcılar desteklensin? T5.3–T5.4 yalnızca OpenAI ve Anthropic uyumlu genel istemcileri kapsıyor.
 - **Ö9.** BEP, öğrencilerin sağlık ve engellilik bilgisini içerir; `masking` bunları tanımaz. Ad, adres ve sağlık verisi için uyarı yeterli mi, ek maskeleme görevi açılsın mı?
 - **Ö10.** Güncelleme denetimi GitHub'a istek demek; "Güvenli Modda veri yalnızca EVREN'e gider" ilkesiyle çelişiyor. Seçenekler: güvenli modda kapalı (BT elle günceller) / yalnızca kullanıcı isteyince, veri göndermeden / yönetici izniyle.
+
+- **Ö11.** T1.21: EVREN, `execution_unknown` için istek kimliğini hangi alanda verir? `GET /v1/requests/{id}` yanıtının JSON şeması nedir?
 
 ### PLAN.md için önerilen değişiklikler
 

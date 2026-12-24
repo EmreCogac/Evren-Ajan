@@ -34,7 +34,7 @@ Bu dosya projenin faz faz yol haritasıdır. Her faz bitmeden bir sonrakine geç
   - Linux: `/etc/evren-ajan/policy.toml`
 - [ ] Mod: `secure` (varsayılan) / `open`
 - [x] Host allowlist'li tek HTTP istemcisi; listede olmayan istek gönderilmeden reddedilir
-- [ ] Kurumsal proxy ve özel CA sertifikası desteği
+- [x] Kurumsal proxy ve özel CA sertifikası desteği
 - [ ] Onay seviyeleri: okuma (otomatik), yazma/silme/komut (kullanıcı onayı)
 - [ ] Denetim kaydı (zaman, araç, hedef; içerik yazılmaz)
 
@@ -43,7 +43,7 @@ Bu dosya projenin faz faz yol haritasıdır. Her faz bitmeden bir sonrakine geç
 - [x] Terms akışı: status → text → kullanıcı onayı → accept
 - [x] `/v1/chat/completions` SSE istemcisi (`reasoning` / `reasoning_content`, keep-alive yorumlarını atlama, 120 sn zaman aşımı)
 - [x] Araç çağrısı (tool calls) ayrıştırma
-- [ ] Hata tipleri `error.code` üzerinden; `Retry-After` desteği; `execution_unknown` için tekrar denememe
+- [x] Hata tipleri `error.code` üzerinden; `Retry-After` desteği; `execution_unknown` için tekrar denememe
 - [x] `keyring` ile anahtar saklama
 - [ ] `wiremock` ile testler
 

@@ -49,6 +49,11 @@ impl RegisteredTool {
         &self.name
     }
 
+    /// What a call with these arguments would act on.
+    pub fn target(&self, arguments: &Value) -> Result<String, ToolError> {
+        self.tool.target(arguments)
+    }
+
     /// The level fixed at registration. It does not depend on call arguments.
     pub fn approval_level(&self) -> ApprovalLevel {
         self.approval_level

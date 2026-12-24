@@ -172,7 +172,7 @@ impl HistoryKey {
             return None;
         }
         let mut bytes = [0u8; HISTORY_KEY_LEN];
-        for (byte, pair) in bytes.iter_mut().zip(text.chunks_exact(2)) {
+        for (byte, pair) in bytes.iter_mut().zip(text.as_chunks::<2>().0) {
             *byte = digit(pair[0])? << 4 | digit(pair[1])?;
         }
         Some(Self(bytes))

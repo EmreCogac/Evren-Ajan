@@ -1,0 +1,416 @@
+//! The agent loop: message → model → tool call → approval → run → result → model.
+
+use std::{future::Future, time::Duration};
+
+use evren_policy::approval::Approver;
+use thiserror::Error;
+
+use crate::{
+    message::{Message, ToolCall},
+    output::{OutputLimits, limit_output},
+    prompt::system_prompt,
+    registry::ToolRegistry,
+    tool::ToolError,
+};
+
+/// Most model answers for one user message.
+pub const DEFAULT_MAX_TURNS: usize = 25;
+const APPROVAL_TIMEOUT: Duration = Duration::from_secs(10 * 60);
+/// A last bound on every tool result, whatever the tool did itself.
+const RESULT_LIMITS: OutputLimits = OutputLimits {
+    max_lines: 1500,
+    max_bytes: 60_000,
+};
+const NOT_RUN: &str = "İşlem sınırına ulaşıldığı için bu araç çalıştırılmadı.";
+
+/// A piece of the answer while it is still arriving.
+#[derive(Clone, Copy)]
+pub enum Delta<'a> {
+    Text(&'a str),
+    Reasoning(&'a str),
+}
+
+/// One finished model answer.
+#[derive(Clone, Default)]
+pub struct ModelTurn {
+    pub text: String,
+    pub tool_calls: Vec<ToolCall>,
+    /// The answer stopped before it was complete.
+    pub cut_off: bool,
+}
+
+/// A failed model request, already worded for the user.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+#[error("{0}")]
+pub struct ModelError(pub &'static str);
+
+/// The model behind the agent. The system message is the first entry of
+/// `messages`, and `tools_json` is the same bytes in every call.
+pub trait ChatModel: Send + Sync {
+    fn complete<'a>(
+        &'a self,
+        messages: &'a [Message],
+        tools_json: &'a [u8],
+        on_delta: &'a mut (dyn FnMut(Delta<'_>) + Send),
+    ) -> impl Future<Output = Result<ModelTurn, ModelError>> + Send + 'a;
+}
+
+/// What the interface can show while the agent works.
+pub enum AgentEvent<'a> {
+    Text(&'a str),
+    Reasoning(&'a str),
+    ToolStarted {
+        name: &'a str,
+        target: &'a str,
+    },
+    ToolFinished {
+        name: &'a str,
+        result: Result<(), ToolError>,
+    },
+    /// The answer was cut off by a length limit.
+    CutOff,
+}
+
+pub trait Observer: Send {
+    fn on_event(&mut self, event: AgentEvent<'_>);
+}
+
+impl<F: FnMut(AgentEvent<'_>) + Send> Observer for F {
+    fn on_event(&mut self, event: AgentEvent<'_>) {
+        self(event)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum AgentError {
+    #[error(transparent)]
+    Model(#[from] ModelError),
+    #[error("İş çok uzadığı için durduruldu. İstersen \"devam et\" yazabilirsin.")]
+    TurnLimit,
+}
+
+pub struct Agent<M, A> {
+    model: M,
+    approver: A,
+    registry: ToolRegistry,
+    tools_json: Vec<u8>,
+    messages: Vec<Message>,
+    max_turns: usize,
+}
+
+impl<M: ChatModel, A: Approver + Sync> Agent<M, A> {
+    pub fn new(model: M, approver: A, registry: ToolRegistry) -> Self {
+        let tools_json = registry.definitions_json();
+        Self {
+            model,
+            approver,
+            registry,
+            tools_json,
+            messages: vec![Message::system(system_prompt())],
+            max_turns: DEFAULT_MAX_TURNS,
+        }
+    }
+
+    pub fn with_max_turns(mut self, max_turns: usize) -> Self {
+        self.max_turns = max_turns.max(1);
+        self
+    }
+
+    pub fn model(&self) -> &M {
+        &self.model
+    }
+
+    /// The conversation without the system message.
+    pub fn history(&self) -> &[Message] {
+        &self.messages[1..]
+    }
+
+    /// Continues an earlier conversation. System messages in `history` are
+    /// dropped: the current prompt is the only one.
+    pub fn restore(&mut self, history: Vec<Message>) {
+        self.messages.truncate(1);
+        self.messages.extend(
+            history
+                .into_iter()
+                .filter(|message| !matches!(message, Message::System { .. })),
+        );
+    }
+
+    /// Answers one user message, running the tools the model asks for.
+    ///
+    /// Every tool call gets a result in the history, also when it was refused
+    /// or failed, so the conversation stays valid for the next request.
+    pub async fn run(
+        &mut self,
+        input: &str,
+        observer: &mut impl Observer,
+    ) -> Result<(), AgentError> {
+        self.messages.push(Message::user(input));
+        for turn in 1..=self.max_turns {
+            let answer = self
+                .model
+                .complete(&self.messages, &self.tools_json, &mut |delta| {
+                    observer.on_event(match delta {
+                        Delta::Text(text) => AgentEvent::Text(text),
+                        Delta::Reasoning(text) => AgentEvent::Reasoning(text),
+                    });
+                })
+                .await?;
+
+            if answer.cut_off {
+                observer.on_event(AgentEvent::CutOff);
+            }
+            if answer.tool_calls.is_empty() {
+                self.messages.push(Message::assistant(answer.text));
+                return Ok(());
+            }
+            self.messages.push(Message::Assistant {
+                content: (!answer.text.is_empty()).then(|| answer.text.clone()),
+                tool_calls: answer.tool_calls.clone(),
+            });
+            for call in &answer.tool_calls {
+                let content = if turn == self.max_turns {
+                    NOT_RUN.to_owned()
+                } else {
+                    self.run_tool(call, observer).await
+                };
+                self.messages
+                    .push(Message::tool_result(call.id.clone(), content));
+            }
+        }
+        Err(AgentError::TurnLimit)
+    }
+
+    /// Runs one call and returns what the model is told about it.
+    async fn run_tool(&self, call: &ToolCall, observer: &mut impl Observer) -> String {
+        let prepared = self
+            .registry
+            .get(&call.name)
+            .and_then(|tool| tool.target(&call.arguments));
+        let (name, target) = match prepared {
+            Ok(target) => (call.name.as_str(), target),
+            Err(error) => return format!("Hata: {error}"),
+        };
+        observer.on_event(AgentEvent::ToolStarted {
+            name,
+            target: &target,
+        });
+        let result = self
+            .registry
+            .execute(
+                name,
+                &call.arguments,
+                &target,
+                &self.approver,
+                APPROVAL_TIMEOUT,
+            )
+            .await;
+        observer.on_event(AgentEvent::ToolFinished {
+            name,
+            result: result.as_ref().map(drop).map_err(|error| *error),
+        });
+        match result {
+            Ok(output) => limit_output(output.content(), RESULT_LIMITS).text,
+            Err(error) => format!("Hata: {error}"),
+        }
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod testing {
+    use std::{collections::VecDeque, sync::Mutex};
+
+    use evren_policy::approval::{ApprovalRequest, ApprovalUnavailable, UserDecision};
+    use serde_json::Value;
+
+    use super::*;
+
+    /// Answers with prepared turns and remembers what it was sent.
+    #[derive(Default)]
+    pub(crate) struct FakeModel {
+        pub(crate) turns: Mutex<VecDeque<ModelTurn>>,
+        pub(crate) seen: Mutex<Vec<(Vec<Message>, Vec<u8>)>>,
+    }
+
+    impl FakeModel {
+        pub(crate) fn new(turns: impl IntoIterator<Item = ModelTurn>) -> Self {
+            Self {
+                turns: Mutex::new(turns.into_iter().collect()),
+                seen: Mutex::default(),
+            }
+        }
+    }
+
+    impl ChatModel for FakeModel {
+        async fn complete<'a>(
+            &'a self,
+            messages: &'a [Message],
+            tools_json: &'a [u8],
+            on_delta: &'a mut (dyn FnMut(Delta<'_>) + Send),
+        ) -> Result<ModelTurn, ModelError> {
+            self.seen
+                .lock()
+                .unwrap()
+                .push((messages.to_vec(), tools_json.to_vec()));
+            let turn = self
+                .turns
+                .lock()
+                .unwrap()
+                .pop_front()
+                .ok_or(ModelError("model yanıtı kalmadı"))?;
+            on_delta(Delta::Text(&turn.text));
+            Ok(turn)
+        }
+    }
+
+    pub(crate) struct Always(pub(crate) UserDecision);
+
+    impl Approver for Always {
+        async fn request_approval(
+            &self,
+            _request: ApprovalRequest<'_>,
+        ) -> Result<Option<UserDecision>, ApprovalUnavailable> {
+            Ok(Some(self.0))
+        }
+    }
+
+    pub(crate) fn says(text: &str) -> ModelTurn {
+        ModelTurn {
+            text: text.to_owned(),
+            ..ModelTurn::default()
+        }
+    }
+
+    pub(crate) fn calls(name: &str, arguments: Value) -> ModelTurn {
+        ModelTurn {
+            tool_calls: vec![ToolCall {
+                id: format!("call-{name}"),
+                name: name.to_owned(),
+                arguments,
+            }],
+            ..ModelTurn::default()
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use evren_policy::approval::UserDecision;
+    use serde_json::json;
+
+    use super::testing::*;
+    use super::*;
+    use crate::tools::{
+        read::ReadFile,
+        testing::Sandbox,
+        write::{EditFile, WriteContext},
+    };
+
+    fn agent(
+        sandbox: &Sandbox,
+        decision: UserDecision,
+        turns: Vec<ModelTurn>,
+    ) -> Agent<FakeModel, Always> {
+        let mut registry = ToolRegistry::new();
+        registry
+            .register(Box::new(ReadFile(sandbox.context.clone())))
+            .unwrap();
+        registry
+            .register(Box::new(EditFile(WriteContext::new(
+                sandbox.context.clone(),
+            ))))
+            .unwrap();
+        Agent::new(FakeModel::new(turns), Always(decision), registry)
+    }
+
+    fn results(agent: &Agent<FakeModel, Always>) -> Vec<String> {
+        agent
+            .history()
+            .iter()
+            .filter_map(|message| match message {
+                Message::Tool { content, .. } => Some(content.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn read_then_edit() -> Vec<ModelTurn> {
+        vec![
+            calls("read_file", json!({"path": "not.txt"})),
+            calls(
+                "edit_file",
+                json!({"path": "not.txt", "old_text": "70", "new_text": "85"}),
+            ),
+            says("Notu güncelledim."),
+        ]
+    }
+
+    #[tokio::test]
+    async fn reads_and_edits_a_file_end_to_end() {
+        let sandbox = Sandbox::new();
+        sandbox.write("not.txt", b"Ali: 70\n");
+        let mut agent = agent(&sandbox, UserDecision::Approved, read_then_edit());
+        let mut shown = Vec::new();
+        agent
+            .run("notu 85 yap", &mut |event: AgentEvent<'_>| {
+                if let AgentEvent::ToolStarted { name, target } = event {
+                    shown.push(format!("{name} {target}"));
+                }
+            })
+            .await
+            .unwrap();
+
+        assert_eq!(fs::read(sandbox.path("not.txt")).unwrap(), b"Ali: 85\n");
+        assert_eq!(shown, ["read_file not.txt", "edit_file not.txt"]);
+        assert_eq!(results(&agent), ["Ali: 70\n", "Dosya güncellendi."]);
+    }
+
+    #[tokio::test]
+    async fn a_refused_tool_does_not_run_and_the_model_is_told() {
+        let sandbox = Sandbox::new();
+        sandbox.write("not.txt", b"Ali: 70\n");
+        let mut agent = agent(&sandbox, UserDecision::Denied, read_then_edit());
+        agent
+            .run("notu 85 yap", &mut |_: AgentEvent<'_>| {})
+            .await
+            .unwrap();
+
+        assert_eq!(fs::read(sandbox.path("not.txt")).unwrap(), b"Ali: 70\n");
+        assert_eq!(results(&agent)[1], "Hata: İşlem için onay verilmedi.");
+    }
+
+    #[tokio::test]
+    async fn prompt_and_tool_definitions_are_identical_in_every_request() {
+        let sandbox = Sandbox::new();
+        sandbox.write("not.txt", b"Ali: 70\n");
+        let mut agent = agent(&sandbox, UserDecision::Approved, read_then_edit());
+        agent
+            .run("notu 85 yap", &mut |_: AgentEvent<'_>| {})
+            .await
+            .unwrap();
+
+        let seen = agent.model().seen.lock().unwrap();
+        assert_eq!(seen.len(), 3);
+        for (messages, tools) in seen.iter() {
+            assert!(messages[0] == Message::system(system_prompt()));
+            assert_eq!(tools, &seen[0].1);
+        }
+        // Earlier entries never change.
+        assert!(seen[2].0.starts_with(&seen[1].0));
+    }
+
+    #[tokio::test]
+    async fn unknown_tools_and_endless_calls_are_bounded() {
+        let sandbox = Sandbox::new();
+        let turns = vec![calls("format_disk", json!({})); 3];
+        let mut agent = agent(&sandbox, UserDecision::Approved, turns).with_max_turns(3);
+        let result = agent.run("x", &mut |_: AgentEvent<'_>| {}).await;
+        assert_eq!(result, Err(AgentError::TurnLimit));
+        let results = results(&agent);
+        assert_eq!(results.len(), 3);
+        assert_eq!(results[0], "Hata: İstenen araç bulunamadı.");
+        assert_eq!(results[2], NOT_RUN);
+    }
+}
