@@ -1,14 +1,32 @@
-pub fn add(left: u64, right: u64) -> u64 {
-    left + right
+//! Finds personal data in text and replaces it before it reaches a model.
+//!
+//! Each finder returns the byte ranges of its matches in ascending order,
+//! without overlaps and always on `char` boundaries. Finders never log.
+
+use std::ops::Range;
+
+pub mod email;
+pub mod engine;
+pub mod iban;
+pub mod phone;
+pub mod tckn;
+
+/// The kinds of personal data that are recognized.
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub enum Kind {
+    Tckn,
+    Iban,
+    Phone,
+    Email,
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+/// Finds one kind of personal data in a text.
+pub type Finder = fn(&str) -> Vec<Range<usize>>;
 
-    #[test]
-    fn it_works() {
-        let result = add(2, 2);
-        assert_eq!(result, 4);
-    }
-}
+/// Every finder. Earlier entries win when two matches overlap.
+pub const FINDERS: [(Kind, Finder); 4] = [
+    (Kind::Email, email::find),
+    (Kind::Iban, iban::find),
+    (Kind::Tckn, tckn::find),
+    (Kind::Phone, phone::find),
+];
