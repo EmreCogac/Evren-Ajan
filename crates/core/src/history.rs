@@ -27,39 +27,39 @@
 //! the key is bound to this machine's credential store. `Debug` output and
 //! errors never carry message text, keys or paths.
 
-use std::{
-    fmt,
-    fs::{self, File, OpenOptions},
-    io::{self, Read, Write},
-    path::{Path, PathBuf},
-};
+use std::{fmt, fs, io, path::PathBuf};
 
-use chacha20poly1305::{AeadInOut, KeyInit, XChaCha20Poly1305, XNonce};
+#[cfg(test)]
+use std::fs::File;
+
 use evren_client::keystore::{HistoryKey, HistoryKeyStore, KeyStoreError};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use zeroize::{Zeroize, Zeroizing};
+use zeroize::Zeroizing;
 
-use crate::message::{Message, ToolCall};
+#[cfg(test)]
+use crate::sealed::{HEADER_LEN, hex};
+use crate::{
+    message::{Message, ToolCall},
+    sealed::{self, Format, SealError, SealedDir},
+};
 
-const MAGIC: &[u8; 8] = b"EVRNHIST";
-const VERSION: u16 = 1;
-const NONCE_LEN: usize = 24;
-const TAG_LEN: usize = 16;
-const HEADER_LEN: usize = MAGIC.len() + 2 + NONCE_LEN;
 const MAX_ID_LEN: usize = 64;
 
 /// Largest serialized session accepted when saving or opening (32 MiB).
 pub const MAX_SESSION_BYTES: usize = 32 * 1024 * 1024;
-const MAX_FILE_BYTES: usize = HEADER_LEN + MAX_SESSION_BYTES + TAG_LEN;
+const FORMAT: Format = Format {
+    magic: b"EVRNHIST",
+    version: 1,
+    max_plaintext: MAX_SESSION_BYTES,
+};
+#[cfg(test)]
+const MAX_FILE_BYTES: usize = FORMAT.max_file_bytes();
 
 const FILE_PREFIX: &str = "session-";
 const FILE_SUFFIX: &str = ".evh";
 const TEMP_PREFIX: &str = ".session-";
-const TEMP_SUFFIX: &str = ".tmp";
-const LOCK_FILE: &str = ".lock";
 const KEY_ID_FILE: &str = ".key-id";
-const KEY_ID_LEN: usize = 32;
 
 /// Why a history operation failed. Carries no content, key or path.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -146,6 +146,22 @@ impl From<io::Error> for HistoryError {
     }
 }
 
+impl From<SealError> for HistoryError {
+    fn from(error: SealError) -> Self {
+        match error {
+            SealError::TooLarge => Self::TooLarge,
+            SealError::Unreadable => Self::Unreadable,
+            SealError::UnsupportedVersion => Self::UnsupportedVersion,
+            SealError::AuthenticationFailed => Self::AuthenticationFailed,
+            SealError::KeyMissing => Self::KeyMissing,
+            SealError::KeyIdDamaged => Self::KeyIdDamaged,
+            SealError::KeyStore(error) => Self::KeyStore(error),
+            SealError::Random => Self::Random,
+            SealError::Io(kind) => Self::Io(kind),
+        }
+    }
+}
+
 /// A validated session identifier: 1 to 64 characters of `a-z`, `0-9` and `-`.
 ///
 /// The restriction keeps ids safe as file names on every platform.
@@ -169,24 +185,12 @@ impl SessionId {
 
     /// A fresh random id (128 bits, hex) from the operating system's CSPRNG.
     pub fn generate() -> Result<Self, HistoryError> {
-        let mut bytes = [0u8; 16];
-        getrandom::fill(&mut bytes).map_err(|_| HistoryError::Random)?;
-        Ok(Self(hex(&bytes)))
+        Ok(Self(sealed::hex(&sealed::random::<16>()?)))
     }
 
     pub fn as_str(&self) -> &str {
         &self.0
     }
-}
-
-fn hex(bytes: &[u8]) -> String {
-    const DIGITS: &[u8; 16] = b"0123456789abcdef";
-    let mut text = String::with_capacity(bytes.len() * 2);
-    for byte in bytes {
-        text.push(char::from(DIGITS[usize::from(byte >> 4)]));
-        text.push(char::from(DIGITS[usize::from(byte & 0x0f)]));
-    }
-    text
 }
 
 /// Where history keys are kept, one per store. The native implementation is the
@@ -213,8 +217,7 @@ impl KeyVault for HistoryKeyStore {
 
 /// Encrypted sessions in one directory.
 pub struct HistoryStore {
-    dir: PathBuf,
-    vault: Box<dyn KeyVault>,
+    dir: SealedDir,
 }
 
 impl HistoryStore {
@@ -229,15 +232,8 @@ impl HistoryStore {
         dir: impl Into<PathBuf>,
         vault: impl KeyVault + 'static,
     ) -> Result<Self, HistoryError> {
-        let dir = dir.into();
-        let mut builder = fs::DirBuilder::new();
-        builder.recursive(true);
-        #[cfg(unix)]
-        std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
-        builder.create(&dir)?;
         Ok(Self {
-            dir,
-            vault: Box::new(vault),
+            dir: SealedDir::create(dir.into(), Box::new(vault), KEY_ID_FILE, TEMP_PREFIX)?,
         })
     }
 
@@ -248,30 +244,29 @@ impl HistoryStore {
     /// [`HistoryError::KeyMissing`] rather than start over with a new key.
     pub fn save(&self, id: &SessionId, messages: &[Message]) -> Result<(), HistoryError> {
         let mut buffer = encode(messages)?;
-        let _lock = self.lock()?;
+        let _lock = self.dir.lock()?;
         // Leftovers are only ciphertext; failing to remove one must not lose this save.
-        let _ = self.remove_stale_temp_files();
-        let key = self.key_for_write()?;
-        let file = seal(&key, id, &mut buffer)?;
-        self.write_atomically(&self.session_path(id), &file)
+        let _ = self.dir.remove_stale_temp_files();
+        let key = self.dir.key_for_write(|| self.has_sessions())?;
+        let file = FORMAT.seal(&key, &context(id), &mut buffer)?;
+        self.dir.write_atomically(&self.session_path(id), &file)?;
+        Ok(())
     }
 
     /// Opens and verifies the saved history of `id`.
     pub fn load(&self, id: &SessionId) -> Result<Vec<Message>, HistoryError> {
-        let file = read_limited(&self.session_path(id))?;
-        check_header(&file)?;
-        let store_id = self.key_id()?.ok_or(HistoryError::KeyMissing)?;
-        let key = self
-            .vault
-            .load(&store_id)?
-            .ok_or(HistoryError::KeyMissing)?;
-        decode(&open(&key, id, &file)?)
+        let file = FORMAT
+            .read(&self.session_path(id))?
+            .ok_or(HistoryError::SessionNotFound)?;
+        FORMAT.check_header(&file)?;
+        let key = self.dir.existing_key()?;
+        decode(&FORMAT.open(&key, &context(id), &file)?)
     }
 
     /// Ids of all saved sessions, sorted. Files are not opened.
     pub fn list(&self) -> Result<Vec<SessionId>, HistoryError> {
         let mut ids = Vec::new();
-        for entry in fs::read_dir(&self.dir)? {
+        for entry in fs::read_dir(self.dir.path())? {
             let entry = entry?;
             if !entry.file_type()?.is_file() {
                 continue;
@@ -293,133 +288,37 @@ impl HistoryStore {
     /// Deletes the saved history of `id`, including copies left by interrupted
     /// writes. Succeeds when none was saved.
     pub fn delete(&self, id: &SessionId) -> Result<(), HistoryError> {
-        let _lock = self.lock()?;
-        remove_if_present(&self.session_path(id))?;
-        self.remove_stale_temp_files()?;
-        sync_dir(&self.dir)
+        let _lock = self.dir.lock()?;
+        sealed::remove_if_present(&self.session_path(id))?;
+        self.dir.remove_stale_temp_files()?;
+        self.dir.sync()?;
+        Ok(())
     }
 
     /// Deletes every saved session and this store's key, so that saving works
     /// again after the key was lost or damaged. Nothing can be recovered.
     pub fn reset(&self) -> Result<(), HistoryError> {
-        let _lock = self.lock()?;
+        let _lock = self.dir.lock()?;
         for id in self.list()? {
-            remove_if_present(&self.session_path(&id))?;
+            sealed::remove_if_present(&self.session_path(&id))?;
         }
-        self.remove_stale_temp_files()?;
-        match self.key_id() {
-            // A damaged id names no key that could be deleted.
-            Ok(None) | Err(HistoryError::KeyIdDamaged) => {}
-            Ok(Some(store_id)) => self.vault.delete(&store_id)?,
-            Err(error) => return Err(error),
-        }
-        remove_if_present(&self.dir.join(KEY_ID_FILE))?;
-        sync_dir(&self.dir)
+        self.dir.remove_stale_temp_files()?;
+        self.dir.delete_key()?;
+        Ok(())
     }
 
-    /// The id under which this directory's key is stored, if one was assigned.
-    fn key_id(&self) -> Result<Option<String>, HistoryError> {
-        let file = match File::open(self.dir.join(KEY_ID_FILE)) {
-            Ok(file) => file,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
-            Err(error) => return Err(error.into()),
-        };
-        let mut bytes = Vec::new();
-        file.take(KEY_ID_LEN as u64 + 1).read_to_end(&mut bytes)?;
-        let valid = bytes.len() == KEY_ID_LEN
-            && bytes
-                .iter()
-                .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'));
-        match String::from_utf8(bytes) {
-            Ok(store_id) if valid => Ok(Some(store_id)),
-            _ => Err(HistoryError::KeyIdDamaged),
+    fn has_sessions(&self) -> Result<bool, SealError> {
+        match self.list() {
+            Ok(ids) => Ok(!ids.is_empty()),
+            Err(HistoryError::Io(kind)) => Err(SealError::Io(kind)),
+            Err(_) => Err(SealError::Unreadable),
         }
     }
 
     fn session_path(&self, id: &SessionId) -> PathBuf {
         self.dir
+            .path()
             .join(format!("{FILE_PREFIX}{}{FILE_SUFFIX}", id.as_str()))
-    }
-
-    /// Exclusive lock shared by every writer of this directory, in this
-    /// process and others. Released when the returned file is dropped.
-    fn lock(&self) -> Result<File, HistoryError> {
-        let file = private_options()
-            .read(true)
-            .write(true)
-            .create(true)
-            .truncate(false)
-            .open(self.dir.join(LOCK_FILE))?;
-        file.lock()?;
-        Ok(file)
-    }
-
-    /// Returns the key, creating it only in a directory with no history yet.
-    /// Must run under the directory lock so two writers never create two keys.
-    fn key_for_write(&self) -> Result<HistoryKey, HistoryError> {
-        let existing = self.key_id()?;
-        if let Some(store_id) = &existing
-            && let Some(key) = self.vault.load(store_id)?
-        {
-            return Ok(key);
-        }
-        if !self.list()?.is_empty() {
-            return Err(HistoryError::KeyMissing);
-        }
-        let store_id = match existing {
-            Some(store_id) => store_id,
-            None => {
-                // Written before the key, so a crash here leaves no orphan key.
-                let store_id = SessionId::generate()?.0;
-                // Write nothing at all if the credential store cannot be used.
-                self.vault.load(&store_id)?;
-                self.write_atomically(&self.dir.join(KEY_ID_FILE), store_id.as_bytes())?;
-                store_id
-            }
-        };
-        let mut bytes = [0u8; 32];
-        getrandom::fill(&mut bytes).map_err(|_| HistoryError::Random)?;
-        let key = HistoryKey::from_bytes(bytes);
-        bytes.zeroize();
-        self.vault.save(&store_id, &key)?;
-        // Never write data under a key the store did not keep.
-        match self.vault.load(&store_id)? {
-            Some(stored) if stored.expose_bytes() == key.expose_bytes() => Ok(key),
-            _ => Err(KeyStoreError::Failed.into()),
-        }
-    }
-
-    /// Removes temporary files left by a crashed writer. Only called under the
-    /// lock, so no live writer owns any of them.
-    fn remove_stale_temp_files(&self) -> Result<(), HistoryError> {
-        for entry in fs::read_dir(&self.dir)? {
-            let entry = entry?;
-            let stale = entry
-                .file_name()
-                .to_str()
-                .is_some_and(|name| name.starts_with(TEMP_PREFIX) && name.ends_with(TEMP_SUFFIX));
-            if stale {
-                remove_if_present(&entry.path())?;
-            }
-        }
-        Ok(())
-    }
-
-    fn write_atomically(&self, target: &Path, bytes: &[u8]) -> Result<(), HistoryError> {
-        let mut suffix = [0u8; 8];
-        getrandom::fill(&mut suffix).map_err(|_| HistoryError::Random)?;
-        let temp = self
-            .dir
-            .join(format!("{TEMP_PREFIX}{}{TEMP_SUFFIX}", hex(&suffix)));
-
-        let result = write_synced(&temp, bytes)
-            .and_then(|()| fs::rename(&temp, target))
-            .and_then(|()| sync_dir(&self.dir).map_err(|_| io::ErrorKind::Other.into()));
-        if let Err(error) = result {
-            let _ = fs::remove_file(&temp);
-            return Err(error.into());
-        }
-        Ok(())
     }
 }
 
@@ -427,64 +326,6 @@ impl fmt::Debug for HistoryStore {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str("HistoryStore { .. }")
     }
-}
-
-fn remove_if_present(path: &Path) -> Result<(), HistoryError> {
-    match fs::remove_file(path) {
-        Ok(()) => Ok(()),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
-        Err(error) => Err(error.into()),
-    }
-}
-
-fn private_options() -> OpenOptions {
-    #[cfg(unix)]
-    {
-        let mut options = OpenOptions::new();
-        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-        options
-    }
-    #[cfg(not(unix))]
-    OpenOptions::new()
-}
-
-fn write_synced(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    let mut file = private_options().write(true).create_new(true).open(path)?;
-    file.write_all(bytes)?;
-    file.sync_all()
-}
-
-/// Makes a rename or removal durable. Directories cannot be flushed on Windows.
-fn sync_dir(dir: &Path) -> Result<(), HistoryError> {
-    #[cfg(unix)]
-    File::open(dir)?.sync_all()?;
-    #[cfg(not(unix))]
-    let _ = dir;
-    Ok(())
-}
-
-fn read_limited(path: &Path) -> Result<Vec<u8>, HistoryError> {
-    let file = match File::open(path) {
-        Ok(file) => file,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {
-            return Err(HistoryError::SessionNotFound);
-        }
-        Err(error) => return Err(error.into()),
-    };
-    let metadata = file.metadata()?;
-    if !metadata.is_file() {
-        return Err(HistoryError::Unreadable);
-    }
-    if metadata.len() > MAX_FILE_BYTES as u64 {
-        return Err(HistoryError::TooLarge);
-    }
-    let mut bytes = Vec::new();
-    file.take(MAX_FILE_BYTES as u64 + 1)
-        .read_to_end(&mut bytes)?;
-    if bytes.len() > MAX_FILE_BYTES {
-        return Err(HistoryError::TooLarge);
-    }
-    Ok(bytes)
 }
 
 /// Serializes the session with room reserved for the authentication tag.
@@ -500,68 +341,15 @@ fn encode(messages: &[Message]) -> Result<Zeroizing<Vec<u8>>, HistoryError> {
     if buffer.len() > MAX_SESSION_BYTES {
         return Err(HistoryError::TooLarge);
     }
-    buffer.reserve_exact(TAG_LEN);
+    buffer.reserve_exact(sealed::TAG_LEN);
     Ok(buffer)
 }
 
-/// Data bound to the ciphertext: format, version and the session it belongs to.
-fn associated_data(id: &SessionId) -> Vec<u8> {
-    let mut data = Vec::with_capacity(MAGIC.len() + 3 + id.as_str().len());
-    data.extend_from_slice(MAGIC);
-    data.extend_from_slice(&VERSION.to_be_bytes());
-    data.push(id.as_str().len() as u8);
+/// The session a file belongs to, bound to its ciphertext.
+fn context(id: &SessionId) -> Vec<u8> {
+    let mut data = vec![id.as_str().len() as u8];
     data.extend_from_slice(id.as_str().as_bytes());
     data
-}
-
-fn cipher(key: &HistoryKey) -> XChaCha20Poly1305 {
-    XChaCha20Poly1305::new(key.expose_bytes().into())
-}
-
-/// Encrypts `buffer` in place with a fresh random nonce and returns the file bytes.
-fn seal(
-    key: &HistoryKey,
-    id: &SessionId,
-    buffer: &mut Zeroizing<Vec<u8>>,
-) -> Result<Vec<u8>, HistoryError> {
-    let mut nonce = [0u8; NONCE_LEN];
-    getrandom::fill(&mut nonce).map_err(|_| HistoryError::Random)?;
-    cipher(key)
-        .encrypt_in_place(&XNonce::from(nonce), &associated_data(id), &mut **buffer)
-        .map_err(|_| HistoryError::Unreadable)?;
-
-    let mut file = Vec::with_capacity(HEADER_LEN + buffer.len());
-    file.extend_from_slice(MAGIC);
-    file.extend_from_slice(&VERSION.to_be_bytes());
-    file.extend_from_slice(&nonce);
-    file.extend_from_slice(buffer);
-    Ok(file)
-}
-
-fn check_header(file: &[u8]) -> Result<(), HistoryError> {
-    if file.len() < HEADER_LEN + TAG_LEN || &file[..MAGIC.len()] != MAGIC {
-        return Err(HistoryError::Unreadable);
-    }
-    let version = u16::from_be_bytes([file[MAGIC.len()], file[MAGIC.len() + 1]]);
-    if version != VERSION {
-        return Err(HistoryError::UnsupportedVersion);
-    }
-    Ok(())
-}
-
-fn open(key: &HistoryKey, id: &SessionId, file: &[u8]) -> Result<Zeroizing<Vec<u8>>, HistoryError> {
-    check_header(file)?;
-    let nonce: [u8; NONCE_LEN] = file[HEADER_LEN - NONCE_LEN..HEADER_LEN]
-        .try_into()
-        .map_err(|_| HistoryError::Unreadable)?;
-    let mut plaintext = Zeroizing::new(file[HEADER_LEN..].to_vec());
-    cipher(key)
-        .decrypt_in_place(&XNonce::from(nonce), &associated_data(id), &mut *plaintext)
-        .map_err(|_| HistoryError::AuthenticationFailed)?;
-    if plaintext.len() > MAX_SESSION_BYTES {
-        return Err(HistoryError::TooLarge);
-    }
-    Ok(plaintext)
 }
 
 /// The stored form of [`Message`], matching its serialized shape.
