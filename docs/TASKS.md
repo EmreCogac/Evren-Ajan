@@ -139,7 +139,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T0.8
   - Bitti sayılır: Sınır aşılınca çıktı kırpılıyor ve kırpıldığı belirtiliyor; UTF-8 karakteri bölünmüyor; tam çıktı diske yazılmıyor; testli.
 
-- [~] **T1.35** — `serde_json` güvenlik uyarılarını gider (RUSTSEC-2026-0649, -0650, -0659) — Ajan: claude-code/sonnet-5.6 · 2026-12-24
+- [x] **T1.35** — `serde_json` güvenlik uyarılarını gider (RUSTSEC-2026-0649, -0650, -0659) — Ajan: claude-code/sonnet-5.6 · 2026-12-24 · 1c816d4905dda6f1dd88e5350a156878d9be78c4
   - Yer: `Cargo.lock`
   - Bağımlı: T0.8
   - Bitti sayılır: `serde_json` 1.0.157 veya üstü; `cargo audit` açık bildirmiyor; `main` CI yeşil.
