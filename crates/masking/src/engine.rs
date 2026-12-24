@@ -1,1 +1,540 @@
 //! Replaces personal data with placeholders and restores it in replies.
+//!
+//! A placeholder looks like `[[TCKN_1_9f3a]]`. The last part is random for each [`Session`], so
+//! text written before the session cannot name one of its values. Text that does carry it is
+//! itself replaced by a `METIN` placeholder, so it comes back unchanged instead of turning into
+//! somebody's data.
+
+use std::borrow::Borrow;
+use std::collections::{BTreeMap, HashMap};
+use std::fmt::{self, Write as _};
+use std::hash::{BuildHasher, Hasher, RandomState};
+use std::mem;
+use std::ops::Range;
+
+use serde_json::Value;
+use zeroize::Zeroize;
+
+use crate::{FINDERS, Finder, Kind};
+
+const TCKN: &str = "TCKN";
+const IBAN: &str = "IBAN";
+const PHONE: &str = "TELEFON";
+const EMAIL: &str = "EPOSTA";
+/// Text that was already shaped like one of this session's placeholders.
+const LITERAL: &str = "METIN";
+const LABELS: [&str; 5] = [TCKN, IBAN, PHONE, EMAIL, LITERAL];
+const MAX_DIGITS: usize = 10;
+
+fn label(kind: Kind) -> &'static str {
+    match kind {
+        Kind::Tckn => TCKN,
+        Kind::Iban => IBAN,
+        Kind::Phone => PHONE,
+        Kind::Email => EMAIL,
+    }
+}
+
+/// A sensitive string that is wiped when dropped.
+#[derive(Eq, Hash, PartialEq)]
+struct Secret(String);
+
+impl Borrow<str> for Secret {
+    fn borrow(&self) -> &str {
+        &self.0
+    }
+}
+
+impl Drop for Secret {
+    fn drop(&mut self) {
+        self.0.zeroize();
+    }
+}
+
+enum Token {
+    /// A whole placeholder of this many bytes.
+    Full(usize),
+    /// The text ends inside what may become a placeholder.
+    Partial,
+    No,
+}
+
+/// Holds the mapping between values and placeholders, in memory only.
+///
+/// Keep one for the whole conversation: the same value then always gets the same placeholder.
+pub struct Session {
+    finders: &'static [(Kind, Finder)],
+    nonce: String,
+    by_value: HashMap<Secret, String>,
+    by_placeholder: HashMap<String, Secret>,
+    counts: BTreeMap<&'static str, usize>,
+}
+
+impl Default for Session {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl fmt::Debug for Session {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Session")
+            .field("masked_values", &self.by_value.len())
+            .finish_non_exhaustive()
+    }
+}
+
+impl Session {
+    pub fn new() -> Self {
+        Self::with_finders(&FINDERS)
+    }
+
+    pub(crate) fn with_finders(finders: &'static [(Kind, Finder)]) -> Self {
+        // `RandomState` is seeded by the operating system.
+        let random = RandomState::new().build_hasher().finish();
+        let mut nonce = String::new();
+        let _ = write!(nonce, "{:04x}", random & 0xffff);
+        Self {
+            finders,
+            nonce,
+            by_value: HashMap::new(),
+            by_placeholder: HashMap::new(),
+            counts: BTreeMap::new(),
+        }
+    }
+
+    /// Returns `text` with every found value replaced by its placeholder.
+    pub fn mask(&mut self, text: &str) -> String {
+        // Start offset to end offset and label. The ranges never overlap.
+        let mut found: BTreeMap<usize, (usize, &'static str)> = BTreeMap::new();
+
+        // Every `[` is tried, because `[[[` holds a placeholder at its second byte.
+        for (start, _) in text.match_indices('[') {
+            if let Token::Full(len) = self.token(&text[start..]) {
+                add(&mut found, text, start..start + len, LITERAL);
+            }
+        }
+        for &(kind, find) in self.finders {
+            for range in find(text) {
+                add(&mut found, text, range, label(kind));
+            }
+        }
+
+        let mut out = String::with_capacity(text.len());
+        let mut done = 0;
+        for (start, (end, label)) in found {
+            out.push_str(&text[done..start]);
+            out.push_str(self.placeholder(&text[start..end], label));
+            done = end;
+        }
+        out.push_str(&text[done..]);
+        out
+    }
+
+    /// Puts the real values back. Unknown placeholders stay as they are.
+    pub fn restore(&self, text: &str) -> String {
+        let mut out = String::with_capacity(text.len());
+        self.restore_into(text, true, &mut out);
+        out
+    }
+
+    /// Restores every string and object key, however deeply nested.
+    pub fn restore_json(&self, value: &mut Value) {
+        match value {
+            Value::String(text) => *text = self.restore(text),
+            Value::Array(items) => items.iter_mut().for_each(|item| self.restore_json(item)),
+            Value::Object(map) => {
+                *map = mem::take(map)
+                    .into_iter()
+                    .map(|(key, mut item)| {
+                        self.restore_json(&mut item);
+                        (self.restore(&key), item)
+                    })
+                    .collect();
+            }
+            Value::Null | Value::Bool(_) | Value::Number(_) => {}
+        }
+    }
+
+    fn placeholder(&mut self, value: &str, label: &'static str) -> &str {
+        if !self.by_value.contains_key(value) {
+            let count = self.counts.entry(label).or_default();
+            *count += 1;
+            let placeholder = format!("[[{label}_{count}_{}]]", self.nonce);
+            self.by_placeholder
+                .insert(placeholder.clone(), Secret(value.to_owned()));
+            self.by_value.insert(Secret(value.to_owned()), placeholder);
+        }
+        &self.by_value[value]
+    }
+
+    /// Restores into `out` and returns how many bytes of `text` were consumed. Unless `last`,
+    /// a possible placeholder at the end is left unconsumed.
+    fn restore_into(&self, text: &str, last: bool, out: &mut String) -> usize {
+        let mut done = 0;
+        let mut from = 0;
+        while let Some(start) = text[from..].find('[').map(|at| from + at) {
+            from = start + 1;
+            if self.by_placeholder.is_empty() {
+                break;
+            }
+            match self.token(&text[start..]) {
+                Token::Full(len) => {
+                    if let Some(value) = self.by_placeholder.get(&text[start..start + len]) {
+                        out.push_str(&text[done..start]);
+                        out.push_str(&value.0);
+                        done = start + len;
+                        from = done;
+                    }
+                }
+                Token::Partial if !last => {
+                    out.push_str(&text[done..start]);
+                    return start;
+                }
+                Token::Partial | Token::No => {}
+            }
+        }
+        out.push_str(&text[done..]);
+        text.len()
+    }
+
+    /// Whether `text` starts with `[[LABEL_number_nonce]]`, or with the beginning of one.
+    fn token(&self, text: &str) -> Token {
+        let text = text.as_bytes();
+        let mut at = 0;
+        // Consumes `part`, or stops at the end of a text that ends inside it.
+        let mut expect = |part: &str| -> Result<(), Token> {
+            let rest = &text[at..];
+            if rest.starts_with(part.as_bytes()) {
+                at += part.len();
+                Ok(())
+            } else if part.as_bytes().starts_with(rest) {
+                Err(Token::Partial)
+            } else {
+                Err(Token::No)
+            }
+        };
+
+        if let Err(token) = expect("[[") {
+            return token;
+        }
+        let rest = &text[2..];
+        let Some(label) = LABELS
+            .iter()
+            .find(|label| rest.starts_with(label.as_bytes()) || label.as_bytes().starts_with(rest))
+        else {
+            return Token::No;
+        };
+        if let Err(token) = expect(label).and_then(|()| expect("_")) {
+            return token;
+        }
+        let start = 2 + label.len() + 1;
+        let digits = text[start..]
+            .iter()
+            .take_while(|byte| byte.is_ascii_digit())
+            .count();
+        if start + digits == text.len() && digits <= MAX_DIGITS {
+            return Token::Partial;
+        }
+        if digits == 0 || digits > MAX_DIGITS {
+            return Token::No;
+        }
+        let tail = format!("_{}]]", self.nonce);
+        let rest = &text[start + digits..];
+        if rest.starts_with(tail.as_bytes()) {
+            Token::Full(start + digits + tail.len())
+        } else if tail.as_bytes().starts_with(rest) {
+            Token::Partial
+        } else {
+            Token::No
+        }
+    }
+}
+
+/// Records a match unless it overlaps an earlier one.
+fn add(
+    found: &mut BTreeMap<usize, (usize, &'static str)>,
+    text: &str,
+    range: Range<usize>,
+    label: &'static str,
+) {
+    let Range { mut start, mut end } = range;
+    end = end.min(text.len());
+    if start >= end {
+        return;
+    }
+    // A faulty range is widened rather than left to panic with the text in the message.
+    while !text.is_char_boundary(start) {
+        start -= 1;
+    }
+    while !text.is_char_boundary(end) {
+        end += 1;
+    }
+    let overlaps = found
+        .range(..end)
+        .next_back()
+        .is_some_and(|(_, &(other_end, _))| other_end > start);
+    if !overlaps {
+        found.insert(start, (end, label));
+    }
+}
+
+/// Restores a reply that arrives in pieces. Use one per stream of text.
+///
+/// Only a tail that may still become a placeholder is held back.
+#[derive(Default)]
+pub struct StreamRestorer {
+    pending: String,
+}
+
+impl fmt::Debug for StreamRestorer {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("StreamRestorer").finish_non_exhaustive()
+    }
+}
+
+impl StreamRestorer {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Takes the next piece and returns the text that is ready to show.
+    pub fn push(&mut self, session: &Session, delta: &str) -> String {
+        self.pending.push_str(delta);
+        let mut out = String::with_capacity(self.pending.len());
+        let consumed = session.restore_into(&self.pending, false, &mut out);
+        self.pending.drain(..consumed);
+        out
+    }
+
+    /// Returns whatever is still held back. Call it when the stream ends.
+    pub fn finish(&mut self, session: &Session) -> String {
+        session.restore(&mem::take(&mut self.pending))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    // Made-up values, matched as whole words by the test finders.
+    const ID: &str = "ID-ALPHA";
+    const ID_2: &str = "ID-BRAVO";
+    const MAIL: &str = "kişi@örnek.test";
+
+    fn all_of(text: &str, words: &[&str]) -> Vec<Range<usize>> {
+        let mut ranges: Vec<_> = words
+            .iter()
+            .flat_map(|word| text.match_indices(word))
+            .map(|(at, found)| at..at + found.len())
+            .collect();
+        ranges.sort_by_key(|range| range.start);
+        ranges
+    }
+
+    fn ids(text: &str) -> Vec<Range<usize>> {
+        all_of(text, &[ID, ID_2])
+    }
+
+    fn mails(text: &str) -> Vec<Range<usize>> {
+        all_of(text, &[MAIL])
+    }
+
+    const TEST_FINDERS: &[(Kind, Finder)] = &[(Kind::Email, mails), (Kind::Tckn, ids)];
+
+    fn session() -> Session {
+        Session::with_finders(TEST_FINDERS)
+    }
+
+    fn name(session: &Session, label: &str, n: usize) -> String {
+        format!("[[{label}_{n}_{}]]", session.nonce)
+    }
+
+    #[test]
+    fn same_value_keeps_its_placeholder() {
+        let mut s = session();
+        let first = s.mask(&format!("{ID}, {MAIL}, {ID_2}, {ID}"));
+        let (a, b) = (name(&s, TCKN, 1), name(&s, TCKN, 2));
+        let mail = name(&s, EMAIL, 1);
+        assert_eq!(first, format!("{a}, {mail}, {b}, {a}"));
+        assert_eq!(s.mask(&format!("yine {ID_2}")), format!("yine {b}"));
+        assert_eq!(s.mask(&format!("{ID}, {MAIL}, {ID_2}, {ID}")), first);
+    }
+
+    #[test]
+    fn restoring_is_exact() {
+        let mut s = session();
+        for text in [
+            String::new(),
+            "düz metin [[ ] [ ][".to_owned(),
+            format!("{ID}{ID_2}{MAIL}"),
+            format!("şğü [{ID}] [[{ID}]] [[TCKN_{ID}"),
+        ] {
+            let masked = s.mask(&text);
+            assert!(!masked.contains(ID) && !masked.contains(MAIL));
+            assert_eq!(s.restore(&masked), text);
+        }
+    }
+
+    #[test]
+    fn placeholders_from_elsewhere_are_not_filled_in() {
+        let mut s = session();
+        s.mask(ID);
+        let text = "[TCKN_1] [[TCKN_1]] [[TCKN_1_zzzz]] {{TCKN_1}} [[TCKN_99999999999_x]]";
+        assert_eq!(s.mask(text), text);
+        assert_eq!(s.restore(text), text);
+    }
+
+    #[test]
+    fn document_text_that_guesses_a_placeholder_stays_itself() {
+        let mut s = session();
+        s.mask(ID);
+        // One that exists, and one that will only exist later.
+        let guess = format!("{} [{}", name(&s, TCKN, 1), name(&s, TCKN, 2));
+        let masked = s.mask(&guess);
+        s.mask(ID_2);
+        assert_eq!(
+            masked,
+            format!("{} [{}", name(&s, LITERAL, 1), name(&s, LITERAL, 2))
+        );
+        assert_eq!(s.restore(&masked), guess);
+    }
+
+    #[test]
+    fn unknown_placeholders_stay() {
+        let mut s = session();
+        s.mask(ID);
+        let unknown = format!("{} [{}", name(&s, TCKN, 2), name(&s, IBAN, 1));
+        assert_eq!(s.restore(&unknown), unknown);
+    }
+
+    #[test]
+    fn sessions_do_not_share_values() {
+        let mut first = session();
+        let mut other = session();
+        // Nonces are random, so make sure these two differ.
+        while other.nonce == first.nonce {
+            other = session();
+        }
+        let masked = first.mask(ID);
+        other.mask(ID_2);
+        assert_eq!(other.restore(&masked), masked);
+    }
+
+    #[test]
+    fn earlier_finders_win_overlaps() {
+        fn wide(text: &str) -> Vec<Range<usize>> {
+            all_of(text, &["abcd"])
+        }
+        fn narrow(text: &str) -> Vec<Range<usize>> {
+            all_of(text, &["cdef", "bc", "gh"])
+        }
+        let mut s = Session::with_finders(&[(Kind::Iban, wide), (Kind::Phone, narrow)]);
+        let masked = s.mask("abcdef gh");
+        assert_eq!(
+            masked,
+            format!("{}ef {}", name(&s, IBAN, 1), name(&s, PHONE, 1))
+        );
+        let mut s = Session::with_finders(&[(Kind::Phone, narrow), (Kind::Iban, wide)]);
+        assert_eq!(s.mask("abcd"), format!("a{}d", name(&s, PHONE, 1)));
+    }
+
+    #[test]
+    fn faulty_ranges_do_not_panic() {
+        #[allow(clippy::single_range_in_vec_init)]
+        fn broken(_: &str) -> Vec<Range<usize>> {
+            vec![1..99]
+        }
+        let mut s = Session::with_finders(&[(Kind::Phone, broken)]);
+        let masked = s.mask("şş");
+        assert_eq!(s.restore(&masked), "şş");
+    }
+
+    #[test]
+    fn json_is_restored_at_every_depth() {
+        let mut s = session();
+        let a = s.mask(ID);
+        let mail = s.mask(MAIL);
+        let mut value = json!({
+            "path": format!("kayıt-{a}.txt"),
+            "rows": [[a.clone(), 3, null, true], { a.clone(): mail }],
+        });
+        s.restore_json(&mut value);
+        assert_eq!(
+            value,
+            json!({
+                "path": format!("kayıt-{ID}.txt"),
+                "rows": [[ID, 3, null, true], { ID: MAIL }],
+            })
+        );
+    }
+
+    fn stream(s: &Session, chunks: &[&str]) -> String {
+        let mut restorer = StreamRestorer::new();
+        let mut out: String = chunks.iter().map(|c| restorer.push(s, c)).collect();
+        out.push_str(&restorer.finish(s));
+        out
+    }
+
+    #[test]
+    fn every_split_restores_like_the_whole_text() {
+        let mut s = session();
+        let masked = s.mask(&format!("ö {ID} [x] [[{MAIL}{ID_2}]] son"));
+        let text = format!(
+            "{masked} [{} [[TCKN_9 {} [[TC",
+            name(&s, TCKN, 1),
+            name(&s, IBAN, 1)
+        );
+        let whole = s.restore(&text);
+        let cuts: Vec<usize> = (0..=text.len())
+            .filter(|&at| text.is_char_boundary(at))
+            .collect();
+        for (i, &a) in cuts.iter().enumerate() {
+            for &b in &cuts[i..] {
+                let chunks = [&text[..a], &text[a..b], &text[b..]];
+                assert_eq!(stream(&s, &chunks), whole, "cut at {a} and {b}");
+            }
+        }
+        let chars: Vec<String> = text.chars().map(String::from).collect();
+        let chars: Vec<&str> = chars.iter().map(String::as_str).collect();
+        assert_eq!(stream(&s, &chars), whole);
+    }
+
+    #[test]
+    fn only_a_possible_placeholder_is_held_back() {
+        let mut s = session();
+        let placeholder = s.mask(ID);
+        let mut restorer = StreamRestorer::new();
+        for end in 1..placeholder.len() {
+            let mut restorer = StreamRestorer::new();
+            assert_eq!(restorer.push(&s, &placeholder[..end]), "", "{end}");
+            assert_eq!(restorer.finish(&s), &placeholder[..end]);
+        }
+        for text in ["a[0] = b", "[[not", "[[TCKN_x", "[[TCKN_1_-", "[link]"] {
+            assert_eq!(restorer.push(&s, text), text);
+        }
+        assert_eq!(restorer.push(&s, "son ["), "son ");
+        assert_eq!(restorer.push(&s, "1]"), "[1]");
+        assert_eq!(restorer.push(&s, &placeholder), ID);
+    }
+
+    #[test]
+    fn a_session_without_values_holds_nothing_back() {
+        let s = session();
+        let mut restorer = StreamRestorer::new();
+        assert_eq!(restorer.push(&s, "[["), "[[");
+    }
+
+    #[test]
+    fn debug_output_shows_no_values() {
+        let mut s = session();
+        s.mask(&format!("{ID} {MAIL}"));
+        let shown = format!("{s:?} {s:#?}");
+        for secret in [ID, MAIL, s.nonce.as_str()] {
+            assert!(!shown.contains(secret));
+        }
+        assert!(shown.contains("masked_values: 2"));
+    }
+}

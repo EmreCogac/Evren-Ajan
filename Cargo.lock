@@ -480,6 +480,10 @@ dependencies = [
 [[package]]
 name = "evren-masking"
 version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "zeroize",
+]
 
 [[package]]
 name = "evren-mcp-office"
