@@ -6,7 +6,7 @@ use evren_policy::approval::{ApprovalDenied, ApprovalLevel};
 use serde_json::Value;
 use thiserror::Error;
 
-use crate::message::ToolOutput;
+use crate::{message::ToolOutput, paths::PathError};
 
 /// Failure of a single tool call. Variants carry no payload so raw arguments
 /// or file content cannot leak through errors.
@@ -18,6 +18,12 @@ pub enum ToolError {
     InvalidArguments,
     #[error("Araç işlemi tamamlayamadı.")]
     ExecutionFailed,
+    /// The path was refused or could not be used.
+    #[error(transparent)]
+    Path(#[from] PathError),
+    /// A fixed explanation for the user and the model.
+    #[error("{0}")]
+    Refused(&'static str),
     /// Raised by the registry, never by a tool.
     #[error(transparent)]
     NotApproved(#[from] ApprovalDenied),
@@ -44,6 +50,12 @@ pub trait Tool: Send + Sync {
     fn parameters(&self) -> Value;
 
     fn approval_level(&self) -> ApprovalLevel;
+
+    /// What the call would act on, for the approval prompt. It must be derived
+    /// from the arguments by the same rules `execute` uses.
+    fn target(&self, _arguments: &Value) -> Result<String, ToolError> {
+        Ok(self.name().to_owned())
+    }
 
     fn execute<'a>(&'a self, arguments: &'a Value) -> ToolFuture<'a>;
 }

@@ -139,6 +139,11 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T0.8
   - Bitti sayılır: Sınır aşılınca çıktı kırpılıyor ve kırpıldığı belirtiliyor; UTF-8 karakteri bölünmüyor; tam çıktı diske yazılmıyor; testli.
 
+- [x] **T1.35** — `serde_json` güvenlik uyarılarını gider (RUSTSEC-2026-0649, -0650, -0659) — Ajan: claude-code/sonnet-5.6 · 2026-12-24 · 1c816d4905dda6f1dd88e5350a156878d9be78c4
+  - Yer: `Cargo.lock`
+  - Bağımlı: T0.8
+  - Bitti sayılır: `serde_json` 1.0.157 veya üstü; `cargo audit` açık bildirmiyor; `main` CI yeşil.
+
 ### Normal
 
 - [x] **T1.6** — Hata tipleri: karar `error.code` üzerinden, `Retry-After` ayrıştırma — Ajan: opencode/deepseek-v4.1-flash · 2026-12-06 · 684f4307136b9df08bf68e86fedc617526fd707e
@@ -166,12 +171,12 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T1.17
   - Bitti sayılır: Her araç onay seviyesi belirtmeden kaydedilemiyor; araç tanımları her seferinde aynı sırada ve aynı baytlarla serileştiriliyor; testli.
 
-- [ ] **T1.11** — Okuma araçları: dosya listele, dosya oku
+- [x] **T1.11** — Okuma araçları: dosya listele, dosya oku — Ajan: claude-code/sonnet-5.6 · 2026-12-24 · fa74fe337b2844081199eeb8a4393436610e4ccc
   - Yer: `crates/core/src/tools/`
   - Bağımlı: T1.10, T1.18, T1.23, T1.31, T1.33
   - Bitti sayılır: Onay seviyesi "okuma"; klasör dışına erişim reddediliyor; büyük ve ikili dosyalar anlaşılır Türkçe hatayla ele alınıyor; her işlem denetim kaydına yazılıyor; testli.
 
-- [ ] **T1.12** — Dosya anlık görüntüsü ve değişiklikleri geri alma
+- [x] **T1.12** — Dosya anlık görüntüsü ve değişiklikleri geri alma — Ajan: claude-code/sonnet-5.6 · 2026-12-24 · baa07d86838e2b6182ac581447f5a7d30ab47fac
   - Yer: `crates/core/src/snapshot.rs`
   - Bağımlı: T1.23
   - Bitti sayılır: Değiştirme ve yeni dosya oluşturma geri alınabiliyor; anlık görüntü alınamazsa yazma engelleniyor; testli.
@@ -203,7 +208,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T1.14
   - Bitti sayılır: Liste dışı istek ağa çıkmadan reddediliyor; yönlendirmeler de denetleniyor; güvenli modda yalnızca EVREN'e HTTPS; `reqwest` rustls; alt alan adı ve URL hileleri testli.
 
-- [~] **T1.16** — Kurumsal proxy ve özel CA sertifikası desteği — Ajan: claude-code/sonnet-5.5 · 2026-12-06
+- [~] **T1.16** — Kurumsal proxy ve özel CA sertifikası desteği — Ajan: claude-code/sonnet-5.6 · 2026-12-24
   - Yer: `crates/policy/src/http.rs`, `crates/policy/src/config.rs`
   - Bağımlı: T1.15
   - Bitti sayılır: Proxy ve CA ayardan okunuyor; sertifika doğrulamasını kapatan seçenek yok; proxy parolası loglanmıyor; allowlist proxy ile de geçerli; testli.
@@ -238,12 +243,12 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T1.7
   - Bitti sayılır: Kaydet, oku, sil çalışıyor; anahtar zinciri yoksa düz dosyaya düşülmüyor, Türkçe hata veriliyor; testler gerçek anahtar zincirine yazmıyor.
 
-- [~] **T1.23** — Çalışma klasörü sınırı (güvenli yol çözümleme) — Ajan: claude-code/sonnet-5.5 · 2026-12-06
+- [x] **T1.23** — Çalışma klasörü sınırı (güvenli yol çözümleme) — Ajan: claude-code/sonnet-5.6 · 2026-12-24 · 9eb0dafae8f76c1815c583ff7e84288c0b5fb641
   - Yer: `crates/core/src/paths.rs`
   - Bağımlı: T0.8
   - Bitti sayılır: `..`, mutlak yol, sembolik bağlantı / junction ve Windows özel yolları (UNC, aygıt adları) ile klasör dışına çıkılamıyor; Windows ve Linux için testli.
 
-- [ ] **T1.24** — Yazma araçları: dosya yaz, dosya düzenle
+- [x] **T1.24** — Yazma araçları: dosya yaz, dosya düzenle — Ajan: claude-code/sonnet-5.6 · 2026-12-24 · 433d4df297208ff8c12ffe562c9b9f133e117caf
   - Yer: `crates/core/src/tools/`
   - Bağımlı: T1.11, T1.12, T1.17, T1.18
   - Bitti sayılır: Onaysız yazma mümkün değil; yazmadan önce anlık görüntü alınıyor; klasör dışı reddediliyor; denetim kaydında içerik yok; testli.

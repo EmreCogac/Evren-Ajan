@@ -14,3 +14,11 @@ thiserror = "2"
 [dev-dependencies]
 serde_json = { version = "1", features = ["preserve_order"] }
 tokio = { version = "1", features = ["macros", "rt"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+rustix = { version = "1", default-features = false, features = ["fs", "std"] }
+
+[target.'cfg(windows)'.dependencies]
+winapi-util = "0.1"
+cap-std = "=4.0.3"
+cap-fs-ext = "=4.0.3"
