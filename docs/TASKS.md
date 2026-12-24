@@ -408,7 +408,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T1.29
   - Bitti sayılır: Boyut ve açılmış boyut sınırı (zip bombası), XML dış varlıkları kapalı, makrolar asla çalıştırılmıyor; kötü örneklerle testli.
 
-- [ ] **T2.19** — Taranmış PDF için EVREN `/v1/ocr`
+- [~] **T2.19** — Taranmış PDF için EVREN `/v1/ocr` — Ajan: claude-code/sonnet-5.6 · 2026-12-25
   - Yer: `crates/evren-client/src/ocr.rs`, `crates/mcp-office/src/pdf.rs`
   - Bağımlı: T2.12, T2.15
   - Bitti sayılır: Görüntü maskelenemediği için her gönderimde açık uyarı ve onay; yalnızca base64 data URI; `policy` istemcisi; `wiremock` ile testli.
