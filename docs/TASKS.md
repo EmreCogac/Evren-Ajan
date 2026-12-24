@@ -268,7 +268,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T1.4, T1.13, T1.19, T1.22
   - Bitti sayılır: Anahtar ekranda görünmüyor; yanlış anahtar türünde Türkçe uyarı; şartlar yalnızca kullanıcı açıkça onaylarsa kabul ediliyor; `wiremock` ile testli.
 
-- [~] **T1.36** — Şifreli geçmiş deposu: inceleme bulgularının düzeltilmesi — Ajan: claude-code/sonnet-5.6 · 2026-12-25
+- [x] **T1.36** — Şifreli geçmiş deposu: inceleme bulgularının düzeltilmesi — Ajan: claude-code/sonnet-5.6 · 2026-12-25 · 6df7246c7add529cb6a8509eb68b44dfd14d5943
   - Yer: `crates/core/src/history.rs`, `crates/evren-client/src/keystore.rs`
   - Bağımlı: T1.26
   - Bitti sayılır: İki klasöre aynı anda ilk kayıtta ikisi de açılabiliyor (her deponun kendi anahtarı var); anahtar bozuk veya kayıpsa mesaj geçmiş anahtarından söz ediyor ve depo sıfırlanabiliyor; silme, oturumun yarım kalmış geçici dosyasını da kaldırıyor; eski dosyanın geri konabilmesi sınırı belgelenmiş; testli.
