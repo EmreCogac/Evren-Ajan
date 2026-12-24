@@ -9,6 +9,7 @@ use serde_json::Value;
 use crate::{paths::Workspace, tool::ToolError};
 
 pub mod read;
+pub mod write;
 
 /// Logged in place of a path that the workspace rules refused, so that nothing
 /// the model made up reaches the log.
