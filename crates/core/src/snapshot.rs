@@ -103,7 +103,19 @@ impl Snapshots {
         let target = self.workspace.resolve(path, Existence::MayBeNew)?;
         let before = match self.current(&target)? {
             Some(previous) => {
-                self.workspace.replace_file(&target, content)?;
+                if let Err(error) = self.workspace.replace_file(&target, content) {
+                    // Keep the only good copy, so that undo can try once more.
+                    if error == PathError::Damaged
+                        && let Ok(Some(after)) = self.current(&target)
+                    {
+                        self.changes.push(Change {
+                            target,
+                            before: Before::Content(previous),
+                            after,
+                        });
+                    }
+                    return Err(error.into());
+                }
                 Before::Content(previous)
             }
             None => Before::Missing(self.workspace.create_file(&target, content)?),
