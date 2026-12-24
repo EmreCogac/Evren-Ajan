@@ -176,7 +176,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T1.10, T1.18, T1.23, T1.31, T1.33
   - Bitti sayılır: Onay seviyesi "okuma"; klasör dışına erişim reddediliyor; büyük ve ikili dosyalar anlaşılır Türkçe hatayla ele alınıyor; her işlem denetim kaydına yazılıyor; testli.
 
-- [ ] **T1.12** — Dosya anlık görüntüsü ve değişiklikleri geri alma
+- [~] **T1.12** — Dosya anlık görüntüsü ve değişiklikleri geri alma — Ajan: claude-code/sonnet-5.6 · 2026-12-24
   - Yer: `crates/core/src/snapshot.rs`
   - Bağımlı: T1.23
   - Bitti sayılır: Değiştirme ve yeni dosya oluşturma geri alınabiliyor; anlık görüntü alınamazsa yazma engelleniyor; testli.
