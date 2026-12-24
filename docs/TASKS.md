@@ -258,7 +258,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T1.5, T1.9, T1.10, T1.17, T1.18, T1.21
   - Bitti sayılır: Sahte model ile uçtan uca test; reddedilen araç çalışmıyor ve modele bildiriliyor; tur sınırı var; sistem istemi ve araç tanımları turlar arasında aynı.
 
-- [~] **T1.26** — Oturum geçmişi: yerel ve şifreli — Ajan: claude-code/sonnet-5.5 · 2026-12-07
+- [~] **T1.26** — Oturum geçmişi: yerel ve şifreli — Ajan: claude-code/sonnet-5.6 · 2026-12-25
   - Yer: `crates/core/src/history.rs`
   - Bağımlı: T1.10, T1.22
   - Bitti sayılır: Diskte düz metin yok (testle doğrulanmış); şifre anahtarı anahtar zincirinde; kurcalanmış dosya reddediliyor; kullanılan şifreleme kütüphanesi gerekçesiyle belirtilmiş.
