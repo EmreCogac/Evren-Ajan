@@ -388,7 +388,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T2.13
   - Bitti sayılır: Varsayılan açık; yönetici kilidi kazanıyor; bozuk ayarda açık kalıyor; testli.
 
-- [ ] **T2.15** — Modele giden tüm metinleri maskeleme katmanından geçirme
+- [~] **T2.15** — Modele giden tüm metinleri maskeleme katmanından geçirme — Ajan: claude-code/sonnet-5.6 · 2026-12-25
   - Yer: `crates/core`, `crates/masking`
   - Bağımlı: T2.13, T2.14
   - Bitti sayılır: Kullanıcı mesajı, araç sonucu ve geçmiş maskeli gidiyor; araç argümanları dosyaya yazılmadan çözülüyor; giden istek gövdesi `wiremock` ile denetleniyor.
