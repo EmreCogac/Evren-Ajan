@@ -288,9 +288,19 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T1.25, T1.26
   - Bitti sayılır: Kullanıcı durdurunca akış ve araçlar kesiliyor; yeniden açılışta yarım çağrılar "kesildi" işaretleniyor ve asla otomatik tekrar çalıştırılmıyor; testli.
 
+- [~] **T1.37** — Dosya değiştirmede izinlerin, akışların ve gerçek adın korunması — Ajan: claude-code/sonnet-5.6 · 2026-12-25
+  - Yer: `crates/core/src/paths.rs`, `crates/core/src/paths/`
+  - Bağımlı: T1.23, T1.24
+  - Bitti sayılır: Windows'ta özel erişim izinleri ve `Zone.Identifier` akışı, Linux'ta izin, grup ve ek öznitelikler düzenlemede ve geri almada korunuyor; korunamıyorsa dosya değiştirilmeden Türkçe uyarı veriliyor. Geçici dosya hiçbir an özgün dosyadan daha açık değil. Kısa ad (8.3) veya farklı büyük/küçük harfle verilen ad dosyayı yeniden adlandırmıyor; testli.
+
+- [~] **T1.38** — Onay önizlemesi ve denetim kaydındaki eksikler (Faz 1 güvenlik incelemesi) — Ajan: claude-code/sonnet-5.6 · 2026-12-25
+  - Yer: `crates/cli/src/chat.rs`, `crates/cli/src/console.rs`, `crates/core/src/registry.rs`, `crates/core/src/tools/write.rs`
+  - Bağımlı: T1.28
+  - Bitti sayılır: Yazılacak metnin tamamı gösterilmeden onay alınmıyor; gizli karakterler görünür; üzerine yazma ile yeni dosya ayırt ediliyor. Reddedilen işlemler, geri alınan dosya, kayıt silme ve şart onayı içeriksiz denetim kaydında. Sohbette şartlar değişirse kullanıcı yönlendiriliyor; Ctrl+C yalnızca yanıtı durduruyor; testli.
+
 - [~] **T1.29** — Faz 1 kapanışı: uçtan uca doğrulama ve belge güncellemesi — Ajan: claude-code/opus-5.6 · 2026-12-25
   - Yer: `docs/PLAN.md`, `AGENTS.md`, `docs/TASKS.md`
-  - Bağımlı: T1.1, T1.2, T1.3, T1.4, T1.5, T1.6, T1.7, T1.8, T1.9, T1.10, T1.11, T1.12, T1.13, T1.14, T1.15, T1.16, T1.17, T1.18, T1.19, T1.20, T1.21, T1.22, T1.23, T1.24, T1.25, T1.26, T1.27, T1.28, T1.30, T1.31, T1.32, T1.33, T1.34, T1.35, T1.36
+  - Bağımlı: T1.1, T1.2, T1.3, T1.4, T1.5, T1.6, T1.7, T1.8, T1.9, T1.10, T1.11, T1.12, T1.13, T1.14, T1.15, T1.16, T1.17, T1.18, T1.19, T1.20, T1.21, T1.22, T1.23, T1.24, T1.25, T1.26, T1.27, T1.28, T1.30, T1.31, T1.32, T1.33, T1.34, T1.35, T1.36, T1.37, T1.38
   - Bitti sayılır: `PLAN.md`'deki Faz 1 "bitti sayılır" maddeleri tek tek gösterilmiş (gerçek EVREN denemesini kullanıcı kendi anahtarıyla yapar); CI yeşil; faz güvenlik gözden geçirmesi yapılmış; faz tablosu güncel; Faz 2 görevleri gözden geçirilmiş; insan onayı verilmiş.
 
 ---
@@ -491,6 +501,11 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T3.9, T3.15
   - Bitti sayılır: Son değişiklik hangi dosya olduğu gösterilerek tek tıkla geri alınıyor; testli.
 
+- [ ] **T3.22** — Kurum proxy'si için kullanıcı adı ve parola girişi
+  - Yer: `app/src/`, `crates/policy/src/http.rs`, `crates/evren-client/src/client.rs`
+  - Bağımlı: T3.13
+  - Bitti sayılır: Kimlik doğrulama isteyen proxy'de bilgiler gizli alandan alınıyor, yalnızca anahtar zincirinde duruyor ve yalnızca `https` proxy'ye gidiyor; hata ayrı ve anlaşılır; testli.
+
 - [ ] **T3.20** — "Ajan benim hakkımda ne biliyor?" ekranı
   - Yer: `app/src/screens/`
   - Bağımlı: T3.13, T2.22
@@ -535,7 +550,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
 
 - [ ] **T3.19** — Faz 3 kapanışı: doğrulama, güvenlik gözden geçirmesi, belge güncellemesi
   - Yer: `docs/PLAN.md`, `AGENTS.md`, `docs/TASKS.md`
-  - Bağımlı: T3.1, T3.2, T3.3, T3.4, T3.5, T3.6, T3.7, T3.8, T3.9, T3.10, T3.11, T3.12, T3.13, T3.14, T3.15, T3.16, T3.17, T3.18, T3.20, T3.21
+  - Bağımlı: T3.1, T3.2, T3.3, T3.4, T3.5, T3.6, T3.7, T3.8, T3.9, T3.10, T3.11, T3.12, T3.13, T3.14, T3.15, T3.16, T3.17, T3.18, T3.20, T3.21, T3.22
   - Bitti sayılır: Teknik olmayan bir test kullanıcısı yardım almadan kurulumu bitirip bir Excel işi yaptırmış. CI yeşil; yeni ağ çağrısı, araç ve bağımlılıklar gözden geçirilmiş; faz tablosu güncel; Faz 4 görevleri gözden geçirilmiş; insan onayı verilmiş.
 
 ---
