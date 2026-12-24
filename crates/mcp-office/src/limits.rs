@@ -101,10 +101,10 @@ pub enum LimitError {
     Unsupported,
     #[error(
         "Eski biçimli (.xls, .doc) dosyalar açılamıyor. Dosyayı .xlsx veya .docx olarak \
-         kaydedin; şifresi varsa kaydederken kaldırın."
+         kaydet; şifresi varsa kaydederken kaldır."
     )]
     LegacyFormat,
-    #[error("Dosya şifreli. Şifreyi kaldırıp kaydettikten sonra tekrar deneyin.")]
+    #[error("Dosya şifreli. Şifreyi kaldırıp kaydettikten sonra tekrar dene.")]
     Encrypted,
     #[error("Dosya bozuk veya yarım görünüyor, bu yüzden açılmadı.")]
     Corrupt,
@@ -724,7 +724,7 @@ pub enum RunError {
     Failed,
     #[error("Dosyayı okumak çok uzun sürdüğü için vazgeçildi.")]
     TimedOut,
-    #[error("Önceki dosyalar hâlâ işleniyor. Biraz bekleyin veya uygulamayı yeniden başlatın.")]
+    #[error("Önceki dosyalar hâlâ işleniyor. Biraz bekle veya uygulamayı yeniden başlat.")]
     Busy,
 }
 
