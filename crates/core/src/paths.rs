@@ -105,17 +105,22 @@
 //!   must be allowed to read each of them; otherwise opening fails. While a
 //!   workspace is open, its root and the folders above it cannot be renamed.
 //! - Linux: opening a regular file may update its access time.
-//! - Creating, renaming and deleting are not part of this module. They must
-//!   be built on handle-relative operations (a later task) and must not use
-//!   [`Workspace::root`] or any path built from it.
+//! - Creating, replacing and deleting use the same handle-relative walk. A
+//!   replacement is written to a temporary file in the same folder and renamed
+//!   over the target, so a crash leaves either the old or the new content. A
+//!   name swapped for a link just before the rename is replaced itself; what
+//!   it points to is not touched.
 
 use std::{
     ffi::{OsStr, OsString},
     fmt,
     fs::{self, File},
-    io,
+    io::{self, Write},
     path::{Component, Path, PathBuf},
-    sync::Arc,
+    sync::{
+        Arc,
+        atomic::{AtomicU32, Ordering},
+    },
 };
 
 use thiserror::Error;
@@ -182,6 +187,8 @@ pub enum PathError {
     HardLink,
     #[error("Dosya denetlenirken değişti. İşlemi yeniden dene.")]
     Changed,
+    #[error("Bu adda bir dosya veya klasör zaten var.")]
+    AlreadyExists,
     #[error(
         "Bu bilgisayarda çalışma klasörü sınırı güvenli biçimde uygulanamıyor, bu yüzden \
          dosyalara erişilmiyor. İşletim sistemini güncelle veya BT birimine bildir."
@@ -352,6 +359,81 @@ impl Workspace {
         self.handle.open_file(&names, access)
     }
 
+    /// Creates a new file holding `content`, creating missing parent folders.
+    /// Returns the folders that were created, outermost first.
+    pub fn create_file(
+        &self,
+        target: &ResolvedPath,
+        content: &[u8],
+    ) -> Result<Vec<ResolvedPath>, PathError> {
+        let names = parse_relative(&target.relative)?;
+        let Some((last, parents)) = names.split_last() else {
+            return Err(PathError::SpecialFile);
+        };
+        let mut created = Vec::new();
+        for depth in 1..=parents.len() {
+            if self.handle.create_dir(&parents[..depth])? {
+                created.push(ResolvedPath {
+                    relative: relative_text(&parents[..depth]),
+                    kind: Some(EntryKind::Directory),
+                });
+            }
+        }
+        let mut file = self.handle.create_new(parents, last)?;
+        if let Err(error) = write_all_synced(&mut file, content) {
+            drop(file);
+            let _ = self.handle.remove_file(parents, last);
+            return Err(error);
+        }
+        Ok(created)
+    }
+
+    /// Atomically replaces the content of an existing regular file.
+    pub fn replace_file(&self, target: &ResolvedPath, content: &[u8]) -> Result<(), PathError> {
+        static NEXT: AtomicU32 = AtomicU32::new(0);
+        let names = parse_relative(&target.relative)?;
+        // Refuses links, hard links and special files before anything changes.
+        let existing = self.open_file(target, FileAccess::ReadWrite)?;
+        let permissions = existing.metadata().map_err(write_error)?.permissions();
+        drop(existing);
+        let Some((last, parents)) = names.split_last() else {
+            return Err(PathError::SpecialFile);
+        };
+
+        let temporary = format!(
+            ".evren-tmp-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        );
+        let mut file = self.handle.create_new(parents, &temporary)?;
+        let written = write_all_synced(&mut file, content)
+            .and_then(|()| file.set_permissions(permissions).map_err(write_error));
+        drop(file);
+        let result = written.and_then(|()| self.handle.rename(parents, &temporary, last));
+        if result.is_err() {
+            let _ = self.handle.remove_file(parents, &temporary);
+        }
+        result
+    }
+
+    /// Deletes a file. A link is never followed.
+    pub fn remove_file(&self, target: &ResolvedPath) -> Result<(), PathError> {
+        let names = parse_relative(&target.relative)?;
+        let Some((last, parents)) = names.split_last() else {
+            return Err(PathError::SpecialFile);
+        };
+        self.handle.remove_file(parents, last)
+    }
+
+    /// Deletes a folder that is empty.
+    pub fn remove_empty_dir(&self, target: &ResolvedPath) -> Result<(), PathError> {
+        let names = parse_relative(&target.relative)?;
+        let Some((last, parents)) = names.split_last() else {
+            return Err(PathError::SpecialFile);
+        };
+        self.handle.remove_dir(parents, last)
+    }
+
     /// Opens an existing folder of the workspace for listing.
     pub fn open_dir(&self, target: &ResolvedPath) -> Result<WorkspaceDir, PathError> {
         let names = parse_relative(&target.relative)?;
@@ -359,6 +441,16 @@ impl Workspace {
             inner: self.handle.open_dir(&names)?,
         })
     }
+}
+
+fn write_error(error: io::Error) -> PathError {
+    PathError::Io(error.kind())
+}
+
+fn write_all_synced(file: &mut File, content: &[u8]) -> Result<(), PathError> {
+    file.write_all(content)
+        .and_then(|()| file.sync_all())
+        .map_err(write_error)
 }
 
 fn relative_text(names: &[&str]) -> String {
@@ -692,10 +784,7 @@ fn is_reserved_device_name(name: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use std::{
-        process,
-        sync::atomic::{AtomicU32, Ordering},
-    };
+    use std::process;
 
     use super::*;
 
@@ -1204,6 +1293,82 @@ malformed line\n";
         assert!(!marks("/home/user"));
         assert!(!mount_table_marks_network("", Path::new("/home")));
         assert_eq!(unescape_mountinfo("a\\040b\\134c\\12"), "a b\\c\\12");
+    }
+
+    fn planned(workspace: &Workspace, input: &str) -> ResolvedPath {
+        workspace.resolve(input, Existence::MayBeNew).unwrap()
+    }
+
+    #[test]
+    fn creates_replaces_and_removes_inside_the_workspace() {
+        let scratch = Scratch::new();
+        let workspace = scratch.workspace();
+        let target = planned(&workspace, "yeni/alt/a.txt");
+
+        let created = workspace.create_file(&target, b"bir").unwrap();
+        let names: Vec<_> = created.iter().map(ResolvedPath::relative).collect();
+        assert_eq!(names, ["yeni", "yeni/alt"]);
+        assert_eq!(
+            workspace.create_file(&target, b"x").map(drop),
+            Err(PathError::AlreadyExists)
+        );
+
+        workspace.replace_file(&target, b"iki").unwrap();
+        assert_eq!(fs::read(scratch.ws_path("yeni/alt/a.txt")).unwrap(), b"iki");
+        // No temporary file is left behind.
+        assert_eq!(
+            fs::read_dir(scratch.ws_path("yeni/alt")).unwrap().count(),
+            1
+        );
+
+        assert!(workspace.remove_empty_dir(&created[1]).is_err());
+        workspace.remove_file(&target).unwrap();
+        workspace.remove_empty_dir(&created[1]).unwrap();
+        workspace.remove_empty_dir(&created[0]).unwrap();
+        assert_eq!(fs::read_dir(scratch.ws_path("")).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn writing_never_goes_through_a_folder_link() {
+        let mut scratch = Scratch::new();
+        scratch.dir("klasor");
+        let workspace = scratch.workspace();
+        let new_file = planned(&workspace, "klasor/yeni.txt");
+        let old_file = planned(&workspace, "klasor/secret.txt");
+
+        let folder = scratch.ws_path("klasor");
+        fs::remove_dir(&folder).unwrap();
+        make_dir_link(&folder, &scratch.outside());
+        scratch.track_link(folder);
+
+        let refused = Err(PathError::LinkNotAllowed);
+        assert_eq!(workspace.create_file(&new_file, b"x").map(drop), refused);
+        assert_eq!(workspace.replace_file(&old_file, b"x"), refused);
+        assert_eq!(workspace.remove_file(&old_file), refused);
+        assert!(!scratch.outside().join("yeni.txt").exists());
+        assert_eq!(
+            fs::read(scratch.outside().join("secret.txt")).unwrap(),
+            b"secret"
+        );
+    }
+
+    #[test]
+    fn a_hard_linked_file_is_not_replaced() {
+        let scratch = Scratch::new();
+        fs::hard_link(
+            scratch.outside().join("secret.txt"),
+            scratch.ws_path("dis.txt"),
+        )
+        .unwrap();
+        let workspace = scratch.workspace();
+        assert_eq!(
+            workspace.replace_file(&planned(&workspace, "dis.txt"), b"x"),
+            Err(PathError::HardLink)
+        );
+        assert_eq!(
+            fs::read(scratch.outside().join("secret.txt")).unwrap(),
+            b"secret"
+        );
     }
 
     #[test]

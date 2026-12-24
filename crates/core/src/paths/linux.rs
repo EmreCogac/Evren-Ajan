@@ -15,8 +15,8 @@ use std::{
 
 use rustix::{
     fs::{
-        AtFlags, Dir, FileType, Mode, OFlags, ResolveFlags, fcntl_getfl, fcntl_setfl, fstat, open,
-        openat2, statat,
+        AtFlags, Dir, FileType, Mode, OFlags, ResolveFlags, fcntl_getfl, fcntl_setfl, fstat,
+        mkdirat, open, openat2, renameat, statat, unlinkat,
     },
     io::Errno,
 };
@@ -115,20 +115,71 @@ impl Root {
         Ok(File::from(fd))
     }
 
-    pub(super) fn open_dir(&self, names: &[&str]) -> Result<Directory, PathError> {
-        let dir = if names.is_empty() {
-            self.dir.try_clone().map_err(io_error)?
-        } else {
-            openat2(
-                &self.dir,
-                names.join("/"),
-                OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC,
-                Mode::empty(),
-                STRICT,
-            )
-            .map_err(map_errno)?
+    /// The folder named by `names`, opened under the same strict rules.
+    fn folder(&self, names: &[&str]) -> Result<OwnedFd, PathError> {
+        if names.is_empty() {
+            return self.dir.try_clone().map_err(io_error);
+        }
+        openat2(
+            &self.dir,
+            names.join("/"),
+            OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC,
+            Mode::empty(),
+            STRICT,
+        )
+        .map_err(map_errno)
+    }
+
+    /// Creates the folder named by `names`, whose parents exist. `false` when
+    /// it was there already.
+    pub(super) fn create_dir(&self, names: &[&str]) -> Result<bool, PathError> {
+        let Some((last, parents)) = names.split_last() else {
+            return Ok(false);
         };
-        Ok(Directory { dir })
+        let parent = self.folder(parents)?;
+        match mkdirat(&parent, *last, Mode::from_raw_mode(0o755)) {
+            Ok(()) => Ok(true),
+            // What is there is checked when it is opened as the next parent.
+            Err(Errno::EXIST) => Ok(false),
+            Err(error) => Err(map_errno(error)),
+        }
+    }
+
+    pub(super) fn create_new(&self, parents: &[&str], name: &str) -> Result<File, PathError> {
+        let parent = self.folder(parents)?;
+        openat2(
+            &parent,
+            name,
+            OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::CLOEXEC,
+            Mode::from_raw_mode(0o644),
+            STRICT,
+        )
+        .map(File::from)
+        .map_err(|error| match error {
+            Errno::EXIST => PathError::AlreadyExists,
+            other => map_errno(other),
+        })
+    }
+
+    pub(super) fn rename(&self, parents: &[&str], from: &str, to: &str) -> Result<(), PathError> {
+        let parent = self.folder(parents)?;
+        renameat(&parent, from, &parent, to).map_err(map_errno)
+    }
+
+    pub(super) fn remove_file(&self, parents: &[&str], name: &str) -> Result<(), PathError> {
+        let parent = self.folder(parents)?;
+        unlinkat(&parent, name, AtFlags::empty()).map_err(map_errno)
+    }
+
+    pub(super) fn remove_dir(&self, parents: &[&str], name: &str) -> Result<(), PathError> {
+        let parent = self.folder(parents)?;
+        unlinkat(&parent, name, AtFlags::REMOVEDIR).map_err(map_errno)
+    }
+
+    pub(super) fn open_dir(&self, names: &[&str]) -> Result<Directory, PathError> {
+        Ok(Directory {
+            dir: self.folder(names)?,
+        })
     }
 }
 

@@ -26,6 +26,31 @@ impl Root {
         Err(PathError::Unsupported)
     }
 
+    pub(super) fn create_dir(&self, _names: &[&str]) -> Result<bool, PathError> {
+        Err(PathError::Unsupported)
+    }
+
+    pub(super) fn create_new(&self, _parents: &[&str], _name: &str) -> Result<File, PathError> {
+        Err(PathError::Unsupported)
+    }
+
+    pub(super) fn rename(
+        &self,
+        _parents: &[&str],
+        _from: &str,
+        _to: &str,
+    ) -> Result<(), PathError> {
+        Err(PathError::Unsupported)
+    }
+
+    pub(super) fn remove_file(&self, _parents: &[&str], _name: &str) -> Result<(), PathError> {
+        Err(PathError::Unsupported)
+    }
+
+    pub(super) fn remove_dir(&self, _parents: &[&str], _name: &str) -> Result<(), PathError> {
+        Err(PathError::Unsupported)
+    }
+
     pub(super) fn open_dir(&self, _names: &[&str]) -> Result<Directory, PathError> {
         Err(PathError::Unsupported)
     }

@@ -131,6 +131,56 @@ impl Root {
         Ok(file)
     }
 
+    /// Creates the folder named by `names`, whose parents exist. `false` when
+    /// it was there already.
+    pub(super) fn create_dir(&self, names: &[&str]) -> Result<bool, PathError> {
+        let Some((last, parents)) = names.split_last() else {
+            return Ok(false);
+        };
+        let parent = self.walk(parents)?.ok_or(PathError::NotFound)?;
+        if enter(&parent, last)?.is_some() {
+            return Ok(false);
+        }
+        match parent.create_dir(last) {
+            Ok(()) => Ok(true),
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => Ok(false),
+            Err(error) => Err(io_error(&error)),
+        }
+    }
+
+    pub(super) fn create_new(&self, parents: &[&str], name: &str) -> Result<File, PathError> {
+        let parent = self.walk(parents)?.ok_or(PathError::NotFound)?;
+        let mut options = OpenOptions::new();
+        options
+            .write(true)
+            .create_new(true)
+            .follow(FollowSymlinks::No);
+        match parent.open_with(name, &options) {
+            Ok(file) => Ok(file.into_std()),
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+                Err(PathError::AlreadyExists)
+            }
+            Err(error) => Err(io_error(&error)),
+        }
+    }
+
+    pub(super) fn rename(&self, parents: &[&str], from: &str, to: &str) -> Result<(), PathError> {
+        let parent = self.walk(parents)?.ok_or(PathError::NotFound)?;
+        parent
+            .rename(from, &parent, to)
+            .map_err(|error| io_error(&error))
+    }
+
+    pub(super) fn remove_file(&self, parents: &[&str], name: &str) -> Result<(), PathError> {
+        let parent = self.walk(parents)?.ok_or(PathError::NotFound)?;
+        parent.remove_file(name).map_err(|error| io_error(&error))
+    }
+
+    pub(super) fn remove_dir(&self, parents: &[&str], name: &str) -> Result<(), PathError> {
+        let parent = self.walk(parents)?.ok_or(PathError::NotFound)?;
+        parent.remove_dir(name).map_err(|error| io_error(&error))
+    }
+
     pub(super) fn open_dir(&self, names: &[&str]) -> Result<Directory, PathError> {
         let dir = self.walk(names)?.ok_or(PathError::NotFound)?;
         Ok(Directory { dir })
