@@ -191,7 +191,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T0.8
   - Bitti sayılır: Okunup yazılan dosyanın kodlaması ve satır sonu değişmiyor; Türkçe karakterler testli; tanınmayan kodlamada dosya bozulmadan Türkçe hata veriliyor.
 
-- [~] **T1.34** — Türkçe araç çağrısı test seti ve ölçüm aracı — Ajan: claude-code/sonnet-5.5 · 2026-12-07
+- [~] **T1.34** — Türkçe araç çağrısı test seti ve ölçüm aracı — Ajan: claude-code/sonnet-5.6 · 2026-12-25
   - Yer: `crates/cli/src/eval/`, `docs/`
   - Bağımlı: T1.9, T1.20, T1.22
   - Bitti sayılır: Senaryolar sahte veri içeriyor; otomatik testler `wiremock` kullanıyor; gerçek ölçümü yalnızca kullanıcı kendi anahtarıyla elle başlatıyor; model bazında sonuç raporu üretiliyor.
@@ -288,7 +288,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T1.25, T1.26
   - Bitti sayılır: Kullanıcı durdurunca akış ve araçlar kesiliyor; yeniden açılışta yarım çağrılar "kesildi" işaretleniyor ve asla otomatik tekrar çalıştırılmıyor; testli.
 
-- [ ] **T1.29** — Faz 1 kapanışı: uçtan uca doğrulama ve belge güncellemesi
+- [~] **T1.29** — Faz 1 kapanışı: uçtan uca doğrulama ve belge güncellemesi — Ajan: claude-code/opus-5.6 · 2026-12-25
   - Yer: `docs/PLAN.md`, `AGENTS.md`, `docs/TASKS.md`
   - Bağımlı: T1.1, T1.2, T1.3, T1.4, T1.5, T1.6, T1.7, T1.8, T1.9, T1.10, T1.11, T1.12, T1.13, T1.14, T1.15, T1.16, T1.17, T1.18, T1.19, T1.20, T1.21, T1.22, T1.23, T1.24, T1.25, T1.26, T1.27, T1.28, T1.30, T1.31, T1.32, T1.33, T1.34, T1.35, T1.36
   - Bitti sayılır: `PLAN.md`'deki Faz 1 "bitti sayılır" maddeleri tek tek gösterilmiş (gerçek EVREN denemesini kullanıcı kendi anahtarıyla yapar); CI yeşil; faz güvenlik gözden geçirmesi yapılmış; faz tablosu güncel; Faz 2 görevleri gözden geçirilmiş; insan onayı verilmiş.
@@ -299,29 +299,29 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
 
 ### Kolay
 
-- [ ] **T2.1** — TC kimlik no bulucu (sağlama algoritmasıyla)
+- [~] **T2.1** — TC kimlik no bulucu (sağlama algoritmasıyla) — Ajan: claude-code/haiku-5.5 · 2026-12-25
   - Yer: `crates/masking/src/tckn.rs`
   - Bağımlı: T1.29
   - Bitti sayılır: Geçerli numaralar bulunuyor, sağlaması tutmayanlar atlanıyor; yalnızca üretilmiş sahte veriyle testli.
 
-- [ ] **T2.2** — IBAN bulucu (mod-97)
+- [~] **T2.2** — IBAN bulucu (mod-97) — Ajan: claude-code/haiku-5.5 · 2026-12-25
   - Yer: `crates/masking/src/iban.rs`
   - Bağımlı: T1.29
   - Bitti sayılır: Boşluklu ve bitişik yazım testli; mod-97 tutmayan dizi eşleşmiyor.
 
-- [ ] **T2.3** — Telefon numarası bulucu
+- [~] **T2.3** — Telefon numarası bulucu — Ajan: claude-code/haiku-5.5 · 2026-12-25
   - Yer: `crates/masking/src/phone.rs`
   - Bağımlı: T1.29
   - Bitti sayılır: Yaygın Türkiye yazımları testli; TC kimlik no ve tutarlar telefon sanılmıyor.
 
-- [ ] **T2.4** — E-posta bulucu
+- [~] **T2.4** — E-posta bulucu — Ajan: claude-code/haiku-5.5 · 2026-12-25
   - Yer: `crates/masking/src/email.rs`
   - Bağımlı: T1.29
   - Bitti sayılır: Türkçe metin içinde noktalama ile biten adresler testli.
 
 ### Normal
 
-- [ ] **T2.5** — Sahte verili örnek ofis dosyaları (xlsx, ods, docx, pdf)
+- [~] **T2.5** — Sahte verili örnek ofis dosyaları (xlsx, ods, docx, pdf) — Ajan: claude-code/sonnet-5.6 · 2026-12-25
   - Yer: `crates/mcp-office/tests/fixtures/`
   - Bağımlı: T1.29
   - Bitti sayılır: Dosyalarda gerçek kişisel veri yok; Türkçe karakter, formül ve çok sayfa örnekleri var; bir test hepsini buluyor.
@@ -368,7 +368,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
 
 ### Orta
 
-- [ ] **T2.13** — Maskeleme motoru: maskele ve yanıtta geri çöz
+- [~] **T2.13** — Maskeleme motoru: maskele ve yanıtta geri çöz — Ajan: claude-code/sonnet-5.6 · 2026-12-25
   - Yer: `crates/masking/src/engine.rs`
   - Bağımlı: T2.1, T2.2, T2.3, T2.4
   - Bitti sayılır: Aynı değer aynı yer tutucuyu alıyor; akışta bölünmüş yer tutucu çözülüyor; eşleme tablosu loglanmıyor ve düz metin saklanmıyor; testli.
@@ -393,7 +393,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T2.15, T2.16
   - Bitti sayılır: Dış MCP sunucusu eklenemiyor; onay ve denetim kaydı uygulanıyor; sunucu hatası ajanı çökertmiyor; testli.
 
-- [ ] **T2.18** — Güvenilmeyen dosyalara karşı sınırlar
+- [~] **T2.18** — Güvenilmeyen dosyalara karşı sınırlar — Ajan: claude-code/sonnet-5.6 · 2026-12-25
   - Yer: `crates/mcp-office/src/limits.rs`
   - Bağımlı: T1.29
   - Bitti sayılır: Boyut ve açılmış boyut sınırı (zip bombası), XML dış varlıkları kapalı, makrolar asla çalıştırılmıyor; kötü örneklerle testli.
@@ -403,7 +403,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T2.12, T2.15
   - Bitti sayılır: Görüntü maskelenemediği için her gönderimde açık uyarı ve onay; yalnızca base64 data URI; `policy` istemcisi; `wiremock` ile testli.
 
-- [ ] **T2.21** — Şifreli hafıza deposu
+- [~] **T2.21** — Şifreli hafıza deposu — Ajan: claude-code/sonnet-5.6 · 2026-12-25
   - Yer: `crates/core/src/memory/`
   - Bağımlı: T1.26, T1.29
   - Bitti sayılır: Hafıza çalışma klasörünün dışında, uygulama veri klasöründe; bölümler: hakkımda, kurallar, son oturum, açık işler, serbest notlar. Şifreleme T1.26 ile aynı yöntem, anahtar anahtar zincirinde ve geçmiş anahtarından ayrı (T1.36); eski dosya geri konursa silinen kayıt geri gelebileceği belgelenmiş; diskte düz metin yok (testle doğrulanmış); anahtar zinciri yoksa düz dosyaya düşülmüyor. Kurcalanmış kayıt reddediliyor; boyut sınırı var; tümü silinebiliyor; testli.
