@@ -9,6 +9,11 @@
 //! turns it off. `locked` is about the mode only. A policy that is there but
 //! cannot be used leaves masking locked on.
 //!
+//! `memory = "off"` forbids persistent memory; `"allow"`, the same as leaving it
+//! out, lets the user decide. Memory stays off until the user explicitly turns
+//! it on, and the administrator cannot turn it on for them. A policy that is
+//! there but cannot be used leaves memory locked off.
+//!
 //! The optional `[network]` table lets the administrator name an explicit
 //! corporate proxy (`proxy = "http://host:port"`) and an extra root certificate
 //! file (`ca_file = "<absolute path>"`, PEM). There is deliberately no setting
@@ -64,6 +69,7 @@ pub struct PolicyConfig {
     locked: bool,
     admin_error: Option<AdminPolicyError>,
     admin_masking: Option<AdminMasking>,
+    admin_memory: AdminMemory,
 }
 
 /// The effective value of a user-facing switch.
@@ -132,6 +138,37 @@ impl PolicyConfig {
         }
     }
 
+    /// Whether persistent memory is used. Pass the user's saved choice, `None`
+    /// if there is none.
+    pub fn memory(&self, user_choice: Option<bool>) -> SwitchState {
+        let (enabled, locked, explanation) = if self.admin_error.is_some() {
+            (
+                false,
+                true,
+                "Yönetici ayarları kullanılamadığı için hafıza kapalı ve kilitli. BT birimine bildir.",
+            )
+        } else {
+            match (self.admin_memory, user_choice) {
+                (AdminMemory::Off, _) => (false, true, "Hafıza yöneticin tarafından kapatıldı."),
+                (AdminMemory::Allow, Some(true)) => (
+                    true,
+                    false,
+                    "Hafızayı sen açtın. Ajan, sonraki sohbetlerde kullanmak üzere not tutabilir.",
+                ),
+                (AdminMemory::Allow, _) => (
+                    false,
+                    false,
+                    "Hafıza kapalı. Ajan sohbetler arasında bilgi saklamaz. İstersen açabilirsin.",
+                ),
+            }
+        };
+        SwitchState {
+            enabled,
+            locked,
+            explanation,
+        }
+    }
+
     fn resolve(
         requested_mode: Option<Mode>,
         admin: Result<Option<AdminPolicy>, AdminPolicyError>,
@@ -144,6 +181,7 @@ impl PolicyConfig {
                     locked: true,
                     admin_error: Some(error),
                     admin_masking: None,
+                    admin_memory: AdminMemory::Off,
                 };
             }
         };
@@ -159,6 +197,7 @@ impl PolicyConfig {
             locked: admin.locked,
             admin_error: None,
             admin_masking: admin.masking,
+            admin_memory: admin.memory,
         }
     }
 }
@@ -352,6 +391,7 @@ struct AdminPolicy {
     mode: Mode,
     locked: bool,
     masking: Option<AdminMasking>,
+    memory: AdminMemory,
     network: RawNetwork,
 }
 
@@ -359,6 +399,14 @@ struct AdminPolicy {
 #[serde(rename_all = "lowercase")]
 enum AdminMasking {
     On,
+    Off,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum AdminMemory {
+    #[default]
+    Allow,
     Off,
 }
 
@@ -543,6 +591,57 @@ mod tests {
         }
         for error in [AdminPolicyError::Unreadable, AdminPolicyError::Untrusted] {
             assert_on(PolicyConfig::resolve(None, Err(error)));
+        }
+    }
+
+    #[test]
+    fn memory_is_off_until_the_user_explicitly_turns_it_on() {
+        let fixture = Fixture::new("cfg-memory-user");
+        for policy in ["", "locked = true", "memory = 'allow'", "[network]"] {
+            let config = resolve(&fixture, None, policy);
+            for (choice, enabled) in [(None, false), (Some(false), false), (Some(true), true)] {
+                let state = config.memory(choice);
+                assert_eq!(state.enabled, enabled, "{policy} {choice:?}");
+                assert!(!state.locked);
+            }
+        }
+        let unmanaged = PolicyConfig::resolve(None, Ok(None));
+        assert!(!unmanaged.memory(None).enabled);
+        assert!(unmanaged.memory(Some(true)).enabled);
+    }
+
+    #[test]
+    fn admin_can_lock_memory_off_but_never_on() {
+        let fixture = Fixture::new("cfg-memory-admin");
+        let config = resolve(&fixture, None, "memory = 'off'");
+        for choice in [None, Some(true), Some(false)] {
+            let state = config.memory(choice);
+            assert!(!state.enabled && state.locked, "{choice:?}");
+        }
+        assert_eq!(
+            resolve(&fixture, None, "memory = 'on'").admin_error(),
+            Some(AdminPolicyError::Invalid)
+        );
+    }
+
+    #[test]
+    fn a_policy_that_cannot_be_used_keeps_memory_off() {
+        let fixture = Fixture::new("cfg-memory-bad");
+        let assert_off = |config: PolicyConfig| {
+            let state = config.memory(Some(true));
+            assert!(!state.enabled && state.locked);
+        };
+        for policy in [
+            "memory = 'on'",
+            "memory = true",
+            "memory = 'allow'\nmode = [",
+            "memory = 'allow'\nunknown = 1",
+            "[network]\nmemory = 'allow'",
+        ] {
+            assert_off(resolve(&fixture, None, policy));
+        }
+        for error in [AdminPolicyError::Unreadable, AdminPolicyError::Untrusted] {
+            assert_off(PolicyConfig::resolve(None, Err(error)));
         }
     }
 

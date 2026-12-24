@@ -28,6 +28,7 @@ pub struct SettingsError(#[from] io::Error);
 #[serde(default, deny_unknown_fields)]
 pub struct UserSettings {
     pub masking: Option<bool>,
+    pub memory: Option<bool>,
 }
 
 impl UserSettings {
@@ -43,8 +44,10 @@ impl UserSettings {
         static NEXT: AtomicU64 = AtomicU64::new(0);
 
         let mut contents = String::new();
-        if let Some(value) = self.masking {
-            contents.push_str(&format!("masking = {value}\n"));
+        for (name, choice) in [("masking", self.masking), ("memory", self.memory)] {
+            if let Some(value) = choice {
+                contents.push_str(&format!("{name} = {value}\n"));
+            }
         }
         fs::create_dir_all(data_dir)?;
         let temporary = data_dir.join(format!(
@@ -113,8 +116,13 @@ mod tests {
     fn choices_survive_saving_and_loading() {
         let dir = Dir::new("round-trip");
         assert_eq!(UserSettings::load(&dir.0), UserSettings::default());
-        for masking in [Some(false), Some(true), None] {
-            let settings = UserSettings { masking };
+        for (masking, memory) in [
+            (Some(false), Some(true)),
+            (Some(true), None),
+            (None, Some(false)),
+            (None, None),
+        ] {
+            let settings = UserSettings { masking, memory };
             settings.save(&dir.0).unwrap();
             assert_eq!(UserSettings::load(&dir.0), settings);
         }
@@ -134,6 +142,8 @@ mod tests {
             b"masking = 0",
             b"masking = false\nunknown = 1",
             b"masking = false\nmasking = false",
+            b"memory = true\nunknown = 1",
+            b"memory = 'true'",
             b"masking = false\n\xff",
             b"\0\0\0\0",
             too_big.as_bytes(),
@@ -153,6 +163,7 @@ mod tests {
         assert_eq!(UserSettings::load(&dir.0), UserSettings::default());
         let settings = UserSettings {
             masking: Some(false),
+            memory: None,
         };
         assert!(settings.save(&dir.0).is_err());
         assert_eq!(fs::read_dir(&dir.0).unwrap().count(), 1);
