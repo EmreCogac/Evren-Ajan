@@ -1,3 +1,6 @@
+pub mod console;
+pub mod login;
+
 use std::{ffi::OsStr, fmt};
 
 use anyhow::anyhow;
@@ -47,7 +50,7 @@ Kullanım
   {PROGRAM} [komut]
 
 Komutlar
-  login    EVREN anahtarını doğrular ve kullanım şartlarını gösterir (henüz hazır değil)
+  login    EVREN anahtarını doğrular, kullanım şartlarını gösterir ve anahtarı saklar
   chat     Modelle sohbet eder (henüz hazır değil)
   help     Bu yardım metnini gösterir
 
@@ -93,7 +96,7 @@ fn dispatch(action: Action) -> anyhow::Result<()> {
     tracing::debug!(?action, "komut işleniyor");
 
     match action {
-        Action::Login => Err(anyhow!("`login` komutu henüz hazır değil.")),
+        Action::Login => login::run_native(),
         Action::Chat => Err(anyhow!("`chat` komutu henüz hazır değil.")),
         Action::Help | Action::Version => Ok(()),
     }
@@ -218,25 +221,8 @@ mod tests {
     }
 
     #[test]
-    fn subcommands_report_not_ready() {
-        assert!(
-            dispatch(Action::Login)
-                .unwrap_err()
-                .to_string()
-                .contains("henüz hazır değil")
-        );
-        assert!(
-            dispatch(Action::Chat)
-                .unwrap_err()
-                .to_string()
-                .contains("henüz hazır değil")
-        );
-    }
-
-    #[test]
     fn run_returns_exit_codes() {
         assert_eq!(run(["--help"]), 0);
-        assert_eq!(run(["login"]), 1);
         assert_eq!(run(["chat"]), 1);
         assert_eq!(run(["bilinmeyen"]), 2);
     }
