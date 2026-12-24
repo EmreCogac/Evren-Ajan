@@ -191,7 +191,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T0.8
   - Bitti sayılır: Okunup yazılan dosyanın kodlaması ve satır sonu değişmiyor; Türkçe karakterler testli; tanınmayan kodlamada dosya bozulmadan Türkçe hata veriliyor.
 
-- [~] **T1.34** — Türkçe araç çağrısı test seti ve ölçüm aracı — Ajan: claude-code/sonnet-5.6 · 2026-12-25
+- [x] **T1.34** — Türkçe araç çağrısı test seti ve ölçüm aracı — Ajan: claude-code/sonnet-5.6 · 2026-12-25 · 762055b
   - Yer: `crates/cli/src/eval/`, `docs/`
   - Bağımlı: T1.9, T1.20, T1.22
   - Bitti sayılır: Senaryolar sahte veri içeriyor; otomatik testler `wiremock` kullanıyor; gerçek ölçümü yalnızca kullanıcı kendi anahtarıyla elle başlatıyor; model bazında sonuç raporu üretiliyor.
