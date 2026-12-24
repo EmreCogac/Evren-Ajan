@@ -10,5 +10,15 @@ path = "src/main.rs"
 
 [dependencies]
 anyhow = "1"
+evren-client = { path = "../evren-client" }
+evren-core = { path = "../core" }
+evren-policy = { path = "../policy" }
+rpassword = "7"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal", "sync", "time"] }
 tracing = "0.1"
 tracing-subscriber = "0.3"
+
+[dev-dependencies]
+evren-client = { path = "../evren-client", features = ["test-support"] }
+serde_json = "1"
+wiremock = "0.6"

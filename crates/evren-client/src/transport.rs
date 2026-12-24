@@ -139,20 +139,10 @@ impl BodyStream for PolicyBody {
     }
 }
 
-#[cfg(test)]
-pub(crate) mod test_support {
-    //! Transports for unit tests: a real HTTP one for `wiremock`, and a
-    //! scripted one that delivers chosen chunks, drops and stalls.
-
-    use std::{
-        collections::VecDeque,
-        sync::{
-            Arc, Mutex,
-            atomic::{AtomicBool, Ordering},
-        },
-        time::Duration,
-    };
-
+/// A plain HTTP transport for mock servers on this machine. It is compiled for
+/// tests only and is reachable only through `EvrenClient::for_loopback`.
+#[cfg(any(test, feature = "test-support"))]
+pub(crate) mod loopback {
     use super::*;
 
     pub(crate) struct ReqwestTransport {
@@ -234,6 +224,24 @@ pub(crate) mod test_support {
             })
         }
     }
+}
+
+#[cfg(test)]
+pub(crate) mod test_support {
+    //! Transports for unit tests: a real HTTP one for `wiremock`, and a
+    //! scripted one that delivers chosen chunks, drops and stalls.
+
+    use std::{
+        collections::VecDeque,
+        sync::{
+            Arc, Mutex,
+            atomic::{AtomicBool, Ordering},
+        },
+        time::Duration,
+    };
+
+    pub(crate) use super::loopback::ReqwestTransport;
+    use super::*;
 
     /// One scripted body event. After the last step the body ends cleanly.
     pub(crate) enum Step {

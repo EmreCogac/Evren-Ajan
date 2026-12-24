@@ -47,6 +47,21 @@ impl EvrenClient {
         }
     }
 
+    /// For tests in other crates: a client for a mock server on this machine.
+    /// `None` for anything but `http://127.0.0.1:<port>`, so it cannot be used
+    /// to send data anywhere else.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn for_loopback(base_url: &str, api_key: ApiKey) -> Option<Self> {
+        let rest = base_url.strip_prefix("http://127.0.0.1:")?;
+        let port = rest.split('/').next()?;
+        port.parse::<u16>().ok()?;
+        Some(Self::with_transport(
+            Arc::new(crate::transport::loopback::ReqwestTransport::new()),
+            base_url,
+            api_key,
+        ))
+    }
+
     /// Builds a client with an injected transport. Only unit tests use this.
     #[cfg(test)]
     pub(crate) fn for_test(transport: Arc<dyn Transport>, base_url: &str, api_key: ApiKey) -> Self {
@@ -259,6 +274,20 @@ mod tests {
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
     use super::*;
+
+    #[test]
+    fn the_test_client_only_reaches_this_machine() {
+        let key = || ApiKey::new("evren_llm_test").unwrap();
+        assert!(EvrenClient::for_loopback("http://127.0.0.1:8080/v1", key()).is_some());
+        for url in [
+            "http://127.0.0.1:80@example.com/v1",
+            "http://example.com/v1",
+            "https://127.0.0.1:1/v1",
+            "http://127.0.0.1/v1",
+        ] {
+            assert!(EvrenClient::for_loopback(url, key()).is_none(), "{url}");
+        }
+    }
     use crate::transport::test_support::ReqwestTransport;
 
     const SECRET: &str = "evren_llm_test-secret_123";

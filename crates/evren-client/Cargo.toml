@@ -4,6 +4,10 @@ version = "0.1.0"
 edition.workspace = true
 license.workspace = true
 
+[features]
+# Mock-server client for tests in dependent crates. Loopback addresses only.
+test-support = ["dep:reqwest"]
+
 [dependencies]
 evren-policy = { path = "../policy" }
 httpdate = "1"
@@ -13,6 +17,7 @@ thiserror = "2"
 tokio = { version = "1", features = ["time"] }
 zeroize = "1"
 keyring-core = "1"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"], optional = true }
 
 [target.'cfg(target_os = "windows")'.dependencies]
 windows-native-keyring-store = "1"
