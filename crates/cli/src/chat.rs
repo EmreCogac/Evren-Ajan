@@ -124,7 +124,7 @@ impl<C: Console, I: Input> Approver for Ask<C, I> {
 }
 
 /// Only a clear yes counts.
-fn is_yes(answer: &str) -> bool {
+pub(crate) fn is_yes(answer: &str) -> bool {
     matches!(answer, "e" | "E" | "evet" | "Evet" | "EVET")
 }
 

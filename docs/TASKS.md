@@ -191,7 +191,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T0.8
   - Bitti sayılır: Okunup yazılan dosyanın kodlaması ve satır sonu değişmiyor; Türkçe karakterler testli; tanınmayan kodlamada dosya bozulmadan Türkçe hata veriliyor.
 
-- [~] **T1.34** — Türkçe araç çağrısı test seti ve ölçüm aracı — Ajan: claude-code/sonnet-5.6 · 2026-12-25
+- [x] **T1.34** — Türkçe araç çağrısı test seti ve ölçüm aracı — Ajan: claude-code/sonnet-5.6 · 2026-12-25 · 762055b
   - Yer: `crates/cli/src/eval/`, `docs/`
   - Bağımlı: T1.9, T1.20, T1.22
   - Bitti sayılır: Senaryolar sahte veri içeriyor; otomatik testler `wiremock` kullanıyor; gerçek ölçümü yalnızca kullanıcı kendi anahtarıyla elle başlatıyor; model bazında sonuç raporu üretiliyor.
@@ -336,37 +336,37 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T1.29
   - Bitti sayılır: Dosyalarda gerçek kişisel veri yok; Türkçe karakter, formül ve çok sayfa örnekleri var; bir test hepsini buluyor.
 
-- [ ] **T2.6** — Excel okuma (`calamine`)
+- [~] **T2.6** — Excel okuma (`calamine`) — Ajan: claude-code/sonnet-5.6 · 2026-12-25
   - Yer: `crates/mcp-office/src/excel/read.rs`
   - Bağımlı: T2.5, T2.18
   - Bitti sayılır: Sayfa listesi ve hücre aralığı okunuyor; büyük dosya sınırlı çıktı veriyor; testli.
 
-- [ ] **T2.7** — Excel yazma: hücre ve yeni sütun (`umya-spreadsheet`)
+- [~] **T2.7** — Excel yazma: hücre ve yeni sütun (`umya-spreadsheet`) — Ajan: claude-code/sonnet-5.6 · 2026-12-25
   - Yer: `crates/mcp-office/src/excel/write.rs`
   - Bağımlı: T2.6
   - Bitti sayılır: Onay seviyesi "yazma"; yazmadan önce anlık görüntü; dokunulmayan hücre, biçim ve sayfalar korunuyor; testli.
 
-- [ ] **T2.8** — Excel formül, biçim ve sayfa işlemleri
+- [~] **T2.8** — Excel formül, biçim ve sayfa işlemleri — Ajan: claude-code/sonnet-5.6 · 2026-12-25
   - Yer: `crates/mcp-office/src/excel/`
   - Bağımlı: T2.7
   - Bitti sayılır: Formül yazma, temel biçim, sayfa ekleme / adlandırma / silme onaylı çalışıyor; testli.
 
-- [ ] **T2.9** — `.ods` okuma ve yazma
+- [~] **T2.9** — `.ods` okuma ve yazma — Ajan: claude-code/sonnet-5.6 · 2026-12-25
   - Yer: `crates/mcp-office/src/ods.rs`
   - Bağımlı: T2.5, T2.18
   - Bitti sayılır: LibreOffice örneği okunup yazılıyor; kaybolabilecek özellik varsa kullanıcı uyarılıyor; testli.
 
-- [ ] **T2.10** — Word okuma (`docx-rs`)
+- [~] **T2.10** — Word okuma (`docx-rs`) — Ajan: claude-code/sonnet-5.6 · 2026-12-25
   - Yer: `crates/mcp-office/src/word/read.rs`
   - Bağımlı: T2.5, T2.18
   - Bitti sayılır: Paragraf, başlık ve tablo metni okunuyor; testli.
 
-- [ ] **T2.11** — Word oluşturma ve düzenleme
+- [~] **T2.11** — Word oluşturma ve düzenleme — Ajan: claude-code/sonnet-5.6 · 2026-12-25
   - Yer: `crates/mcp-office/src/word/write.rs`
   - Bağımlı: T2.10
   - Bitti sayılır: Onay ve anlık görüntü var; Türkçe karakter ve tablo testli; korunamayan içerik varsa özgün dosyanın üzerine yazılmıyor.
 
-- [ ] **T2.12** — PDF metin çıkarma
+- [~] **T2.12** — PDF metin çıkarma — Ajan: claude-code/sonnet-5.6 · 2026-12-25
   - Yer: `crates/mcp-office/src/pdf.rs`
   - Bağımlı: T2.5, T2.18
   - Bitti sayılır: Metinli PDF okunuyor; taranmış PDF ayırt ediliyor; hiçbir ağ çağrısı yok; testli.
@@ -383,12 +383,12 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T2.1, T2.2, T2.3, T2.4
   - Bitti sayılır: Aynı değer aynı yer tutucuyu alıyor; akışta bölünmüş yer tutucu çözülüyor; eşleme tablosu loglanmıyor ve düz metin saklanmıyor; testli.
 
-- [ ] **T2.14** — Maskelemenin yönetici politikasıyla açılıp kapatılması
+- [~] **T2.14** — Maskelemenin yönetici politikasıyla açılıp kapatılması — Ajan: claude-code/sonnet-5.6 · 2026-12-25
   - Yer: `crates/policy/src/config.rs`, `crates/masking`
   - Bağımlı: T2.13
   - Bitti sayılır: Varsayılan açık; yönetici kilidi kazanıyor; bozuk ayarda açık kalıyor; testli.
 
-- [ ] **T2.15** — Modele giden tüm metinleri maskeleme katmanından geçirme
+- [~] **T2.15** — Modele giden tüm metinleri maskeleme katmanından geçirme — Ajan: claude-code/sonnet-5.6 · 2026-12-25
   - Yer: `crates/core`, `crates/masking`
   - Bağımlı: T2.13, T2.14
   - Bitti sayılır: Kullanıcı mesajı, araç sonucu ve geçmiş maskeli gidiyor; araç argümanları dosyaya yazılmadan çözülüyor; giden istek gövdesi `wiremock` ile denetleniyor.
@@ -418,7 +418,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T1.26, T1.29
   - Bitti sayılır: Hafıza çalışma klasörünün dışında, uygulama veri klasöründe; bölümler: hakkımda, kurallar, son oturum, açık işler, serbest notlar. Şifreleme T1.26 ile aynı yöntem, anahtar anahtar zincirinde ve geçmiş anahtarından ayrı (T1.36); eski dosya geri konursa silinen kayıt geri gelebileceği belgelenmiş; diskte düz metin yok (testle doğrulanmış); anahtar zinciri yoksa düz dosyaya düşülmüyor. Kurcalanmış kayıt reddediliyor; boyut sınırı var; tümü silinebiliyor; testli.
 
-- [ ] **T2.24** — Hafızayı açma/kapama ve yönetici kilidi
+- [~] **T2.24** — Hafızayı açma/kapama ve yönetici kilidi — Ajan: claude-code/sonnet-5.6 · 2026-12-25
   - Yer: `crates/policy/src/config.rs`
   - Bağımlı: T2.21
   - Bitti sayılır: Varsayılan kapalı; yalnızca kullanıcı açıkça açarsa etkin; `policy.toml` yönetici kilidi her zaman kazanıyor; bozuk ayarda kapalı kalıyor; testli.
