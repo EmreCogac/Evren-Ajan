@@ -1,5 +1,6 @@
 pub mod chat;
 pub mod console;
+pub mod eval;
 pub mod login;
 
 use std::{ffi::OsStr, fmt, path::PathBuf};
@@ -14,6 +15,7 @@ pub enum Action {
     Login,
     /// With the folder to work in, or `None` to be asked.
     Chat(Option<PathBuf>),
+    Eval(eval::EvalCommand),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -23,6 +25,7 @@ pub enum CliError {
     UnknownOption,
     UnexpectedArgument,
     InvalidArgumentEncoding,
+    Eval(eval::ArgError),
 }
 
 impl fmt::Display for CliError {
@@ -35,6 +38,7 @@ impl fmt::Display for CliError {
             CliError::InvalidArgumentEncoding => {
                 f.write_str("Komut satırı geçerli metin içermiyor.")
             }
+            CliError::Eval(error) => write!(f, "{error}"),
         }
     }
 }
@@ -52,6 +56,7 @@ Kullanım
 Komutlar
   login    EVREN anahtarını doğrular, kullanım şartlarını gösterir ve anahtarı saklar
   chat     Seçtiğin klasörde ajanla sohbet eder: chat [klasör]
+  eval     Modellerin araç çağrısı başarısını ölçer; ayrıntı için: eval
   help     Bu yardım metnini gösterir
 
 Seçenekler
@@ -84,6 +89,10 @@ where
         };
     }
 
+    if first == "eval" {
+        return eval::parse(args).map(Action::Eval).map_err(CliError::Eval);
+    }
+
     let action = match first {
         "-h" | "--help" | "help" => Action::Help,
         "-V" | "--version" | "version" => Action::Version,
@@ -103,6 +112,7 @@ fn dispatch(action: Action) -> anyhow::Result<()> {
     match action {
         Action::Login => login::run_native(),
         Action::Chat(folder) => chat::run_native(folder.as_deref()),
+        Action::Eval(command) => eval::run(command),
         Action::Help | Action::Version => Ok(()),
     }
 }
@@ -227,6 +237,22 @@ mod tests {
 
         let bytes = OsStr::from_bytes(b"\xff");
         assert_eq!(parse([bytes]), Err(CliError::InvalidArgumentEncoding));
+    }
+
+    #[test]
+    fn eval_is_parsed_and_bad_input_stops_before_anything_starts() {
+        assert!(help_text().contains("eval"));
+        assert_eq!(
+            parse(["eval"]).unwrap(),
+            Action::Eval(eval::EvalCommand::Help)
+        );
+        assert_eq!(run(["eval"]), 0);
+        assert_eq!(run(["eval", "senaryolar"]), 0);
+        assert_eq!(run(["eval", "canli"]), 2);
+        assert_eq!(run(["eval", "canli", "--tekrar", "9"]), 2);
+        let secret = "evren_llm_example_token";
+        let error = parse(["eval", "canli", secret]).unwrap_err();
+        assert!(!format!("{error:?} {error}").contains(secret));
     }
 
     #[test]
