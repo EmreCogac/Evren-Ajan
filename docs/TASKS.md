@@ -248,7 +248,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T0.8
   - Bitti sayılır: `..`, mutlak yol, sembolik bağlantı / junction ve Windows özel yolları (UNC, aygıt adları) ile klasör dışına çıkılamıyor; Windows ve Linux için testli.
 
-- [~] **T1.24** — Yazma araçları: dosya yaz, dosya düzenle — Ajan: claude-code/sonnet-5.6 · 2026-12-24
+- [x] **T1.24** — Yazma araçları: dosya yaz, dosya düzenle — Ajan: claude-code/sonnet-5.6 · 2026-12-24 · 433d4df297208ff8c12ffe562c9b9f133e117caf
   - Yer: `crates/core/src/tools/`
   - Bağımlı: T1.11, T1.12, T1.17, T1.18
   - Bitti sayılır: Onaysız yazma mümkün değil; yazmadan önce anlık görüntü alınıyor; klasör dışı reddediliyor; denetim kaydında içerik yok; testli.
