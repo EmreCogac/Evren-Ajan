@@ -52,21 +52,12 @@ fn match_at(chars: &[(usize, char)], start: usize) -> Option<usize> {
         }
     }
     let last = picked[IBAN_LEN - 1];
-    if continues_digit_run(chars, last + 1) || !is_valid(chars, &picked) {
+    // A digit right behind makes it a longer run; one after a separator is the next word.
+    let longer = chars.get(last + 1).is_some_and(|(_, c)| c.is_ascii_digit());
+    if longer || !is_valid(chars, &picked) {
         return None;
     }
     Some(last)
-}
-
-/// True when a digit follows directly, or after one separator, so the run is longer.
-fn continues_digit_run(chars: &[(usize, char)], at: usize) -> bool {
-    match chars.get(at) {
-        Some(&(_, c)) if c.is_ascii_digit() => true,
-        Some(&(_, c)) if is_separator(c) => chars
-            .get(at + 1)
-            .is_some_and(|&(_, next)| next.is_ascii_digit()),
-        _ => false,
-    }
 }
 
 /// ISO 13616 mod-97 check on the characters picked for an IBAN.
@@ -97,7 +88,7 @@ fn is_valid(chars: &[(usize, char)], picked: &[usize; IBAN_LEN]) -> bool {
 }
 
 fn is_separator(c: char) -> bool {
-    matches!(c, ' ' | '\u{a0}' | '-')
+    matches!(c, ' ' | '\u{a0}' | '\u{202f}' | '-')
 }
 
 #[cfg(test)]
@@ -232,9 +223,20 @@ mod tests {
     fn longer_digit_run_does_not_match() {
         let v = valid();
         assert!(find(&format!("{v}5")).is_empty());
-        assert!(find(&format!("{v} 7")).is_empty());
-        assert!(find(&format!("{v}-7")).is_empty());
         assert!(find(&format!("{}1", group(&v, " "))).is_empty());
+    }
+
+    #[test]
+    fn a_number_after_the_iban_does_not_hide_it() {
+        let v = valid();
+        for text in [
+            format!("{v} 500 TL"),
+            format!("{v}-7"),
+            format!("{v},85"),
+            format!("{} 7", group(&v, " ")),
+        ] {
+            assert_eq!(find(&text).len(), 1, "{text}");
+        }
     }
 
     #[test]

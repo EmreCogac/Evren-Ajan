@@ -3,8 +3,9 @@
 //! A number has 11 digits. The first digit is not 0 and the last two are
 //! checksums. Digits may be grouped by single spaces ("123 4567 8901").
 //! Letters and punctuation next to a number do not block it, so "TCKN:123..."
-//! and "123...'in" are masked. A digit run that belongs to a decimal number
-//! ("1234,5") is skipped, and a digit run longer than 11 digits never matches.
+//! and "123...'in" are masked. That includes `,` and `.` before another digit:
+//! in comma separated tables the next cell is often a grade. A digit run longer
+//! than 11 digits never matches.
 
 use std::ops::Range;
 
@@ -13,10 +14,7 @@ const LEN: usize = 11;
 /// Byte ranges of every valid identity number in `text`.
 pub fn find(text: &str) -> Vec<Range<usize>> {
     let bytes = text.as_bytes();
-    let groups: Vec<Range<usize>> = digit_groups(bytes)
-        .into_iter()
-        .filter(|group| !is_decimal_part(bytes, group))
-        .collect();
+    let groups = digit_groups(bytes);
 
     let mut found = Vec::new();
     let mut first = 0;
@@ -79,17 +77,6 @@ fn match_from(bytes: &[u8], groups: &[Range<usize>], first: usize) -> Option<usi
 /// True when `next` follows `prev` after exactly one space.
 fn is_joined(bytes: &[u8], prev: &Range<usize>, next: &Range<usize>) -> bool {
     next.start == prev.end + 1 && bytes.get(prev.end) == Some(&b' ')
-}
-
-/// True when the digits sit next to a `.` or `,` that links them to another
-/// digit, as in "1234,5" or "5,1234".
-fn is_decimal_part(bytes: &[u8], group: &Range<usize>) -> bool {
-    let is_separator = |index: usize| matches!(bytes.get(index), Some(b'.' | b','));
-    let is_digit = |index: usize| bytes.get(index).is_some_and(u8::is_ascii_digit);
-    let linked_before =
-        group.start >= 2 && is_separator(group.start - 1) && is_digit(group.start - 2);
-    let linked_after = is_separator(group.end) && is_digit(group.end + 1);
-    linked_before || linked_after
 }
 
 /// Checks the first digit and both checksum digits.
@@ -192,10 +179,14 @@ mod tests {
     }
 
     #[test]
-    fn skips_decimal_numbers() {
+    fn finds_numbers_in_comma_separated_rows() {
         let n = sample();
-        for text in [format!("{n},50 TL"), format!("{n}.5"), format!("5,{n}")] {
-            assert!(matches(&text).is_empty(), "text: {text}");
+        for text in [
+            format!("Ali,{n},85"),
+            format!("1,{n},70.5"),
+            format!("{n}.2"),
+        ] {
+            assert_eq!(matches(&text), vec![n.as_str()], "text: {text}");
         }
     }
 

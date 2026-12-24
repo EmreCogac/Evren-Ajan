@@ -10,11 +10,12 @@
 //! - A bare run of ten digits with no prefix and no separators is matched only
 //!   when it starts with 5 (mobile). Bare landline-looking runs are too close to
 //!   reference and file numbers, so they are left alone.
-//! - Unprefixed numbers with separators (`532 555 12 34`) are matched. A ten-digit
-//!   candidate next to a lone digit is not, because it may be an identity number
-//!   split by spaces.
-//! - Amounts (`5.321.234,50 TL`) and dates do not fit the layout rules. A decimal
-//!   part or a lira sign right after a candidate also rejects it.
+//! - Unprefixed numbers with separators (`532 555 12 34`) are matched, also after a
+//!   list number (`2. 532 555 12 34`). An identity number split the same way is
+//!   covered by its own finder, which wins.
+//! - Amounts (`5.321.234,50 TL`) and dates do not fit the layout rules. A lira sign
+//!   after an unprefixed candidate also rejects it. A comma and a digit do not: in
+//!   comma separated tables that is the next cell.
 
 use std::ops::Range;
 
@@ -163,16 +164,7 @@ fn accept(text: &str, groups: &[Group], first: usize, after: usize) -> Option<Ra
     }
 
     let last_group = groups[after - 1];
-    if prefix_len == 0 {
-        let lone_before = first_group.linked_prev && is_lone_digit(&groups[first - 1]);
-        let lone_after = groups
-            .get(after)
-            .is_some_and(|next| next.linked_prev && is_lone_digit(next));
-        if lone_before || lone_after {
-            return None;
-        }
-    }
-    if money_suffix(text, last_group.end) {
+    if prefix_len == 0 && has_lira_suffix(text, last_group.end) {
         return None;
     }
 
@@ -191,18 +183,9 @@ fn accept(text: &str, groups: &[Group], first: usize, after: usize) -> Option<Ra
     Some(start..stop)
 }
 
-fn is_lone_digit(group: &Group) -> bool {
-    group.end - group.start == 1
-}
-
-/// True when the text right after a candidate shows it is an amount: a decimal
-/// part (`,50` or `.50`), a lira sign or the word `TL` or `lira`.
-fn money_suffix(text: &str, end: usize) -> bool {
+/// True when a lira sign or the word `TL` or `lira` follows.
+fn has_lira_suffix(text: &str, end: usize) -> bool {
     let rest = text.get(end..).unwrap_or("");
-    let bytes = rest.as_bytes();
-    if bytes.len() > 1 && matches!(bytes[0], b',' | b'.') && bytes[1].is_ascii_digit() {
-        return true;
-    }
     let tail = rest.trim_start_matches([' ', '\u{a0}', '\u{202f}']);
     tail.starts_with('₺')
         || ["tl", "lira"].iter().any(|word| {
@@ -291,13 +274,7 @@ mod tests {
 
     #[test]
     fn identity_numbers_are_not_phones() {
-        for text in [
-            "23456789012",
-            "TC 23456789012.",
-            "234 567 89 01 2",
-            "2 345 678 90 12",
-            "234 567 890 12",
-        ] {
+        for text in ["23456789012", "TC 23456789012."] {
             assert!(matches(text).is_empty(), "{text}");
         }
     }
@@ -320,11 +297,23 @@ mod tests {
             "2.345.678.901",
             "5.321.234.567",
             "5321234567 TL",
-            "5321234567,50",
-            "532 555 1234,50 TL",
             "250.000 TL",
         ] {
             assert!(matches(text).is_empty(), "{text}");
+        }
+    }
+
+    #[test]
+    fn neighbouring_cells_and_list_numbers_do_not_hide_a_phone() {
+        for (text, phone) in [
+            ("Ali,05325551234,85", "05325551234"),
+            ("5325551234,85", "5325551234"),
+            ("0532 555 12 34.5", "0532 555 12 34"),
+            ("0532 555 12 34 TL", "0532 555 12 34"),
+            ("2. 532 555 12 34", "532 555 12 34"),
+            ("532 555 12 34 5", "532 555 12 34"),
+        ] {
+            assert_eq!(matches(text), vec![phone], "{text}");
         }
     }
 
