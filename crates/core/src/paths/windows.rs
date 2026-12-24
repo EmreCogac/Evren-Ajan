@@ -11,12 +11,12 @@
 
 use std::{
     fs::{File, OpenOptions as StdOpenOptions},
-    io,
+    io::{self, Read, Seek, SeekFrom, Write},
     os::windows::fs::OpenOptionsExt,
     path::{Component, Path, PathBuf},
 };
 
-use cap_fs_ext::{DirExt, FollowSymlinks, OpenOptionsFollowExt};
+use cap_fs_ext::{DirExt, FollowSymlinks, OpenOptionsExt as _, OpenOptionsFollowExt};
 use cap_std::fs::{Dir, MetadataExt, OpenOptions};
 
 use super::{DirEntry, EntryKind, FileAccess, PathError};
@@ -26,6 +26,9 @@ const FILE_ATTRIBUTE_DIRECTORY: u64 = 0x10;
 const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
 const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
 const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
+const FILE_SHARE_READ: u32 = 0x1;
+const ERROR_SHARING_VIOLATION: i32 = 32;
+const ERROR_LOCK_VIOLATION: i32 = 33;
 
 pub(super) struct Root {
     dir: Dir,
@@ -87,6 +90,7 @@ impl Root {
             Err(error) => return Err(io_error(&error)),
         };
         refuse_link(&metadata)?;
+        require_exact_name(&parent, last)?;
         if metadata.is_dir() {
             Ok(Some(EntryKind::Directory))
         } else if metadata.is_file() {
@@ -100,6 +104,31 @@ impl Root {
         let Some((last, parents)) = names.split_last() else {
             return Err(PathError::SpecialFile);
         };
+        let mut options = OpenOptions::new();
+        options.read(true).write(access == FileAccess::ReadWrite);
+        self.open_existing(parents, last, options)
+    }
+
+    /// Rewrites an existing file in place; see the module documentation.
+    pub(super) fn replace(
+        &self,
+        parents: &[&str],
+        name: &str,
+        content: &[u8],
+    ) -> Result<(), PathError> {
+        let mut options = OpenOptions::new();
+        // Nobody else may write, rename or delete the file meanwhile.
+        options.read(true).write(true).share_mode(FILE_SHARE_READ);
+        let mut file = self.open_existing(parents, name, options)?;
+        rewrite(&mut file, content)
+    }
+
+    fn open_existing(
+        &self,
+        parents: &[&str],
+        last: &str,
+        mut options: OpenOptions,
+    ) -> Result<File, PathError> {
         let parent = self.walk(parents)?.ok_or(PathError::NotFound)?;
         // Say what is there before opening, so a link gets its own error.
         match parent.symlink_metadata(last) {
@@ -116,12 +145,9 @@ impl Root {
             }
             Err(error) => return Err(io_error(&error)),
         }
+        require_exact_name(&parent, last)?;
 
-        let mut options = OpenOptions::new();
-        options
-            .read(true)
-            .write(access == FileAccess::ReadWrite)
-            .follow(FollowSymlinks::No);
+        options.follow(FollowSymlinks::No);
         let file = parent
             .open_with(last, &options)
             .map_err(|error| io_error(&error))?
@@ -164,15 +190,9 @@ impl Root {
         }
     }
 
-    pub(super) fn rename(&self, parents: &[&str], from: &str, to: &str) -> Result<(), PathError> {
-        let parent = self.walk(parents)?.ok_or(PathError::NotFound)?;
-        parent
-            .rename(from, &parent, to)
-            .map_err(|error| io_error(&error))
-    }
-
     pub(super) fn remove_file(&self, parents: &[&str], name: &str) -> Result<(), PathError> {
         let parent = self.walk(parents)?.ok_or(PathError::NotFound)?;
+        require_exact_name(&parent, name)?;
         parent.remove_file(name).map_err(|error| io_error(&error))
     }
 
@@ -191,7 +211,10 @@ impl Root {
         let mut current = self.dir.try_clone().map_err(|error| io_error(&error))?;
         for name in names {
             match enter(&current, name)? {
-                Some(next) => current = next,
+                Some(next) => {
+                    require_exact_name(&current, name)?;
+                    current = next;
+                }
                 None => return Ok(None),
             }
         }
@@ -222,6 +245,62 @@ impl Directory {
         }
         Ok(entries)
     }
+}
+
+/// Refuses `name` when the directory entry it reached is spelled otherwise:
+/// Windows also finds a file by its 8.3 short name and in any letter case.
+fn require_exact_name(parent: &Dir, name: &str) -> Result<(), PathError> {
+    for entry in parent.entries().map_err(|error| io_error(&error))? {
+        if entry.map_err(|error| io_error(&error))?.file_name() == name {
+            return Ok(());
+        }
+    }
+    Err(PathError::NameMismatch)
+}
+
+/// What [`rewrite`] needs from a file, so that failures can be simulated.
+trait Rewritable: Read + Write + Seek {
+    fn resize(&mut self, length: u64) -> io::Result<()>;
+    fn persist(&mut self) -> io::Result<()>;
+}
+
+impl Rewritable for File {
+    fn resize(&mut self, length: u64) -> io::Result<()> {
+        self.set_len(length)
+    }
+
+    fn persist(&mut self) -> io::Result<()> {
+        self.sync_all()
+    }
+}
+
+/// Replaces everything in `file`, which is at its start. On failure the old
+/// content is put back.
+fn rewrite(file: &mut impl Rewritable, content: &[u8]) -> Result<(), PathError> {
+    let mut old = Vec::new();
+    file.read_to_end(&mut old)
+        .map_err(|error| io_error(&error))?;
+    // A full disk shows here, before any old byte is overwritten.
+    if content.len() > old.len()
+        && let Err(error) = file.resize(content.len() as u64)
+    {
+        let _ = file.resize(old.len() as u64);
+        return Err(io_error(&error));
+    }
+    match put(file, content) {
+        Ok(()) => Ok(()),
+        Err(error) => match put(file, &old) {
+            Ok(()) => Err(io_error(&error)),
+            Err(_) => Err(PathError::Damaged),
+        },
+    }
+}
+
+fn put(file: &mut impl Rewritable, content: &[u8]) -> io::Result<()> {
+    file.seek(SeekFrom::Start(0))?;
+    file.write_all(content)?;
+    file.resize(content.len() as u64)?;
+    file.persist()
 }
 
 /// Opens the folder `name` of `parent` without following a link and checks the
@@ -302,8 +381,100 @@ fn root_error(error: &io::Error) -> PathError {
 }
 
 fn io_error(error: &io::Error) -> PathError {
+    if matches!(
+        error.raw_os_error(),
+        Some(ERROR_SHARING_VIOLATION | ERROR_LOCK_VIOLATION)
+    ) {
+        return PathError::InUse;
+    }
     match error.kind() {
         io::ErrorKind::NotFound => PathError::NotFound,
         kind => PathError::Io(kind),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Cursor;
+
+    use super::*;
+
+    /// A file in memory whose writes or growth fail a given number of times.
+    struct Failing {
+        data: Cursor<Vec<u8>>,
+        failed_writes: usize,
+        full: bool,
+    }
+
+    impl Failing {
+        fn new(failed_writes: usize, full: bool) -> Self {
+            Self {
+                data: Cursor::new(b"old content".to_vec()),
+                failed_writes,
+                full,
+            }
+        }
+    }
+
+    impl Read for Failing {
+        fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+            self.data.read(buffer)
+        }
+    }
+
+    impl Seek for Failing {
+        fn seek(&mut self, to: SeekFrom) -> io::Result<u64> {
+            self.data.seek(to)
+        }
+    }
+
+    impl Write for Failing {
+        fn write(&mut self, buffer: &[u8]) -> io::Result<usize> {
+            if self.failed_writes > 0 {
+                self.failed_writes -= 1;
+                // Half of it arrives before the failure.
+                self.data.write_all(&buffer[..buffer.len() / 2])?;
+                return Err(io::Error::from(io::ErrorKind::StorageFull));
+            }
+            self.data.write(buffer)
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    impl Rewritable for Failing {
+        fn resize(&mut self, length: u64) -> io::Result<()> {
+            let data = self.data.get_mut();
+            if self.full && length as usize > data.len() {
+                return Err(io::Error::from(io::ErrorKind::StorageFull));
+            }
+            data.resize(length as usize, 0);
+            Ok(())
+        }
+
+        fn persist(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn a_failed_rewrite_leaves_the_old_content() {
+        let longer = b"a new and much longer content";
+        for (failed_writes, full) in [(1, false), (0, true)] {
+            let mut file = Failing::new(failed_writes, full);
+            assert_eq!(
+                rewrite(&mut file, longer),
+                Err(PathError::Io(io::ErrorKind::StorageFull))
+            );
+            assert_eq!(file.data.get_ref(), b"old content");
+        }
+    }
+
+    #[test]
+    fn a_rewrite_that_cannot_be_undone_says_so() {
+        let mut file = Failing::new(2, false);
+        assert_eq!(rewrite(&mut file, b"new"), Err(PathError::Damaged));
     }
 }
