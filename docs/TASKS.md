@@ -243,7 +243,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T1.7
   - Bitti sayılır: Kaydet, oku, sil çalışıyor; anahtar zinciri yoksa düz dosyaya düşülmüyor, Türkçe hata veriliyor; testler gerçek anahtar zincirine yazmıyor.
 
-- [!] **T1.23** — Çalışma klasörü sınırı (güvenli yol çözümleme) — Ajan: claude-code/sonnet-5.6 · 2026-12-22 · 9eb0dafae8f76c1815c583ff7e84288c0b5fb641
+- [x] **T1.23** — Çalışma klasörü sınırı (güvenli yol çözümleme) — Ajan: claude-code/sonnet-5.6 · 2026-12-24 · 9eb0dafae8f76c1815c583ff7e84288c0b5fb641
   - Yer: `crates/core/src/paths.rs`
   - Bağımlı: T0.8
   - Bitti sayılır: `..`, mutlak yol, sembolik bağlantı / junction ve Windows özel yolları (UNC, aygıt adları) ile klasör dışına çıkılamıyor; Windows ve Linux için testli.
