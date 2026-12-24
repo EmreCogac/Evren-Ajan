@@ -171,7 +171,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T1.17
   - Bitti sayılır: Her araç onay seviyesi belirtmeden kaydedilemiyor; araç tanımları her seferinde aynı sırada ve aynı baytlarla serileştiriliyor; testli.
 
-- [ ] **T1.11** — Okuma araçları: dosya listele, dosya oku
+- [~] **T1.11** — Okuma araçları: dosya listele, dosya oku — Ajan: claude-code/sonnet-5.6 · 2026-12-24
   - Yer: `crates/core/src/tools/`
   - Bağımlı: T1.10, T1.18, T1.23, T1.31, T1.33
   - Bitti sayılır: Onay seviyesi "okuma"; klasör dışına erişim reddediliyor; büyük ve ikili dosyalar anlaşılır Türkçe hatayla ele alınıyor; her işlem denetim kaydına yazılıyor; testli.
