@@ -1,19 +1,19 @@
+pub mod chat;
 pub mod console;
 pub mod login;
 
-use std::{ffi::OsStr, fmt};
-
-use anyhow::anyhow;
+use std::{ffi::OsStr, fmt, path::PathBuf};
 
 pub const PROGRAM: &str = "evren-ajan";
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Action {
     Help,
     Version,
     Login,
-    Chat,
+    /// With the folder to work in, or `None` to be asked.
+    Chat(Option<PathBuf>),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -51,7 +51,7 @@ Kullanım
 
 Komutlar
   login    EVREN anahtarını doğrular, kullanım şartlarını gösterir ve anahtarı saklar
-  chat     Modelle sohbet eder (henüz hazır değil)
+  chat     Seçtiğin klasörde ajanla sohbet eder: chat [klasör]
   help     Bu yardım metnini gösterir
 
 Seçenekler
@@ -76,11 +76,18 @@ where
         .to_str()
         .ok_or(CliError::InvalidArgumentEncoding)?;
 
+    if first == "chat" {
+        let folder = args.next().map(|arg| PathBuf::from(arg.as_ref()));
+        return match args.next() {
+            Some(_) => Err(CliError::UnexpectedArgument),
+            None => Ok(Action::Chat(folder)),
+        };
+    }
+
     let action = match first {
         "-h" | "--help" | "help" => Action::Help,
         "-V" | "--version" | "version" => Action::Version,
         "login" => Action::Login,
-        "chat" => Action::Chat,
         other if other.starts_with('-') => return Err(CliError::UnknownOption),
         _ => return Err(CliError::UnknownCommand),
     };
@@ -93,11 +100,9 @@ where
 }
 
 fn dispatch(action: Action) -> anyhow::Result<()> {
-    tracing::debug!(?action, "komut işleniyor");
-
     match action {
         Action::Login => login::run_native(),
-        Action::Chat => Err(anyhow!("`chat` komutu henüz hazır değil.")),
+        Action::Chat(folder) => chat::run_native(folder.as_deref()),
         Action::Help | Action::Version => Ok(()),
     }
 }
@@ -150,7 +155,6 @@ mod tests {
         assert!(help.contains("Kullanım"));
         assert!(help.contains("login"));
         assert!(help.contains("chat"));
-        assert!(help.contains("henüz hazır değil"));
     }
 
     #[test]
@@ -170,7 +174,12 @@ mod tests {
     #[test]
     fn subcommands_are_recognized() {
         assert_eq!(parse(["login"]).unwrap(), Action::Login);
-        assert_eq!(parse(["chat"]).unwrap(), Action::Chat);
+        assert_eq!(parse(["chat"]).unwrap(), Action::Chat(None));
+        assert_eq!(
+            parse(["chat", "Belgeler"]).unwrap(),
+            Action::Chat(Some("Belgeler".into()))
+        );
+        assert_eq!(parse(["chat", "a", "b"]), Err(CliError::UnexpectedArgument));
     }
 
     #[test]
@@ -223,7 +232,6 @@ mod tests {
     #[test]
     fn run_returns_exit_codes() {
         assert_eq!(run(["--help"]), 0);
-        assert_eq!(run(["chat"]), 1);
         assert_eq!(run(["bilinmeyen"]), 2);
     }
 }

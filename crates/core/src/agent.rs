@@ -3,6 +3,7 @@
 use std::{future::Future, time::Duration};
 
 use evren_policy::approval::Approver;
+use serde_json::Value;
 use thiserror::Error;
 
 use crate::{
@@ -65,6 +66,7 @@ pub enum AgentEvent<'a> {
     ToolStarted {
         name: &'a str,
         target: &'a str,
+        arguments: &'a Value,
     },
     ToolFinished {
         name: &'a str,
@@ -245,6 +247,7 @@ impl<M: ChatModel, A: Approver + Sync> Agent<M, A> {
         observer.on_event(AgentEvent::ToolStarted {
             name,
             target: &target,
+            arguments: &call.arguments,
         });
         let result = self
             .registry
@@ -406,7 +409,7 @@ mod tests {
         let mut shown = Vec::new();
         agent
             .run("notu 85 yap", &mut |event: AgentEvent<'_>| {
-                if let AgentEvent::ToolStarted { name, target } = event {
+                if let AgentEvent::ToolStarted { name, target, .. } = event {
                     shown.push(format!("{name} {target}"));
                 }
             })
