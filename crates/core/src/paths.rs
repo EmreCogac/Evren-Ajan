@@ -105,11 +105,37 @@
 //!   must be allowed to read each of them; otherwise opening fails. While a
 //!   workspace is open, its root and the folders above it cannot be renamed.
 //! - Linux: opening a regular file may update its access time.
-//! - Creating, replacing and deleting use the same handle-relative walk. A
-//!   replacement is written to a temporary file in the same folder and renamed
-//!   over the target, so a crash leaves either the old or the new content. A
-//!   name swapped for a link just before the rename is replaced itself; what
-//!   it points to is not touched.
+//! - Creating, replacing and deleting use the same handle-relative walk.
+//!
+//! # Names
+//!
+//! An existing file or folder is used only under the exact name of its
+//! directory entry. Another letter case or a Windows 8.3 short name is refused
+//! with [`PathError::NameMismatch`], so that the approval prompt and the audit
+//! log name what is really touched. (Linux checks this only before replacing a
+//! file, for case-insensitive volumes such as FAT.)
+//!
+//! # Replacing a file
+//!
+//! A replacement keeps the file's metadata or does not happen.
+//!
+//! - **Linux:** the new content goes to a temporary file in the same folder,
+//!   which is renamed over the target, so a crash leaves either the old or the
+//!   new content. The temporary file is created readable by its owner only,
+//!   then gets the owner, group, extended attributes (POSIX ACL included) and
+//!   mode of the target. If one of them cannot be given, the target is left
+//!   alone ([`PathError::MetadataNotKept`]); a file owned by another account
+//!   is the usual case. A name swapped for a link just before the rename is
+//!   replaced itself; what it points to is not touched.
+//! - **Windows:** the content is rewritten in place through the checked handle.
+//!   The security descriptor, alternate streams (`Zone.Identifier`),
+//!   attributes, encryption and creation time stay because the file stays.
+//!   Copying them to a new file is not possible without `unsafe`, and
+//!   path-based calls such as `ReplaceFileW` would leave the handle boundary.
+//!   The price: a crash or power loss **during** the write can leave a mix of
+//!   old and new content. A failed write is undone from memory, and space for a
+//!   longer content is reserved before anything is overwritten. Other programs
+//!   cannot write, rename or delete the file meanwhile.
 
 use std::{
     ffi::{OsStr, OsString},
@@ -117,10 +143,7 @@ use std::{
     fs::{self, File},
     io::{self, Write},
     path::{Component, Path, PathBuf},
-    sync::{
-        Arc,
-        atomic::{AtomicU32, Ordering},
-    },
+    sync::Arc,
 };
 
 use thiserror::Error;
@@ -405,32 +428,15 @@ impl Workspace {
         Ok(created)
     }
 
-    /// Atomically replaces the content of an existing regular file.
+    /// Replaces the content of an existing regular file, keeping its name,
+    /// permissions and other metadata. See the module documentation for how
+    /// this is done on each host and what a crash can leave behind.
     pub fn replace_file(&self, target: &ResolvedPath, content: &[u8]) -> Result<(), PathError> {
-        static NEXT: AtomicU32 = AtomicU32::new(0);
         let names = parse_relative(&target.relative)?;
-        // Refuses links, hard links and special files before anything changes.
-        let existing = self.open_file(target, FileAccess::ReadWrite)?;
-        let permissions = existing.metadata().map_err(write_error)?.permissions();
-        drop(existing);
         let Some((last, parents)) = names.split_last() else {
             return Err(PathError::SpecialFile);
         };
-
-        let temporary = format!(
-            ".evren-tmp-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        );
-        let mut file = self.handle.create_new(parents, &temporary)?;
-        let written = write_all_synced(&mut file, content)
-            .and_then(|()| file.set_permissions(permissions).map_err(write_error));
-        drop(file);
-        let result = written.and_then(|()| self.handle.rename(parents, &temporary, last));
-        if result.is_err() {
-            let _ = self.handle.remove_file(parents, &temporary);
-        }
-        result
+        self.handle.replace(parents, last, content)
     }
 
     /// Deletes a file. A link is never followed.
