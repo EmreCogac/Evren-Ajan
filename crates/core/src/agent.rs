@@ -236,28 +236,26 @@ impl<M: ChatModel, A: Approver + Sync> Agent<M, A> {
 
     /// Runs one call and returns what the model is told about it.
     async fn run_tool(&self, call: &ToolCall, observer: &mut impl Observer) -> String {
-        let prepared = self
-            .registry
-            .get(&call.name)
-            .and_then(|tool| tool.target(&call.arguments));
-        let (name, target) = match prepared {
-            Ok(target) => (call.name.as_str(), target),
-            Err(error) => return format!("Hata: {error}"),
+        let prepared = self.registry.get(&call.name).and_then(|tool| {
+            let arguments = tool.restore(&call.arguments);
+            Ok((tool.target(&arguments)?, arguments))
+        });
+        let name = call.name.as_str();
+        let (target, arguments) = match prepared {
+            Ok(prepared) => prepared,
+            Err(error) => {
+                self.registry.record_refused(name);
+                return format!("Hata: {error}");
+            }
         };
         observer.on_event(AgentEvent::ToolStarted {
             name,
             target: &target,
-            arguments: &call.arguments,
+            arguments: &arguments,
         });
         let result = self
             .registry
-            .execute(
-                name,
-                &call.arguments,
-                &target,
-                &self.approver,
-                APPROVAL_TIMEOUT,
-            )
+            .execute(name, &arguments, &target, &self.approver, APPROVAL_TIMEOUT)
             .await;
         observer.on_event(AgentEvent::ToolFinished {
             name,

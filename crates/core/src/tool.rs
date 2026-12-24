@@ -2,7 +2,10 @@
 
 use std::{future::Future, pin::Pin};
 
-use evren_policy::approval::{ApprovalDenied, ApprovalLevel};
+use evren_policy::{
+    approval::{ApprovalDenied, ApprovalLevel},
+    audit::AuditLog,
+};
 use serde_json::Value;
 use thiserror::Error;
 
@@ -55,6 +58,18 @@ pub trait Tool: Send + Sync {
     /// from the arguments by the same rules `execute` uses.
     fn target(&self, _arguments: &Value) -> Result<String, ToolError> {
         Ok(self.name().to_owned())
+    }
+
+    /// The arguments as they should be shown and run. The request to the
+    /// model escapes some text; a tool that writes files takes that back so a
+    /// file's own content is not changed.
+    fn restore(&self, arguments: &Value) -> Value {
+        arguments.clone()
+    }
+
+    /// Where calls to this tool are recorded.
+    fn audit_log(&self) -> Option<&AuditLog> {
+        None
     }
 
     fn execute<'a>(&'a self, arguments: &'a Value) -> ToolFuture<'a>;

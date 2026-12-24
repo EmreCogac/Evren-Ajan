@@ -2,7 +2,7 @@
 
 use std::{fs::File, io::Read};
 
-use evren_policy::approval::ApprovalLevel;
+use evren_policy::{approval::ApprovalLevel, audit::AuditLog};
 use serde_json::{Value, json};
 
 use super::{FileContext, REFUSED_TARGET, count_argument, text_argument};
@@ -29,18 +29,8 @@ const NOT_A_FOLDER: &str = "Bu yol bir klasör değil; dosyayı okumak için rea
 const PAST_END: &str = "İstenen satır dosyanın sonundan sonra.";
 
 impl FileContext {
-    /// Resolves an existing target and records the call, refused or not.
-    pub(crate) fn existing(&self, tool: &str, input: &str) -> Result<ResolvedPath, ToolError> {
-        match self.workspace.resolve(input, Existence::MustExist) {
-            Ok(target) => {
-                self.record(tool, target.relative())?;
-                Ok(target)
-            }
-            Err(error) => {
-                self.record(tool, REFUSED_TARGET)?;
-                Err(error.into())
-            }
-        }
+    pub(crate) fn existing(&self, input: &str) -> Result<ResolvedPath, ToolError> {
+        Ok(self.workspace.resolve(input, Existence::MustExist)?)
     }
 }
 
@@ -67,7 +57,7 @@ pub(crate) fn decode(bytes: &[u8]) -> Result<DecodedText<'_>, ToolError> {
 
 impl FileContext {
     /// The path shown while a read runs. A refused one still reaches
-    /// `execute`, which records the attempt and explains the refusal.
+    /// `execute`, which explains the refusal.
     fn shown(&self, arguments: &Value) -> String {
         let input = arguments.get("path").and_then(Value::as_str).unwrap_or(".");
         self.workspace
@@ -88,7 +78,7 @@ impl ListFiles {
             None | Some(Value::Null) => ".",
             Some(_) => text_argument(arguments, "path")?,
         };
-        let target = self.0.existing("list_files", input)?;
+        let target = self.0.existing(input)?;
         if !target.is_dir() {
             return Err(ToolError::Refused(NOT_A_FOLDER));
         }
@@ -143,6 +133,10 @@ impl Tool for ListFiles {
         Ok(self.0.shown(arguments))
     }
 
+    fn audit_log(&self) -> Option<&AuditLog> {
+        Some(&self.0.audit)
+    }
+
     fn execute<'a>(&'a self, arguments: &'a Value) -> ToolFuture<'a> {
         Box::pin(async move { self.run(arguments) })
     }
@@ -157,7 +151,7 @@ impl ReadFile {
         let first = count_argument(arguments, "offset")?.unwrap_or(1);
         let count = count_argument(arguments, "limit")?.unwrap_or(LIMITS.max_lines);
 
-        let target = self.0.existing("read_file", input)?;
+        let target = self.0.existing(input)?;
         let file = self.0.workspace.open_file(&target, FileAccess::Read)?;
         let bytes = read_limited(file)?;
         let decoded = decode(&bytes)?;
@@ -216,6 +210,10 @@ impl Tool for ReadFile {
         Ok(self.0.shown(arguments))
     }
 
+    fn audit_log(&self) -> Option<&AuditLog> {
+        Some(&self.0.audit)
+    }
+
     fn execute<'a>(&'a self, arguments: &'a Value) -> ToolFuture<'a> {
         Box::pin(async move { self.run(arguments) })
     }
@@ -223,6 +221,12 @@ impl Tool for ReadFile {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
+    use evren_policy::approval::{ApprovalRequest, ApprovalUnavailable, Approver, UserDecision};
+
+    use crate::registry::ToolRegistry;
+
     use super::super::testing::Sandbox;
     use super::*;
     use crate::paths::PathError;
@@ -286,28 +290,56 @@ mod tests {
         );
     }
 
-    #[test]
-    fn refuses_paths_outside_the_workspace_and_logs_the_attempt_without_them() {
+    async fn call(sandbox: &Sandbox, name: &str, arguments: Value) -> Result<(), ToolError> {
+        let mut registry = ToolRegistry::new();
+        registry
+            .register(Box::new(ReadFile(sandbox.context.clone())))
+            .unwrap();
+        registry
+            .register(Box::new(ListFiles(sandbox.context.clone())))
+            .unwrap();
+        let target = registry.get(name).unwrap().target(&arguments).unwrap();
+        registry
+            .execute(name, &arguments, &target, &NoQuestions, Duration::ZERO)
+            .await
+            .map(drop)
+    }
+
+    struct NoQuestions;
+
+    impl Approver for NoQuestions {
+        async fn request_approval(
+            &self,
+            _request: ApprovalRequest<'_>,
+        ) -> Result<Option<UserDecision>, ApprovalUnavailable> {
+            Err(ApprovalUnavailable)
+        }
+    }
+
+    #[tokio::test]
+    async fn refuses_paths_outside_the_workspace_and_logs_the_attempt_without_them() {
         let sandbox = Sandbox::new();
         assert_eq!(
-            read(&sandbox, json!({"path": "../gizli-yol.txt"})),
+            call(&sandbox, "read_file", json!({"path": "../gizli-yol.txt"})).await,
             Err(ToolError::Path(PathError::ParentTraversal))
         );
         let log = sandbox.audit_text();
-        assert!(log.contains(REFUSED_TARGET));
+        assert!(log.contains(REFUSED_TARGET) && log.contains("\"refused\""));
         assert!(!log.contains("gizli-yol"));
     }
 
-    #[test]
-    fn every_call_is_logged_with_its_target_but_no_content() {
+    #[tokio::test]
+    async fn every_call_is_logged_with_its_target_but_no_content() {
         let sandbox = Sandbox::new();
         sandbox.write("rapor.txt", b"cok-gizli-icerik");
-        read(&sandbox, json!({"path": "rapor.txt"})).unwrap();
-        list(&sandbox, json!({})).unwrap();
+        call(&sandbox, "read_file", json!({"path": "rapor.txt"}))
+            .await
+            .unwrap();
+        call(&sandbox, "list_files", json!({})).await.unwrap();
         let log = sandbox.audit_text();
-        assert_eq!(log.lines().count(), 2);
+        assert_eq!(log.lines().count(), 4);
         assert!(log.contains("read_file") && log.contains("rapor.txt"));
-        assert!(log.contains("list_files"));
+        assert!(log.contains("list_files") && log.contains("\"done\""));
         assert!(!log.contains("cok-gizli-icerik"));
     }
 

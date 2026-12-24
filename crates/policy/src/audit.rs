@@ -1,8 +1,9 @@
 //! Local, append-only audit log.
 //!
 //! Every record is one JSON object on its own line (JSON Lines) holding only
-//! the time, the tool name and the target. There is deliberately no field for
-//! file contents, tool arguments, tokens or other payloads.
+//! the time, the tool name, the target and how the action ended. There is
+//! deliberately no field for file contents, tool arguments, tokens or other
+//! payloads.
 //!
 //! Callers must treat an `Err` from [`AuditLog::append`] as a failure of the
 //! action itself: an action that cannot be logged must not run.
@@ -66,13 +67,44 @@ impl From<io::Error> for AuditError {
     }
 }
 
-/// One audit record: when, which tool and on what target. Nothing else.
+/// What happened to the action named in a record.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Outcome {
+    /// Written before anything happens; an action that cannot be logged must
+    /// not run.
+    Requested,
+    Done,
+    Failed,
+    /// The user said no.
+    Denied,
+    /// Nobody answered the question.
+    Unanswered,
+    /// The program's own rules refused it.
+    Refused,
+}
+
+impl Outcome {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Requested => "requested",
+            Self::Done => "done",
+            Self::Failed => "failed",
+            Self::Denied => "denied",
+            Self::Unanswered => "unanswered",
+            Self::Refused => "refused",
+        }
+    }
+}
+
+/// One audit record: when, which tool, on what target and how it ended.
+/// Nothing else.
 #[derive(Clone, PartialEq, Eq)]
 pub struct AuditEntry {
     unix_secs: u64,
     tool: String,
     target: String,
     truncated: bool,
+    outcome: Option<Outcome>,
 }
 
 // Written by hand so the target, which may name a user's file, never shows up
@@ -114,7 +146,13 @@ impl AuditEntry {
             tool: tool.to_owned(),
             target: target.to_owned(),
             truncated,
+            outcome: None,
         })
+    }
+
+    pub fn with_outcome(mut self, outcome: Outcome) -> Self {
+        self.outcome = Some(outcome);
+        self
     }
 
     /// The record as a single JSON line without the trailing newline.
@@ -133,6 +171,11 @@ impl AuditEntry {
         line.push('"');
         if self.truncated {
             line.push_str(",\"truncated\":true");
+        }
+        if let Some(outcome) = self.outcome {
+            line.push_str(",\"outcome\":\"");
+            line.push_str(outcome.as_str());
+            line.push('"');
         }
         line.push('}');
         line
@@ -167,6 +210,11 @@ impl AuditLog {
         Ok(Self {
             file: Mutex::new(file),
         })
+    }
+
+    /// Stamps and appends one record with its outcome.
+    pub fn record(&self, tool: &str, target: &str, outcome: Outcome) -> Result<(), AuditError> {
+        self.append(&AuditEntry::new(tool, target)?.with_outcome(outcome))
     }
 
     /// Append one record. On `Ok` the record has been written and flushed to disk.

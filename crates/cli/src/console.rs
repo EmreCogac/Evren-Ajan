@@ -2,6 +2,8 @@
 
 use std::io::{self, BufRead, Write};
 
+use evren_core::text::is_hidden;
+
 pub trait Console: Send + Sync {
     /// Prints text as it is, without adding a line break.
     fn show(&self, text: &str);
@@ -43,16 +45,23 @@ impl Console for Terminal {
     }
 }
 
-/// Removes characters that could move the cursor, recolour the terminal or
-/// reorder text, from anything that did not come from this program.
+/// Spells out characters that could move the cursor, recolour the terminal,
+/// reorder or hide text, in anything that did not come from this program, so
+/// the user sees what is really there.
 pub fn printable(text: &str) -> String {
-    text.chars()
-        .filter(|c| {
-            matches!(c, '\n' | '\t')
-                || !(c.is_control()
-                    || matches!(c, '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}'))
-        })
-        .collect()
+    let mut shown = String::with_capacity(text.len());
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '\r' && chars.peek() == Some(&'\n') {
+            continue;
+        }
+        if is_hidden(c) {
+            shown.push_str(&format!("<U+{:04X}>", u32::from(c)));
+        } else {
+            shown.push(c);
+        }
+    }
+    shown
 }
 
 #[cfg(test)]
@@ -98,6 +107,15 @@ pub(crate) mod testing {
 
     #[test]
     fn terminal_control_characters_are_removed() {
-        assert_eq!(printable("a\u{1b}[2J\u{202e}b\r\nc\td"), "a[2Jb\nc\td");
+        assert_eq!(
+            printable("a\u{1b}[2J\u{202e}b\r\nc\td"),
+            "a<U+001B>[2J<U+202E>b\nc\td"
+        );
+        assert_eq!(
+            printable("x\ry\u{200B}\u{200F}\u{061C}"),
+            "x<U+000D>y<U+200B><U+200F><U+061C>"
+        );
+        let turkish = "Çağrı İşçi: öğüt, şüphe.\n\tSatır";
+        assert_eq!(printable(turkish), turkish);
     }
 }

@@ -7,6 +7,7 @@
 
 use std::sync::Arc;
 
+use evren_policy::config::{AdminPolicyError, NetworkConfig};
 use evren_policy::http::header::{ACCEPT, AUTHORIZATION, CONTENT_TYPE, HeaderValue, RETRY_AFTER};
 use evren_policy::http::{HeaderMap, Method};
 
@@ -21,6 +22,14 @@ use crate::transport::{PolicyTransport, Transport, TransportRequest, TransportRe
 /// Base address of the OpenAI-compatible EVREN gateway, including `/v1`.
 pub const DEFAULT_BASE_URL: &str = "https://evren-llmapi.ssyz.org.tr/v1";
 
+/// Why no client could be built: the machine policy, when it is the reason.
+fn setup_error(network: Result<NetworkConfig, AdminPolicyError>) -> EvrenError {
+    match network {
+        Err(problem) => EvrenError::Policy(problem),
+        Ok(_) => EvrenError::Connection,
+    }
+}
+
 /// An EVREN API client bound to one validated key and one base address.
 pub struct EvrenClient {
     transport: Arc<dyn Transport>,
@@ -31,7 +40,7 @@ pub struct EvrenClient {
 impl EvrenClient {
     /// Builds a client whose traffic passes through the policy allowlist.
     pub fn new(api_key: ApiKey) -> Result<Self, EvrenError> {
-        let transport = PolicyTransport::new().map_err(|_| EvrenError::Connection)?;
+        let transport = PolicyTransport::new().map_err(|_| setup_error(NetworkConfig::load()))?;
         Ok(Self::with_transport(
             Arc::new(transport),
             DEFAULT_BASE_URL,
@@ -269,6 +278,19 @@ fn encode_model_id(id: &str) -> Result<String, EvrenError> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn an_untrusted_policy_is_not_reported_as_a_connection_problem() {
+        let error = setup_error(Err(AdminPolicyError::Untrusted));
+        assert_eq!(
+            error.user_message(),
+            AdminPolicyError::Untrusted.to_string()
+        );
+        assert_eq!(
+            setup_error(Ok(NetworkConfig::default())),
+            EvrenError::Connection
+        );
+    }
+
     use serde_json::json;
     use wiremock::matchers::{header, method, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
