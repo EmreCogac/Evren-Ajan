@@ -25,6 +25,10 @@ const EMAIL: &str = "EPOSTA";
 const LITERAL: &str = "METIN";
 const LABELS: [&str; 5] = [TCKN, IBAN, PHONE, EMAIL, LITERAL];
 const MAX_DIGITS: usize = 10;
+/// Longest run of separators a known number is still recognized across.
+const MAX_SEPARATORS: usize = 3;
+/// Shorter numbers are only matched exactly as written.
+const MIN_KEY: usize = 10;
 
 fn label(kind: Kind) -> &'static str {
     match kind {
@@ -119,6 +123,7 @@ impl Session {
                 add(&mut found, text, range, label(kind));
             }
         }
+        self.find_known(text, &mut found);
 
         let mut out = String::with_capacity(text.len());
         let mut done = 0;
@@ -126,6 +131,102 @@ impl Session {
             out.push_str(&text[done..start]);
             out.push_str(self.placeholder(&text[start..end], label));
             done = end;
+        }
+        out.push_str(&text[done..]);
+        out
+    }
+
+    /// Finds values that were masked before, also where no finder sees them: glued to other
+    /// text, in another letter case, or with a number split differently.
+    fn find_known(&self, text: &str, found: &mut BTreeMap<usize, (usize, &'static str)>) {
+        if self.by_value.is_empty() {
+            return;
+        }
+        let lower = text.to_ascii_lowercase();
+        let compact = Compact::new(text);
+        // Sorted, so that overlapping values are always merged the same way.
+        let mut known: Vec<(&str, &str)> = self
+            .by_placeholder
+            .iter()
+            .map(|(placeholder, value)| (placeholder.as_str(), value.0.as_str()))
+            .collect();
+        known.sort_unstable();
+        for (placeholder, value) in known {
+            let Some(label) = LABELS
+                .into_iter()
+                .find(|label| placeholder[2..].starts_with(label))
+                .filter(|label| *label != LITERAL)
+            else {
+                continue;
+            };
+            let needle = value.to_ascii_lowercase();
+            for (at, _) in lower.match_indices(&needle) {
+                add(found, text, at..at + needle.len(), label);
+            }
+            let mut key: String = value
+                .chars()
+                .filter(char::is_ascii_alphanumeric)
+                .map(|c| c.to_ascii_uppercase())
+                .collect();
+            if label == PHONE {
+                // The national number, however the prefix was written.
+                key.drain(..key.len().saturating_sub(MIN_KEY));
+            }
+            if label != EMAIL && key.len() >= MIN_KEY {
+                for (at, _) in compact.text.match_indices(&key) {
+                    let range = compact.starts[at]..compact.starts[at + key.len() - 1] + 1;
+                    add(found, text, range, label);
+                }
+            }
+            key.zeroize();
+        }
+    }
+
+    /// Whether a model reply holds a placeholder that was altered or made up, so it cannot be
+    /// restored. `raw` is the reply as received, `sent` the text the model was given; a look-alike
+    /// copied from there is the user's own text.
+    pub fn has_damaged_placeholder(&self, raw: &str, sent: &str) -> bool {
+        // The session's random part never appears in restored text.
+        if self.restore(raw).contains(&format!("_{}", self.nonce)) {
+            return true;
+        }
+        let sent = self.without_placeholders(sent).to_ascii_uppercase();
+        let raw = self.without_placeholders(raw).to_ascii_uppercase();
+        LABELS.iter().chain(&["\u{130}BAN"]).any(|label| {
+            raw.match_indices(label).any(|(at, _)| {
+                let before = raw[..at].trim_end_matches(' ');
+                let tail = &raw[at + label.len()..];
+                let after = tail.trim_start_matches([' ', '_', '-', '\\']);
+                let digits =
+                    after.len() - after.trim_start_matches(|c: char| c.is_ascii_digit()).len();
+                let underscore = tail[..tail.len() - after.len()].contains('_');
+                let opened = before.ends_with("[[") || before.ends_with("{{");
+                if digits == 0 || !(underscore || opened) {
+                    return false;
+                }
+                let start = if opened { before.len() - 2 } else { at };
+                let end = raw.len() - after.len() + digits;
+                !sent.contains(&raw[start..end])
+            })
+        })
+    }
+
+    /// `text` with this session's placeholders blanked out.
+    fn without_placeholders(&self, text: &str) -> String {
+        let mut out = String::with_capacity(text.len());
+        let mut done = 0;
+        for (start, _) in text.match_indices('[') {
+            if start < done {
+                continue;
+            }
+            if let Token::Full(len) = self.token(&text[start..])
+                && self.by_placeholder.contains_key(&text[start..start + len])
+            {
+                out.push_str(&text[done..start]);
+                out.push(' ');
+                out.push('\0');
+                done = start + len;
+            }
         }
         out.push_str(&text[done..]);
         out
@@ -248,6 +349,44 @@ impl Session {
         } else {
             Token::No
         }
+    }
+}
+
+/// A text without the separators people put inside numbers.
+struct Compact {
+    text: String,
+    /// The offset in the original of every byte of an ASCII character in `text`.
+    starts: Vec<usize>,
+}
+
+impl Compact {
+    fn new(original: &str) -> Self {
+        let mut text = String::with_capacity(original.len());
+        let mut starts = Vec::with_capacity(original.len());
+        let mut skipped = 0;
+        for (at, c) in original.char_indices() {
+            if matches!(
+                c,
+                ' ' | '\t' | '\u{a0}' | '-' | '.' | '/' | '(' | ')' | '_' | '*'
+            ) {
+                skipped += 1;
+                continue;
+            }
+            if skipped > MAX_SEPARATORS {
+                text.push('|');
+                starts.push(at);
+            }
+            skipped = 0;
+            text.push(c.to_ascii_uppercase());
+            starts.extend(std::iter::repeat_n(at, c.len_utf8()));
+        }
+        Self { text, starts }
+    }
+}
+
+impl Drop for Compact {
+    fn drop(&mut self) {
+        self.text.zeroize();
     }
 }
 
@@ -547,6 +686,71 @@ mod tests {
         let s = session();
         let mut restorer = StreamRestorer::new();
         assert_eq!(restorer.push(&s, "[["), "[[");
+    }
+
+    #[test]
+    fn a_known_value_is_found_where_the_finders_miss_it() {
+        let mut s = Session::new();
+        s.mask("10000000146, 0532 123 45 67, ali@example.com, TR330006100519786457841326");
+        for text in [
+            "kayit10000000146x",
+            "100.000.001.46 ve 100 000 001 46",
+            "no:905321234567999",
+            "(532) 123-45-67",
+            "5 3 2 1 2 3 4 5 6 7",
+            "xxALI@Example.COMyy",
+            "tr33 0006 1005 1978 6457 8413 26ek",
+            "TR33-0006-1005-1978-6457-8413-26",
+        ] {
+            let masked = s.mask(text);
+            let digits: String = masked
+                .split("[[")
+                .map(|part| part.split_once("]]").map_or(part, |(_, rest)| rest))
+                .flat_map(|part| part.chars().filter(char::is_ascii_alphanumeric))
+                .collect();
+            for secret in ["10000000146", "5321234567", "example", "0006100519"] {
+                assert!(
+                    !digits.to_ascii_lowercase().contains(secret),
+                    "{text} -> {masked}"
+                );
+            }
+            assert_eq!(s.restore(&masked), text);
+        }
+        // Digits spread over separate lines are not one number.
+        let apart = "1000000\n0146 ve 100    00000146";
+        assert_eq!(s.mask(apart), apart);
+    }
+
+    #[test]
+    fn altered_and_invented_placeholders_are_noticed() {
+        let mut s = session();
+        let good = s.mask(ID);
+        let nonce = s.nonce.clone();
+        for bad in [
+            format!("[TCKN_1_{nonce}]"),
+            format!("[[TCKN_1_{nonce}]"),
+            format!("TCKN_1_{nonce}"),
+            format!("[[TCKN_2_{nonce}]]"),
+            format!("[[AD_1_{nonce}]]"),
+            "[[TCKN_1]]".to_owned(),
+            "[[ tckn 1 ]]".to_owned(),
+            "{{TELEFON_3}}".to_owned(),
+            "TCKN\\_1".to_owned(),
+            "\u{130}BAN_1".to_owned(),
+            format!("{good} {{{{EPOSTA-1}}}}"),
+        ] {
+            assert!(s.has_damaged_placeholder(&bad, &good), "{bad}");
+        }
+        for fine in [
+            good.clone(),
+            format!("a{good}b [[{good}]]"),
+            "[Telefon 1] ve iban 2 satır, [[link]], TCKN: 5".to_owned(),
+        ] {
+            assert!(!s.has_damaged_placeholder(&fine, &good), "{fine}");
+        }
+        // A look-alike the user wrote is theirs to copy.
+        let theirs = "şablon: [[TCKN_1]] ve TELEFON_2";
+        assert!(!s.has_damaged_placeholder(theirs, theirs));
     }
 
     #[test]

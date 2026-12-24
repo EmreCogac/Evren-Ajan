@@ -490,6 +490,7 @@ dependencies = [
  "chacha20poly1305",
  "encoding_rs",
  "evren-client",
+ "evren-masking",
  "evren-policy",
  "getrandom 0.4.3",
  "rustix",
@@ -498,6 +499,7 @@ dependencies = [
  "thiserror",
  "tokio",
  "winapi-util",
+ "wiremock",
  "zeroize",
 ]
 

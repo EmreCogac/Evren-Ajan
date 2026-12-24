@@ -8,6 +8,7 @@ license.workspace = true
 chacha20poly1305 = { version = "0.11", default-features = false, features = ["alloc", "zeroize"] }
 encoding_rs = "0.8"
 evren-client = { path = "../evren-client" }
+evren-masking = { path = "../masking" }
 evren-policy = { path = "../policy" }
 getrandom = "0.4"
 serde = { version = "1", features = ["derive"] }
@@ -16,8 +17,10 @@ thiserror = "2"
 zeroize = "1"
 
 [dev-dependencies]
+evren-client = { path = "../evren-client", features = ["test-support"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 tokio = { version = "1", features = ["macros", "rt", "time"] }
+wiremock = "0.6"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 rustix = { version = "1", default-features = false, features = ["fs", "std"] }
