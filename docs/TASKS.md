@@ -253,7 +253,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T1.11, T1.12, T1.17, T1.18
   - Bitti sayılır: Onaysız yazma mümkün değil; yazmadan önce anlık görüntü alınıyor; klasör dışı reddediliyor; denetim kaydında içerik yok; testli.
 
-- [~] **T1.25** — Ajan döngüsü: mesaj → model → araç çağrısı → onay → çalıştırma → sonuç → model — Ajan: claude-code/sonnet-5.6 · 2026-12-25
+- [x] **T1.25** — Ajan döngüsü: mesaj → model → araç çağrısı → onay → çalıştırma → sonuç → model — Ajan: claude-code/sonnet-5.6 · 2026-12-25 · 18daddf16be0ad9f4661afd5c60571c2b5063991
   - Yer: `crates/core/src/agent.rs`
   - Bağımlı: T1.5, T1.9, T1.10, T1.17, T1.18, T1.21
   - Bitti sayılır: Sahte model ile uçtan uca test; reddedilen araç çalışmıyor ve modele bildiriliyor; tur sınırı var; sistem istemi ve araç tanımları turlar arasında aynı.
