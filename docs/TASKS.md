@@ -208,7 +208,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T1.14
   - Bitti sayılır: Liste dışı istek ağa çıkmadan reddediliyor; yönlendirmeler de denetleniyor; güvenli modda yalnızca EVREN'e HTTPS; `reqwest` rustls; alt alan adı ve URL hileleri testli.
 
-- [~] **T1.16** — Kurumsal proxy ve özel CA sertifikası desteği — Ajan: claude-code/sonnet-5.5 · 2026-12-06
+- [~] **T1.16** — Kurumsal proxy ve özel CA sertifikası desteği — Ajan: claude-code/sonnet-5.6 · 2026-12-24
   - Yer: `crates/policy/src/http.rs`, `crates/policy/src/config.rs`
   - Bağımlı: T1.15
   - Bitti sayılır: Proxy ve CA ayardan okunuyor; sertifika doğrulamasını kapatan seçenek yok; proxy parolası loglanmıyor; allowlist proxy ile de geçerli; testli.
