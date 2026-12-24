@@ -278,7 +278,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T1.25
   - Bitti sayılır: Model sınırı aşılmadan önce devreye giriyor; sistem istemi ve araç tanımları değişmiyor; sığmıyorsa Türkçe hata; sahte model ile testli.
 
-- [~] **T1.32** — Durdurma (iptal) ve yarım kalan araç çağrılarını güvenli kapatma — Ajan: claude-code/sonnet-5.6 · 2026-12-25
+- [x] **T1.32** — Durdurma (iptal) ve yarım kalan araç çağrılarını güvenli kapatma — Ajan: claude-code/sonnet-5.6 · 2026-12-25 · 93153c65039c88ec6cc648cd2ba781c4967c3f6a
   - Yer: `crates/core/src/`
   - Bağımlı: T1.25, T1.26
   - Bitti sayılır: Kullanıcı durdurunca akış ve araçlar kesiliyor; yeniden açılışta yarım çağrılar "kesildi" işaretleniyor ve asla otomatik tekrar çalıştırılmıyor; testli.
