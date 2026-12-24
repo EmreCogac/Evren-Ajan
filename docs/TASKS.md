@@ -273,7 +273,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T1.26
   - Bitti sayılır: İki klasöre aynı anda ilk kayıtta ikisi de açılabiliyor (her deponun kendi anahtarı var); anahtar bozuk veya kayıpsa mesaj geçmiş anahtarından söz ediyor ve depo sıfırlanabiliyor; silme, oturumun yarım kalmış geçici dosyasını da kaldırıyor; eski dosyanın geri konabilmesi sınırı belgelenmiş; testli.
 
-- [~] **T1.28** — CLI `chat`: akışlı sohbet, onay soruları, geri alma — Ajan: claude-code/sonnet-5.6 · 2026-12-25
+- [x] **T1.28** — CLI `chat`: akışlı sohbet, onay soruları, geri alma — Ajan: claude-code/sonnet-5.6 · 2026-12-25 · 28f567aa2a262316cb51de431a900d4ec4cfe66c
   - Yer: `crates/cli/src/`
   - Bağımlı: T1.24, T1.25, T1.26, T1.27, T1.32, T1.36
   - Bitti sayılır: Seçilen klasörde dosya okunup onayla düzenlenebiliyor ve geri alınabiliyor; yalnızca araç destekli modeller kullanılıyor; kalan kota gösteriliyor; `wiremock` ile testli.
