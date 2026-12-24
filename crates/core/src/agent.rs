@@ -22,6 +22,8 @@ const RESULT_LIMITS: OutputLimits = OutputLimits {
     max_lines: 1500,
     max_bytes: 60_000,
 };
+const INTERRUPTED: &str =
+    "İşlem kesildi; bu araç çağrısının sonucu bilinmiyor ve kendiliğinden tekrarlanmaz.";
 const NOT_RUN: &str = "İşlem sınırına ulaşıldığı için bu araç çalıştırılmadı.";
 
 /// A piece of the answer while it is still arriving.
@@ -70,6 +72,9 @@ pub enum AgentEvent<'a> {
     },
     /// The answer was cut off by a length limit.
     CutOff,
+    /// The conversation grew. Save it now to be able to resume after a crash;
+    /// the system message is not included.
+    History(&'a [Message]),
 }
 
 pub trait Observer: Send {
@@ -135,6 +140,33 @@ impl<M: ChatModel, A: Approver + Sync> Agent<M, A> {
         &self.messages[1..]
     }
 
+    /// Gives every tool call without a result one that says it was
+    /// interrupted. Stopping a run drops its future, which can leave such
+    /// calls behind; they are never run again on their own.
+    pub fn close_interrupted_calls(&mut self) {
+        let mut index = 0;
+        while index < self.messages.len() {
+            let Message::Assistant { tool_calls, .. } = &self.messages[index] else {
+                index += 1;
+                continue;
+            };
+            let mut missing: Vec<String> = tool_calls.iter().map(|call| call.id.clone()).collect();
+            let mut end = index + 1;
+            while let Some(Message::Tool { tool_call_id, .. }) = self.messages.get(end) {
+                missing.retain(|id| id != tool_call_id);
+                end += 1;
+            }
+            let added = missing.len();
+            self.messages.splice(
+                end..end,
+                missing
+                    .into_iter()
+                    .map(|id| Message::tool_result(id, INTERRUPTED)),
+            );
+            index = end + added;
+        }
+    }
+
     /// Continues an earlier conversation. System messages in `history` are
     /// dropped: the current prompt is the only one.
     pub fn restore(&mut self, history: Vec<Message>) {
@@ -144,6 +176,7 @@ impl<M: ChatModel, A: Approver + Sync> Agent<M, A> {
                 .into_iter()
                 .filter(|message| !matches!(message, Message::System { .. })),
         );
+        self.close_interrupted_calls();
     }
 
     /// Answers one user message, running the tools the model asks for.
@@ -155,7 +188,10 @@ impl<M: ChatModel, A: Approver + Sync> Agent<M, A> {
         input: &str,
         observer: &mut impl Observer,
     ) -> Result<(), AgentError> {
+        // A stopped earlier run may have left calls open.
+        self.close_interrupted_calls();
         self.messages.push(Message::user(input));
+        observer.on_event(AgentEvent::History(&self.messages[1..]));
         for turn in 1..=self.max_turns {
             let request = fit(&self.messages, self.tools_json.len(), self.context_bytes)?;
             let answer = self
@@ -173,12 +209,15 @@ impl<M: ChatModel, A: Approver + Sync> Agent<M, A> {
             }
             if answer.tool_calls.is_empty() {
                 self.messages.push(Message::assistant(answer.text));
+                observer.on_event(AgentEvent::History(&self.messages[1..]));
                 return Ok(());
             }
             self.messages.push(Message::Assistant {
                 content: (!answer.text.is_empty()).then(|| answer.text.clone()),
                 tool_calls: answer.tool_calls.clone(),
             });
+            // Saved before anything runs, so a crash leaves a trace of it.
+            observer.on_event(AgentEvent::History(&self.messages[1..]));
             for call in &answer.tool_calls {
                 let content = if turn == self.max_turns {
                     NOT_RUN.to_owned()
@@ -187,6 +226,7 @@ impl<M: ChatModel, A: Approver + Sync> Agent<M, A> {
                 };
                 self.messages
                     .push(Message::tool_result(call.id.clone(), content));
+                observer.on_event(AgentEvent::History(&self.messages[1..]));
             }
         }
         Err(AgentError::TurnLimit)
@@ -306,7 +346,7 @@ pub(crate) mod testing {
 
 #[cfg(test)]
 mod tests {
-    use std::fs;
+    use std::{fs, time::Duration};
 
     use evren_policy::approval::UserDecision;
     use serde_json::json;
@@ -436,6 +476,56 @@ mod tests {
             Message::Tool { content, .. } if content.len() >= 6000
         )));
         assert_eq!(results(&agent)[0].len(), 6000);
+    }
+
+    #[tokio::test]
+    async fn a_stopped_call_is_marked_and_never_run_again() {
+        struct Never;
+        impl Approver for Never {
+            async fn request_approval(
+                &self,
+                _request: evren_policy::approval::ApprovalRequest<'_>,
+            ) -> Result<Option<UserDecision>, evren_policy::approval::ApprovalUnavailable>
+            {
+                std::future::pending().await
+            }
+        }
+
+        let sandbox = Sandbox::new();
+        sandbox.write("not.txt", b"70");
+        let mut registry = ToolRegistry::new();
+        registry
+            .register(Box::new(EditFile(WriteContext::new(
+                sandbox.context.clone(),
+            ))))
+            .unwrap();
+        let edit = json!({"path": "not.txt", "old_text": "70", "new_text": "85"});
+        let model = FakeModel::new(vec![calls("edit_file", edit), says("Tamam.")]);
+        let mut agent = Agent::new(model, Never, registry);
+        let mut saved = Vec::new();
+        let mut observer = |event: AgentEvent<'_>| {
+            if let AgentEvent::History(history) = event {
+                saved = history.to_vec();
+            }
+        };
+
+        // The user stops while the approval question is open.
+        let stopped = tokio::time::timeout(
+            Duration::from_millis(50),
+            agent.run("notu 85 yap", &mut observer),
+        )
+        .await;
+        assert!(stopped.is_err());
+        assert_eq!(saved.len(), 2);
+
+        // Reopening the saved conversation closes the call without running it.
+        agent.restore(saved);
+        agent
+            .run("ne oldu?", &mut |_: AgentEvent<'_>| {})
+            .await
+            .unwrap();
+        assert_eq!(fs::read(sandbox.path("not.txt")).unwrap(), b"70");
+        assert!(agent.history()[2] == Message::tool_result("call-edit_file", INTERRUPTED));
     }
 
     #[tokio::test]
