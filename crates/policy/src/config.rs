@@ -4,6 +4,11 @@
 //! requires the user's explicit preference. `locked = true` enforces Secure
 //! Mode regardless of either mode setting. Both fields are optional.
 //!
+//! `masking = "on"` or `"off"` fixes masking for every user of the machine.
+//! Without it the user chooses, and masking stays on until the user explicitly
+//! turns it off. `locked` is about the mode only. A policy that is there but
+//! cannot be used leaves masking locked on.
+//!
 //! The optional `[network]` table lets the administrator name an explicit
 //! corporate proxy (`proxy = "http://host:port"`) and an extra root certificate
 //! file (`ca_file = "<absolute path>"`, PEM). There is deliberately no setting
@@ -58,6 +63,17 @@ pub struct PolicyConfig {
     mode: Mode,
     locked: bool,
     admin_error: Option<AdminPolicyError>,
+    admin_masking: Option<AdminMasking>,
+}
+
+/// The effective value of a user-facing switch.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SwitchState {
+    pub enabled: bool,
+    /// The user cannot change it, so an interface should not offer to.
+    pub locked: bool,
+    /// Turkish text that can be shown as it is.
+    pub explanation: &'static str,
 }
 
 impl PolicyConfig {
@@ -78,6 +94,44 @@ impl PolicyConfig {
         self.admin_error
     }
 
+    /// Whether text is masked before it goes to the model. Pass the user's
+    /// saved choice, `None` if there is none.
+    pub fn masking(&self, user_choice: Option<bool>) -> SwitchState {
+        let (enabled, locked, explanation) = if self.admin_error.is_some() {
+            (
+                true,
+                true,
+                "Yönetici ayarları kullanılamadığı için maskeleme açık ve kilitli. BT birimine bildir.",
+            )
+        } else {
+            match (self.admin_masking, user_choice) {
+                (Some(AdminMasking::On), _) => {
+                    (true, true, "Maskeleme yöneticin tarafından açık tutuluyor.")
+                }
+                (Some(AdminMasking::Off), _) => (
+                    false,
+                    true,
+                    "Maskeleme yöneticin tarafından kapatıldı. Kişisel bilgiler modele olduğu gibi gider.",
+                ),
+                (None, Some(false)) => (
+                    false,
+                    false,
+                    "Maskelemeyi sen kapattın. Kişisel bilgiler modele olduğu gibi gider.",
+                ),
+                (None, _) => (
+                    true,
+                    false,
+                    "Maskeleme açık. Tanınan kişisel bilgiler modele gönderilmeden gizlenir.",
+                ),
+            }
+        };
+        SwitchState {
+            enabled,
+            locked,
+            explanation,
+        }
+    }
+
     fn resolve(
         requested_mode: Option<Mode>,
         admin: Result<Option<AdminPolicy>, AdminPolicyError>,
@@ -89,6 +143,7 @@ impl PolicyConfig {
                     mode: Mode::Secure,
                     locked: true,
                     admin_error: Some(error),
+                    admin_masking: None,
                 };
             }
         };
@@ -103,6 +158,7 @@ impl PolicyConfig {
             mode,
             locked: admin.locked,
             admin_error: None,
+            admin_masking: admin.masking,
         }
     }
 }
@@ -295,7 +351,15 @@ fn parse_proxy_url(value: &str) -> Result<Url, AdminPolicyError> {
 struct AdminPolicy {
     mode: Mode,
     locked: bool,
+    masking: Option<AdminMasking>,
     network: RawNetwork,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum AdminMasking {
+    On,
+    Off,
 }
 
 fn load_machine_policy() -> Result<Option<AdminPolicy>, AdminPolicyError> {
@@ -428,6 +492,57 @@ mod tests {
             let error = config.admin_error().unwrap();
             assert!(!error.to_string().contains("sensitive marker"));
             assert!(!format!("{error:?}").contains("sensitive marker"));
+        }
+    }
+
+    #[test]
+    fn masking_is_on_until_the_user_explicitly_turns_it_off() {
+        let fixture = Fixture::new("cfg-mask-user");
+        // Policies written before the switch existed.
+        for policy in ["", "mode = 'open'", "locked = true", "[network]"] {
+            let config = resolve(&fixture, None, policy);
+            for (choice, enabled) in [(None, true), (Some(true), true), (Some(false), false)] {
+                let state = config.masking(choice);
+                assert_eq!(state.enabled, enabled, "{policy} {choice:?}");
+                assert!(!state.locked);
+            }
+        }
+        assert!(!PolicyConfig::resolve(None, Ok(None)).masking(None).locked);
+    }
+
+    #[test]
+    fn admin_masking_setting_wins_over_the_user() {
+        let fixture = Fixture::new("cfg-mask-admin");
+        for (value, enabled) in [("on", true), ("off", false)] {
+            let config = resolve(&fixture, None, &format!("masking = '{value}'"));
+            for choice in [None, Some(true), Some(false)] {
+                let state = config.masking(choice);
+                assert_eq!(state.enabled, enabled, "{value} {choice:?}");
+                assert!(state.locked);
+            }
+        }
+    }
+
+    #[test]
+    fn a_policy_that_cannot_be_used_keeps_masking_on() {
+        let fixture = Fixture::new("cfg-mask-bad");
+        let assert_on = |config: PolicyConfig| {
+            let state = config.masking(Some(false));
+            assert!(state.enabled && state.locked);
+        };
+        for policy in [
+            "masking = 'maybe'",
+            "masking = 'OFF'",
+            "masking = false",
+            "maskin = 'off'",
+            "masking = 'off'\nmode = [",
+            "masking = 'off'\nunknown = 1",
+            "[network]\nmasking = 'off'",
+        ] {
+            assert_on(resolve(&fixture, None, policy));
+        }
+        for error in [AdminPolicyError::Unreadable, AdminPolicyError::Untrusted] {
+            assert_on(PolicyConfig::resolve(None, Err(error)));
         }
     }
 
