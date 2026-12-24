@@ -65,6 +65,20 @@ pub(crate) fn decode(bytes: &[u8]) -> Result<DecodedText<'_>, ToolError> {
     })
 }
 
+impl FileContext {
+    /// The path shown while a read runs. A refused one still reaches
+    /// `execute`, which records the attempt and explains the refusal.
+    fn shown(&self, arguments: &Value) -> String {
+        let input = arguments.get("path").and_then(Value::as_str).unwrap_or(".");
+        self.workspace
+            .resolve(input, Existence::MustExist)
+            .map_or_else(
+                |_| REFUSED_TARGET.to_owned(),
+                |target| target.relative().to_owned(),
+            )
+    }
+}
+
 /// Lists one folder of the workspace.
 pub struct ListFiles(pub FileContext);
 
@@ -123,6 +137,10 @@ impl Tool for ListFiles {
 
     fn approval_level(&self) -> ApprovalLevel {
         ApprovalLevel::Read
+    }
+
+    fn target(&self, arguments: &Value) -> Result<String, ToolError> {
+        Ok(self.0.shown(arguments))
     }
 
     fn execute<'a>(&'a self, arguments: &'a Value) -> ToolFuture<'a> {
@@ -192,6 +210,10 @@ impl Tool for ReadFile {
 
     fn approval_level(&self) -> ApprovalLevel {
         ApprovalLevel::Read
+    }
+
+    fn target(&self, arguments: &Value) -> Result<String, ToolError> {
+        Ok(self.0.shown(arguments))
     }
 
     fn execute<'a>(&'a self, arguments: &'a Value) -> ToolFuture<'a> {

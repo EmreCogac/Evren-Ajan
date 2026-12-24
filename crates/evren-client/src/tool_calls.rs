@@ -343,8 +343,18 @@ impl fmt::Debug for ToolCallAssembler {
 /// reason. On any error no call is returned and the stream is dropped by the
 /// caller, which closes the connection.
 pub async fn collect_turn(stream: &mut ChatStream) -> Result<AssembledTurn, ToolCallError> {
+    collect_turn_with(stream, |_| {}).await
+}
+
+/// Like [`collect_turn`], also showing every chunk to `observe` as it arrives,
+/// so text can be displayed while the calls are still being assembled.
+pub async fn collect_turn_with(
+    stream: &mut ChatStream,
+    mut observe: impl FnMut(&ChatDelta),
+) -> Result<AssembledTurn, ToolCallError> {
     let mut assembler = ToolCallAssembler::new();
     while let Some(delta) = stream.next_delta().await? {
+        observe(&delta);
         assembler.push(&delta)?;
     }
     assembler.finish(stream)

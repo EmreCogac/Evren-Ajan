@@ -387,6 +387,7 @@ dependencies = [
  "cap-fs-ext",
  "cap-std",
  "encoding_rs",
+ "evren-client",
  "evren-policy",
  "rustix",
  "serde",
