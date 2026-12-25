@@ -587,7 +587,7 @@ dependencies = [
  "flate2",
  "hayro-interpret",
  "hayro-syntax",
- "miniz_oxide 0.8.9",
+ "miniz_oxide 0.9.1",
  "png",
  "thiserror",
  "zip",

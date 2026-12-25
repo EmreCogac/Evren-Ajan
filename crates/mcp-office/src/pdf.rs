@@ -2,12 +2,15 @@
 //!
 //! Parsing is done by `hayro`, which is pure Rust, forbids `unsafe` in its
 //! interpreter, runs no JavaScript, opens no external references and caps
-//! object, form, colour space and cross-reference nesting. It does not cap how
-//! far a stream unpacks, which [`guard`] does before it sees the file, nor how
-//! often nested forms repeat, which the per page budget does.
+//! object, form, colour space and cross-reference nesting. It never runs an
+//! image codec while reading text. What it does not cap, [`guard`] and the per
+//! page budget do: how far a stream unpacks, table sizes named by a font and
+//! how often nested forms repeat. `lopdf` was passed over because it leaves
+//! fonts and text positions to the caller.
 //!
-//! Not covered: a page whose drawing operators number in the millions can use
-//! a lot of memory before the budget stops it.
+//! Not covered: the parser has no memory limit and cannot be stopped from
+//! outside, so a file that finds a new way to make it allocate or loop can
+//! still take the process down or keep a thread busy.
 
 mod guard;
 mod layout;
@@ -19,7 +22,7 @@ use std::{
         Arc,
         atomic::{AtomicBool, Ordering},
     },
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use hayro_interpret::{
@@ -32,7 +35,7 @@ use hayro_interpret::{
 };
 use hayro_syntax::{
     Filter, Pdf,
-    object::{Dict, Stream},
+    object::{Dict, Object, Stream, dict::keys},
     page::Page as PdfPage,
 };
 use thiserror::Error;
@@ -40,8 +43,13 @@ use thiserror::Error;
 use crate::limits::{self, Kind, LimitError, RunError};
 
 const TIMEOUT: Duration = Duration::from_secs(30);
+/// Pages stop being read after this, so the parser thread ends before the
+/// timeout gives up on it.
+const WORK_TIME: Duration = Duration::from_secs(20);
 const MAX_PAGES_PER_CALL: usize = 50;
 const MAX_GLYPHS: usize = 200_000;
+/// A Unicode map may give a glyph any text; real ones give a ligature or so.
+const MAX_GLYPH_TEXT: usize = 32;
 const MAX_DRAW_CALLS: usize = 1_000_000;
 const MAX_IMAGE_PIXELS: u64 = 40_000_000;
 const MAX_IMAGE_SIDE: u32 = 20_000;
@@ -62,7 +70,7 @@ pub enum PdfError {
     #[error("PDF dosyası bozuk görünüyor, okunamadı.")]
     Damaged,
     #[error("PDF açıldığında aşırı yer kaplayabilecek parçalar içerdiği için açılmadı.")]
-    UnsafeStreams,
+    Unsafe,
     #[error("İstediğin sayfa bu PDF'te yok.")]
     NoSuchPage,
     #[error("Bu sayfa tek bir resimden oluşmuyor, resmi çıkarılamadı.")]
@@ -138,11 +146,19 @@ impl Document {
                 let _ = writeln!(out, "{}", page.text);
             }
             if page.truncated {
-                out.push_str("[Sayfanın devamı sınır nedeniyle kesildi.]\n");
+                let _ = writeln!(
+                    out,
+                    "[Sayfa {} tam değil: çok uzun veya karmaşık. Karakter sınırını \
+                     yükseltip yalnızca bu sayfayı tekrar isteyebilirsin.]",
+                    page.number
+                );
             }
         }
         if let Some(next) = self.next_page {
-            let _ = writeln!(out, "[Devamı için {next}. sayfadan başlayarak tekrar iste.]");
+            let _ = writeln!(
+                out,
+                "[Devamı için {next}. sayfadan başlayarak tekrar iste.]"
+            );
         }
         out
     }
@@ -161,17 +177,17 @@ pub fn read(bytes: &[u8], request: Request) -> Result<Document, PdfError> {
     run(bytes, move |pdf| extract(&pdf, request))
 }
 
-/// The picture of a page (counting from 1) that is a single embedded image,
-/// without rendering anything.
+/// The picture of a page (counting from 1) that is covered by a single embedded
+/// image, without rendering anything.
 pub fn page_image(bytes: &[u8], number: usize) -> Result<PageImage, PdfError> {
     run(bytes, move |pdf| {
         let page = number
             .checked_sub(1)
             .and_then(|i| pdf.pages().get(i))
             .ok_or(PdfError::NoSuchPage)?;
-        let seen = scan(&pdf, page, true);
-        match (seen.images, seen.image) {
-            (1, Some(image)) => image,
+        let seen = scan(&pdf, page, true, Instant::now() + WORK_TIME);
+        match (seen.images, seen.covered, seen.image) {
+            (1, true, Some(image)) => image,
             _ => Err(PdfError::NoPageImage),
         }
     })
@@ -187,9 +203,13 @@ fn run<T: Send + 'static>(
     let bytes = bytes.to_vec();
     limits::run_bounded(TIMEOUT, move || {
         if !guard::streams_are_bounded(&bytes) {
-            return Err(PdfError::UnsafeStreams);
+            return Err(PdfError::Unsafe);
         }
-        work(Pdf::new(bytes).map_err(|_| PdfError::Damaged)?)
+        let pdf = Pdf::new(bytes).map_err(|_| PdfError::Damaged)?;
+        if !guard::fonts_are_bounded(&pdf) {
+            return Err(PdfError::Unsafe);
+        }
+        work(pdf)
     })?
 }
 
@@ -203,12 +223,14 @@ fn extract(pdf: &Pdf, request: Request) -> Result<Document, PdfError> {
     let mut room = request.max_chars;
     let mut pages = Vec::new();
     let mut next_page = None;
+    let deadline = Instant::now() + WORK_TIME;
     for number in first..=last {
-        if pages.len() == MAX_PAGES_PER_CALL {
+        let late = !pages.is_empty() && Instant::now() >= deadline;
+        if late || pages.len() == MAX_PAGES_PER_CALL {
             next_page = Some(number);
             break;
         }
-        let seen = scan(pdf, &pdf.pages()[number - 1], false);
+        let seen = scan(pdf, &pdf.pages()[number - 1], false, deadline);
         let mut page = seen.page(number);
         let length = page.text.chars().count();
         if length > room {
@@ -249,6 +271,7 @@ struct Collector {
     image: Option<Result<PageImage, PdfError>>,
     rotation: u16,
     calls: usize,
+    deadline: Instant,
     /// The page was too complex or broke the parser.
     failed: bool,
     bad_font: bool,
@@ -257,7 +280,7 @@ struct Collector {
 /// Thrown to leave the interpreter, which offers no way to stop it.
 struct OverBudget;
 
-fn scan(pdf: &Pdf, page: &PdfPage<'_>, want_image: bool) -> Collector {
+fn scan(pdf: &Pdf, page: &PdfPage<'_>, want_image: bool, deadline: Instant) -> Collector {
     let (width, height) = page.render_dimensions();
     let area = Rect::new(0.0, 0.0, width.into(), height.into());
     let bad_font = Arc::new(AtomicBool::new(false));
@@ -286,6 +309,7 @@ fn scan(pdf: &Pdf, page: &PdfPage<'_>, want_image: bool) -> Collector {
             hayro_syntax::page::Rotation::FlippedHorizontal => 270,
         },
         calls: 0,
+        deadline,
         failed: false,
         bad_font: false,
     };
@@ -334,7 +358,7 @@ impl Collector {
 
     fn count_call(&mut self) {
         self.calls += 1;
-        if self.calls > MAX_DRAW_CALLS {
+        if self.calls > MAX_DRAW_CALLS || Instant::now() > self.deadline {
             panic_any(OverBudget);
         }
     }
@@ -369,7 +393,7 @@ impl<'a> Device<'a> for Collector {
     fn draw_glyph_run(&mut self, run: &GlyphRun<'_, 'a>, props: DrawProps<'a>, _: &DrawMode) {
         self.count_call();
         for glyph in run.glyphs() {
-            if self.glyphs.len() >= MAX_GLYPHS {
+            if self.glyphs.len() >= MAX_GLYPHS || Instant::now() > self.deadline {
                 panic_any(OverBudget);
             }
             let transform = props.transform * glyph.transform();
@@ -386,7 +410,7 @@ impl<'a> Device<'a> for Collector {
                 Some(BfString::String(s)) => s,
                 None => String::new(),
             };
-            if text.is_empty() || text.chars().any(is_unreadable) {
+            if text.is_empty() || text.len() > MAX_GLYPH_TEXT || text.chars().any(is_unreadable) {
                 self.unreadable += 1;
                 continue;
             }
@@ -446,13 +470,19 @@ fn encode(image: &Image<'_, '_>, rotation: u16) -> Result<PageImage, PdfError> {
         });
     }
     // These size their buffers from numbers inside the image data or their
-    // parameters, which the checks above do not see.
+    // parameters, which the checks above do not see. A mask is a second image
+    // with its own, and an inline image was hidden from the guard.
+    let dict = stream.dict();
     if filters.iter().any(|f| {
         matches!(
             f,
             Filter::DctDecode | Filter::JpxDecode | Filter::Jbig2Decode
         )
-    }) || (filters.contains(&Filter::CcittFaxDecode) && !fax_is_bounded(stream.dict()))
+    }) || [keys::SMASK, keys::MASK]
+        .iter()
+        .any(|key| dict.contains_key(key))
+        || (filters.contains(&Filter::CcittFaxDecode) && !fax_is_bounded(dict, height))
+        || !guard::unpacks_within_limit(&stream.raw_data(), &filters)
     {
         return Err(PdfError::UnsupportedImage);
     }
@@ -461,7 +491,9 @@ fn encode(image: &Image<'_, '_>, rotation: u16) -> Result<PageImage, PdfError> {
         Image::Raster(raster) => raster.with_rgba(
             |data, _| {
                 png = match data {
-                    ImageData::Luma(l) => to_png(l.width, l.height, png::ColorType::Grayscale, &l.data),
+                    ImageData::Luma(l) => {
+                        to_png(l.width, l.height, png::ColorType::Grayscale, &l.data)
+                    }
                     ImageData::Rgb(rgb) => {
                         to_png(rgb.width, rgb.height, png::ColorType::Rgb, &rgb.data)
                     }
@@ -473,7 +505,12 @@ fn encode(image: &Image<'_, '_>, rotation: u16) -> Result<PageImage, PdfError> {
         Image::Stencil(stencil) => stencil.with_stencil(
             |mut mask, _| {
                 mask.data.iter_mut().for_each(|p| *p = 255 - *p);
-                png = to_png(mask.width, mask.height, png::ColorType::Grayscale, &mask.data);
+                png = to_png(
+                    mask.width,
+                    mask.height,
+                    png::ColorType::Grayscale,
+                    &mask.data,
+                );
             },
             None,
         ),
@@ -486,23 +523,26 @@ fn encode(image: &Image<'_, '_>, rotation: u16) -> Result<PageImage, PdfError> {
     .ok_or(PdfError::UnsupportedImage)
 }
 
-fn fax_is_bounded(dict: &Dict<'_>) -> bool {
-    use hayro_syntax::object::{Object, dict::keys};
-
-    let params: Vec<Dict<'_>> = match dict
-        .get::<Object<'_>>(keys::DECODE_PARMS)
-        .or_else(|| dict.get::<Object<'_>>(keys::DP))
-    {
-        Some(Object::Dict(d)) => vec![d],
-        Some(Object::Array(a)) => a.iter::<Object<'_>>().filter_map(|o| o.into_dict()).collect(),
-        _ => Vec::new(),
-    };
-    params.iter().all(|p| {
-        [keys::COLUMNS, keys::ROWS].into_iter().all(|key| {
-            p.get::<u32>(key)
-                .map_or(!p.contains_key(key), |n| n <= MAX_IMAGE_SIDE)
+fn fax_is_bounded(dict: &Dict<'_>, height: u32) -> bool {
+    // The parser and this check must not disagree on which key wins.
+    let params = [keys::DECODE_PARMS, keys::DP]
+        .into_iter()
+        .filter_map(|key| dict.get::<Object<'_>>(key))
+        .flat_map(|value| match value {
+            Object::Array(a) => a
+                .iter::<Object<'_>>()
+                .filter_map(|o| o.into_dict())
+                .collect(),
+            other => other.into_dict().into_iter().collect::<Vec<_>>(),
+        });
+    let fits = |columns: u32| u64::from(columns) * u64::from(height) <= MAX_IMAGE_PIXELS;
+    params
+        .into_iter()
+        .all(|p| match p.get::<u32>(keys::COLUMNS) {
+            Some(columns) => columns <= MAX_IMAGE_SIDE && fits(columns),
+            None => !p.contains_key(keys::COLUMNS),
         })
-    })
+        && fits(1728)
 }
 
 fn to_png(width: u32, height: u32, color: png::ColorType, pixels: &[u8]) -> Option<Vec<u8>> {

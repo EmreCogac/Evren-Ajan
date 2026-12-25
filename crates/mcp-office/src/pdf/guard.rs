@@ -1,10 +1,20 @@
-//! Bounds what every stream can unpack to, before the PDF parser sees the file.
+//! Refuses files that would make the PDF parser allocate without limit.
+//!
+//! [`streams_are_bounded`] bounds what every stream can unpack to, before the
+//! parser sees the file.
 //!
 //! The parser decodes without limits and already does so while opening a file
 //! (object and cross-reference streams), so this works on the raw bytes. It
 //! finds each `/Filter` that belongs to a stream and measures the decoded size.
 //! `limits` only covers data that starts with a zlib header.
+//!
+//! [`fonts_are_bounded`] runs on the parsed file, as font dictionaries are
+//! often packed inside object streams.
 
+use hayro_syntax::{
+    Filter as PdfFilter, Pdf,
+    object::{Dict, MaybeRef, Object, dict::keys},
+};
 use miniz_oxide::inflate::{
     TINFLStatus,
     core::{DecompressorOxide, decompress},
@@ -28,6 +38,52 @@ enum Value {
     Chain(Vec<Filter>),
     /// The filter is named through a reference, so it cannot be checked here.
     Reference,
+}
+
+/// The parser reserves a width for every code below `FirstChar`.
+const MAX_FIRST_CHAR: usize = 0xFFFF;
+
+/// `false` if a font names a character range large enough to exhaust memory.
+pub(super) fn fonts_are_bounded(pdf: &Pdf) -> bool {
+    pdf.objects().into_iter().all(|object| is_bounded(&object))
+}
+
+/// Looks through direct values only, referenced ones are objects of their own.
+/// The parser limits how deep they nest.
+fn is_bounded(object: &Object<'_>) -> bool {
+    let dict = |dict: &Dict<'_>| {
+        dict.get::<usize>(keys::FIRST_CHAR)
+            .is_none_or(|first| first <= MAX_FIRST_CHAR)
+            && dict.entries().all(|(_, value)| match value {
+                MaybeRef::NotRef(value) => is_bounded(&value),
+                MaybeRef::Ref(_) => true,
+            })
+    };
+    match object {
+        Object::Dict(d) => dict(d),
+        Object::Stream(s) => dict(s.dict()),
+        Object::Array(a) => a.raw_iter().all(|value| match value {
+            MaybeRef::NotRef(value) => is_bounded(&value),
+            MaybeRef::Ref(_) => true,
+        }),
+        _ => true,
+    }
+}
+
+/// The same bound for one stream the parser has already found.
+pub(super) fn unpacks_within_limit(data: &[u8], filters: &[PdfFilter]) -> bool {
+    let chain: Vec<Filter> = filters
+        .iter()
+        .map(|filter| match filter {
+            PdfFilter::AsciiHexDecode => Filter::Hex,
+            PdfFilter::Ascii85Decode => Filter::Ascii85,
+            PdfFilter::FlateDecode => Filter::Flate,
+            PdfFilter::LzwDecode => Filter::Lzw,
+            PdfFilter::RunLengthDecode => Filter::RunLength,
+            _ => Filter::Other,
+        })
+        .collect();
+    measure(data, &chain, &mut { MAX_TOTAL }).is_some()
 }
 
 /// `false` if a stream could unpack beyond the limits, or cannot be judged.
