@@ -10,15 +10,10 @@ use zip::{ZipWriter, write::SimpleFileOptions};
 
 use super::{
     super::{Element, Item, MAIN_NS, Package, blocks, branch, cells, guarded, parse, rows},
-    Align, Table, Text, WordError, check_input,
-    create::{MAX_COLUMNS, table as table_markup},
-    run_content, runs,
+    Align, Text, WordError, check_input, run_content, runs,
 };
 
 const MAX_FIND_CHARS: usize = 2_000;
-const MAX_NEW_ROWS: usize = 500;
-/// Text width of an A4 page with 2.5 cm margins, for sections that do not say.
-const DEFAULT_TEXT_WIDTH: usize = 9072;
 /// Stands for anything that is not text. Input may not contain it.
 const BARRIER: char = '\u{fffc}';
 
@@ -51,23 +46,6 @@ pub enum Edit {
         column: usize,
         text: Text,
     },
-    /// Adds rows to a table, formatted like a neighbouring row.
-    InsertRows {
-        block: usize,
-        /// Zero inserts before the first row.
-        after: usize,
-        /// One value per cell of the model row; missing ones stay empty.
-        rows: Vec<Vec<Text>>,
-        /// The row whose formatting to copy; by default the one before the
-        /// new rows, or the next one when that is a header row.
-        #[serde(default)]
-        like: Option<usize>,
-    },
-    InsertTable {
-        /// The block the table follows; zero inserts at the start.
-        after: usize,
-        table: Table,
-    },
 }
 
 impl Edit {
@@ -82,77 +60,38 @@ impl Edit {
             Self::SetParagraph { text, .. }
             | Self::InsertParagraph { text, .. }
             | Self::SetCell { text, .. } => check_input(text.pieces()),
-            Self::InsertRows { rows, .. } => {
-                let cells: usize = rows.iter().map(Vec::len).sum();
-                if rows.is_empty()
-                    || rows.len() > MAX_NEW_ROWS
-                    || cells > MAX_NEW_ROWS * MAX_COLUMNS
-                {
-                    return Err(WordError::BadInput);
-                }
-                check_input(rows.iter().flatten().flat_map(Text::pieces))
-            }
-            Self::InsertTable { table, .. } => check_input(table.pieces()?),
         }
     }
 }
 
 type Splice = (Range<usize>, String);
 
-/// A changed document and, when there is something to tell the user, what
-/// happened.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Edited {
-    pub bytes: Vec<u8>,
-    /// Turkish, for the summary shown to the user.
-    pub note: Option<String>,
-}
-
 /// Returns the changed document, or an error and no document at all.
 pub fn edit(bytes: &[u8], change: &Edit) -> Result<Vec<u8>, WordError> {
-    edit_described(bytes, change).map(|edited| edited.bytes)
-}
-
-/// Like [`edit`], and says when more than the one asked place was changed.
-pub fn edit_described(bytes: &[u8], change: &Edit) -> Result<Edited, WordError> {
     change.check()?;
     let change = change.clone();
-    let edited = guarded(bytes, move |bytes, info| {
+    let output = guarded(bytes, move |bytes, info| {
         if info.has_macros {
             return Err(WordError::Macros);
         }
         let mut package = Package::open(bytes)?;
         refuse_locked_files(&mut package)?;
-        let changes = match &change {
+        let (part, source, splices) = match &change {
             Edit::ReplaceText { find, replace } => replace_text(&mut package, find, replace)?,
             change => {
                 let part = package.main.clone();
                 let source = package.text(&part)?.ok_or(WordError::Unreadable)?;
                 let splices = change_body(&source, change)?;
-                vec![(part, source, splices)]
+                (part, source, splices)
             }
         };
-        let note = (changes.len() > 1).then(|| {
-            format!(
-                "Aynı üst veya alt bilgi belgede {} kopya olarak duruyor; hepsini birlikte \
-                 değiştirdim.",
-                changes.len()
-            )
-        });
-        let mut parts = Vec::new();
-        for (part, source, splices) in changes {
-            let changed = apply(source, splices);
-            parse(&changed)?;
-            parts.push((part, changed));
-        }
-        Ok(Edited {
-            bytes: rebuild(&mut package, &parts)?,
-            note,
-        })
+        let changed = apply(source, splices);
+        parse(&changed)?;
+        rebuild(&mut package, &part, &changed)
     })?;
     // What we hand out must pass the same gate as any other file.
-    crate::limits::inspect(&edited.bytes)?;
-    Ok(edited)
+    crate::limits::inspect(&output)?;
+    Ok(output)
 }
 
 fn refuse_locked_files(package: &mut Package) -> Result<(), WordError> {
@@ -208,13 +147,12 @@ fn apply(mut source: String, mut splices: Vec<Splice>) -> String {
     source
 }
 
-fn rebuild(package: &mut Package, parts: &[(String, String)]) -> Result<Vec<u8>, WordError> {
+fn rebuild(package: &mut Package, part: &str, content: &str) -> Result<Vec<u8>, WordError> {
     let failed = |_| WordError::Unreadable;
     let mut out = ZipWriter::new(Cursor::new(Vec::new()));
     for index in 0..package.zip.len() {
         let entry = package.zip.by_index_raw(index).map_err(failed)?;
-        let name = entry.name().map_err(failed)?;
-        if let Some((part, content)) = parts.iter().find(|(part, _)| *part == name) {
+        if entry.name().map_err(failed)? == part {
             out.start_file(part, SimpleFileOptions::default())
                 .map_err(failed)?;
             out.write_all(content.as_bytes())
@@ -235,8 +173,6 @@ struct Atom<'a> {
     /// Text may only be replaced within one container.
     container: usize,
     locked: bool,
-    /// The edge of a commented range, which text must not be moved across.
-    comment: bool,
 }
 
 struct Paragraph<'a> {
@@ -271,7 +207,6 @@ impl<'a> Walker<'a> {
                 source,
                 container: scope.container,
                 locked,
-                comment: false,
             });
         }
     }
@@ -347,14 +282,6 @@ impl<'a> Walker<'a> {
                 self.walk(e, inner);
             }
             "w:del" | "w:moveFrom" => self.push(BARRIER, None, scope),
-            "w:commentRangeStart" | "w:commentRangeEnd" | "w:commentReference" => {
-                self.push(BARRIER, None, scope);
-                if let Some(current) = self.current
-                    && let Some(atom) = self.paragraphs[current].atoms.last_mut()
-                {
-                    atom.comment = true;
-                }
-            }
             "mc:AlternateContent" => {
                 // Both renderings would have to change together.
                 if let Some(branch) = branch(e) {
@@ -382,88 +309,47 @@ fn paragraphs(root: &Element) -> Vec<Paragraph<'_>> {
 
 // ---- Replacing text ----
 
-/// The part, its source and what to change in it.
-type Change = (String, String, Vec<Splice>);
-
-struct Found {
-    change: Change,
-    /// Header or footer, to tell apart copies of the same one.
-    kind: Option<String>,
-    paragraph: String,
-}
-
 fn replace_text(
     package: &mut Package,
     find: &str,
     replace: &str,
-) -> Result<Vec<Change>, WordError> {
+) -> Result<(String, String, Vec<Splice>), WordError> {
     let main = package.main.clone();
-    let mut parts = vec![(main.clone(), None)];
+    let mut parts = vec![main.clone()];
     for relation in package.relationships(&main)? {
-        if matches!(relation.kind.as_str(), "header" | "footer")
-            && !parts.iter().any(|(part, _)| *part == relation.part)
+        if matches!(relation.kind.as_str(), "header" | "footer") && !parts.contains(&relation.part)
         {
-            parts.push((relation.part, Some(relation.kind)));
+            parts.push(relation.part);
         }
     }
     let needle: Vec<char> = find.chars().collect();
-    let mut found: Vec<Found> = Vec::new();
-    let mut across_comment = 0;
-    for (part, kind) in parts {
+    let mut matches = 0;
+    let mut found = None;
+    for part in parts {
         let Some(source) = package.text(&part)? else {
             continue;
         };
         let root = parse(&source)?;
-        let mut here = Vec::new();
+        let mut splices = None;
         for paragraph in paragraphs(&root) {
-            // Comment edges are invisible to the user, so look past them.
-            let shown: Vec<usize> = (0..paragraph.atoms.len())
-                .filter(|&i| !paragraph.atoms[i].comment)
-                .collect();
-            let chars: Vec<char> = shown.iter().map(|&i| paragraph.atoms[i].c).collect();
-            for (at, window) in chars.windows(needle.len()).enumerate() {
-                if window != needle {
-                    continue;
-                }
-                let start = shown[at];
-                if shown[at + needle.len() - 1] - start + 1 != needle.len() {
-                    across_comment += 1;
-                } else {
-                    let splices = replacement(&paragraph.atoms, start, needle.len(), replace);
-                    here.push((splices, slice(&source, paragraph.element).to_owned()));
-                }
-                // Enough to know it is ambiguous; also bounds the work.
-                if here.len() > 1 || across_comment > 1 {
-                    return Err(WordError::Ambiguous);
+            let chars: Vec<char> = paragraph.atoms.iter().map(|a| a.c).collect();
+            for (start, window) in chars.windows(needle.len()).enumerate() {
+                if window == needle {
+                    matches += 1;
+                    if matches > 1 {
+                        return Err(WordError::Ambiguous);
+                    }
+                    splices = Some(replacement(&paragraph.atoms, start, needle.len(), replace));
                 }
             }
         }
-        if let Some((splices, paragraph)) = here.pop() {
+        if let Some(splices) = splices {
             editable(&source)?;
-            found.push(Found {
-                change: (part, source, splices?),
-                kind,
-                paragraph,
-            });
+            found = Some((part, source, splices));
         }
     }
-    match (found.as_slice(), across_comment) {
-        ([], 0) => return Err(WordError::NotFound),
-        ([], _) => return Err(WordError::AcrossComment),
-        ([_], 0) => {}
-        (_, 0) => {
-            let first = &found[0];
-            // The body has no kind, so a match there never counts as a copy.
-            if first.kind.is_none() || found.iter().any(|f| f.kind != first.kind) {
-                return Err(WordError::Ambiguous);
-            }
-            if found.iter().any(|f| f.paragraph != first.paragraph) {
-                return Err(WordError::DifferingCopies);
-            }
-        }
-        _ => return Err(WordError::Ambiguous),
-    }
-    Ok(found.into_iter().map(|f| f.change).collect())
+    let (part, source, splices) = found.ok_or(WordError::NotFound)?;
+    Ok((part, source, splices?))
 }
 
 /// The new text takes the formatting of the first matched character. Matched
@@ -625,224 +511,6 @@ fn replaceable(paragraphs: &[Paragraph], element: &Element) -> Result<(), WordEr
     }
 }
 
-/// Where new blocks go to follow block `after`.
-fn insertion_point(
-    body: &Element,
-    blocks: &[Item],
-    paragraphs: &[Paragraph],
-    after: usize,
-) -> Result<usize, WordError> {
-    match after {
-        // The very start of the body, outside any wrapper around the first
-        // block.
-        0 if !body.inner.is_empty() => Ok(body.inner.start),
-        0 => Err(WordError::Unpreservable),
-        after => {
-            let item = block_at(blocks, after)?;
-            if item.removed || item.added {
-                return Err(WordError::Unpreservable);
-            }
-            let element = item.element;
-            // Fields and bound controls are regenerated by Word.
-            match regenerated(paragraphs, element) {
-                true => Err(WordError::Unpreservable),
-                false => Ok(element.span.end),
-            }
-        }
-    }
-}
-
-fn regenerated(paragraphs: &[Paragraph], element: &Element) -> bool {
-    paragraphs
-        .iter()
-        .filter(|p| {
-            element.span.start <= p.element.span.start && p.element.span.end <= element.span.end
-        })
-        .any(|p| p.locked || p.field_open_after)
-}
-
-/// The width between the margins of the section that holds position `at`.
-fn text_width(body: &Element, at: usize) -> usize {
-    let section = body
-        .elements()
-        .filter(|e| e.span.start >= at)
-        .find_map(|e| match e.name.as_str() {
-            "w:sectPr" => Some(e),
-            "w:p" => e.child("w:pPr").and_then(|p| p.child("w:sectPr")),
-            _ => None,
-        });
-    let number = |child: &str, attribute: &str| -> Option<usize> {
-        section?.child(child)?.attr(attribute)?.parse().ok()
-    };
-    let width = || {
-        let page = number("w:pgSz", "w:w")?;
-        let left = number("w:pgMar", "w:left")?;
-        let right = number("w:pgMar", "w:right")?;
-        // Word allows pages up to 22 inches.
-        page.checked_sub(left.checked_add(right)?)
-            .filter(|w| (1..=31_680).contains(w))
-    };
-    width().unwrap_or(DEFAULT_TEXT_WIDTH)
-}
-
-fn has_descendant(element: &Element, names: &[&str]) -> bool {
-    element
-        .elements()
-        .any(|e| names.contains(&e.name.as_str()) || has_descendant(e, names))
-}
-
-fn vertical_merge(cell: &Element) -> Option<&Element> {
-    cell.child("w:tcPr").and_then(|p| p.child("w:vMerge"))
-}
-
-/// The properties element `name` of `parent` without what must not be copied.
-fn copied_properties(source: &str, parent: &Element, name: &str, skip: &[&str]) -> String {
-    let inner: String = parent
-        .child(name)
-        .into_iter()
-        .flat_map(Element::elements)
-        .filter(|e| !skip.contains(&e.name.as_str()))
-        .map(|e| slice(source, e))
-        .collect();
-    match inner.is_empty() {
-        true => String::new(),
-        false => format!("<{name}>{inner}</{name}>"),
-    }
-}
-
-/// A new row with the formatting of `model` and none of its content.
-fn row_like(source: &str, model: &Element, values: &[Text]) -> Result<String, WordError> {
-    // Content controls and nested tables cannot be copied without guessing.
-    if has_descendant(model, &["w:sdt", "w:tbl", "w:customXml", "w:hMerge"]) {
-        return Err(WordError::ComplexRow);
-    }
-    let cells = cells(model);
-    if cells.iter().any(|c| vertical_merge(c.element).is_some()) {
-        return Err(WordError::MergedCells);
-    }
-    if values.len() > cells.len() {
-        return Err(WordError::TooManyCells(cells.len()));
-    }
-    let tracked = |element: &Element, properties: &str, names: &[&str]| {
-        element
-            .child(properties)
-            .is_some_and(|p| names.iter().any(|n| p.child(n).is_some()))
-    };
-    if tracked(model, "w:trPr", &["w:del", "w:ins"])
-        || cells.iter().any(|c| {
-            c.removed
-                || c.added
-                || tracked(
-                    c.element,
-                    "w:tcPr",
-                    &["w:cellDel", "w:cellIns", "w:cellMerge"],
-                )
-        })
-    {
-        return Err(WordError::Unpreservable);
-    }
-    let mut out = String::from("<w:tr>");
-    out.push_str(&copied_properties(
-        source,
-        model,
-        "w:tblPrEx",
-        &["w:tblPrExChange"],
-    ));
-    out.push_str(&copied_properties(
-        source,
-        model,
-        "w:trPr",
-        &["w:trPrChange", "w:tblHeader"],
-    ));
-    let empty = Text::default();
-    for (index, cell) in cells.iter().enumerate() {
-        let paragraph = cell.element.child("w:p");
-        let properties = paragraph_properties(
-            source,
-            paragraph.and_then(|p| p.child("w:pPr")),
-            Align::Left,
-        );
-        let (head, emphasis, tail) =
-            run_properties(source, paragraph.and_then(first_run_properties));
-        let text = values.get(index).unwrap_or(&empty);
-        out.push_str("<w:tc>");
-        out.push_str(&copied_properties(
-            source,
-            cell.element,
-            "w:tcPr",
-            &["w:tcPrChange"],
-        ));
-        out.push_str("<w:p>");
-        if !properties.is_empty() {
-            out.push_str(&format!("<w:pPr>{properties}</w:pPr>"));
-        }
-        out.push_str(&runs(text, (&head, &emphasis, &tail)));
-        out.push_str("</w:p></w:tc>");
-    }
-    out.push_str("</w:tr>");
-    Ok(out)
-}
-
-fn insert_rows(
-    source: &str,
-    paragraphs: &[Paragraph],
-    table: &Element,
-    after: usize,
-    values: &[Vec<Text>],
-    like: Option<usize>,
-) -> Result<Splice, WordError> {
-    let rows = rows(table);
-    let previous = match after {
-        0 => None,
-        n => Some(block_at(&rows, n)?),
-    };
-    let next = rows.get(after);
-    let header = |row: &Item| {
-        row.element
-            .child("w:trPr")
-            .is_some_and(|p| p.child("w:tblHeader").is_some())
-    };
-    let model = match (like, previous) {
-        (Some(n), _) => block_at(&rows, n)?,
-        (None, Some(previous)) => next.filter(|_| header(previous)).unwrap_or(previous),
-        (None, None) => next.ok_or(WordError::NoSuchTarget)?,
-    };
-    if model.removed || model.added || previous.is_some_and(|p| p.removed || p.added) {
-        return Err(WordError::Unpreservable);
-    }
-    // A row inside a wrapper belongs to a control that Word may regenerate.
-    for row in previous.into_iter().chain(next).chain([model]) {
-        if !table.elements().any(|e| e.span == row.element.span) {
-            return Err(WordError::ComplexRow);
-        }
-    }
-    if previous
-        .into_iter()
-        .chain(next)
-        .any(|r| regenerated(paragraphs, r.element))
-    {
-        return Err(WordError::Unpreservable);
-    }
-    let merge_continues = next.is_some_and(|row| {
-        cells(row.element)
-            .iter()
-            .any(|c| vertical_merge(c.element).is_some_and(|m| m.val() != Some("restart")))
-    });
-    if merge_continues {
-        return Err(WordError::MergedCells);
-    }
-    let markup = values
-        .iter()
-        .map(|values| row_like(source, model.element, values))
-        .collect::<Result<String, _>>()?;
-    let at = match (previous, next) {
-        (Some(previous), _) => previous.element.span.end,
-        (None, Some(next)) => next.element.span.start,
-        (None, None) => return Err(WordError::NoSuchTarget),
-    };
-    Ok((at..at, markup))
-}
-
 fn change_body(source: &str, change: &Edit) -> Result<Vec<Splice>, WordError> {
     let root = editable(source)?;
     let body = root.child("w:body").ok_or(WordError::Unreadable)?;
@@ -850,31 +518,6 @@ fn change_body(source: &str, change: &Edit) -> Result<Vec<Splice>, WordError> {
     let blocks = blocks(body);
     match change {
         Edit::ReplaceText { .. } => Err(WordError::BadInput),
-        Edit::InsertRows {
-            block,
-            after,
-            rows,
-            like,
-        } => {
-            let table = settled(block_at(&blocks, *block)?, "w:tbl")?;
-            let splice = insert_rows(source, &paragraphs, table, *after, rows, *like)?;
-            Ok(vec![splice])
-        }
-        Edit::InsertTable { after, table } => {
-            let at = insertion_point(body, &blocks, &paragraphs, *after)?;
-            // Word merges tables that touch, and a cell or body may not end
-            // with one.
-            let is_table = |i: usize| blocks.get(i).is_some_and(|b| b.element.name == "w:tbl");
-            let mut markup = String::new();
-            if after.checked_sub(1).is_some_and(is_table) {
-                markup.push_str("<w:p/>");
-            }
-            table_markup(&mut markup, table, text_width(body, at));
-            if *after >= blocks.len() || is_table(*after) {
-                markup.push_str("<w:p/>");
-            }
-            Ok(vec![(at..at, markup)])
-        }
         Edit::SetParagraph { block, text } => {
             let target = settled(block_at(&blocks, *block)?, "w:p")?;
             replaceable(&paragraphs, target)?;
@@ -886,7 +529,32 @@ fn change_body(source: &str, change: &Edit) -> Result<Vec<Splice>, WordError> {
             like,
             align,
         } => {
-            let at = insertion_point(body, &blocks, &paragraphs, *after)?;
+            let at = match after {
+                // The very start of the body, outside any wrapper around the
+                // first block.
+                0 if !body.inner.is_empty() => body.inner.start,
+                0 => return Err(WordError::Unpreservable),
+                after => {
+                    let item = block_at(&blocks, *after)?;
+                    if item.removed || item.added {
+                        return Err(WordError::Unpreservable);
+                    }
+                    let element = item.element;
+                    // Fields and bound controls are regenerated by Word.
+                    let inside = |p: &&Paragraph| {
+                        element.span.start <= p.element.span.start
+                            && p.element.span.end <= element.span.end
+                    };
+                    if paragraphs
+                        .iter()
+                        .filter(inside)
+                        .any(|p| p.locked || p.field_open_after)
+                    {
+                        return Err(WordError::Unpreservable);
+                    }
+                    element.span.end
+                }
+            };
             let model = like
                 .map(|n| settled(block_at(&blocks, n)?, "w:p"))
                 .transpose()?;
