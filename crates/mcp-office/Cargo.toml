@@ -12,8 +12,8 @@ hayro-interpret = "0.10"
 hayro-syntax = "0.10"
 miniz_oxide = "0.9"
 png = "0.18.1"
+serde_json = "1"
 thiserror = "2"
 zip = { version = "9.10.1", default-features = false, features = ["deflate"] }
 
 [dev-dependencies]
-serde_json = "1"

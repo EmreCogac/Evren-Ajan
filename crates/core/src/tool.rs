@@ -27,9 +27,26 @@ pub enum ToolError {
     /// A fixed explanation for the user and the model.
     #[error("{0}")]
     Refused(&'static str),
+    /// Like `Refused`, for a tool that broke down instead of saying no.
+    #[error("{0}")]
+    Failed(&'static str),
     /// Raised by the registry, never by a tool.
     #[error(transparent)]
     NotApproved(#[from] ApprovalDenied),
+}
+
+/// Why a call is not even offered for approval.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Rejection {
+    Tool(ToolError),
+    /// Told to the model, so it can correct the call. Never logged.
+    Explain(String),
+}
+
+impl From<ToolError> for Rejection {
+    fn from(error: ToolError) -> Self {
+        Self::Tool(error)
+    }
 }
 
 pub type ToolFuture<'a> = Pin<Box<dyn Future<Output = Result<ToolOutput, ToolError>> + Send + 'a>>;
@@ -70,6 +87,14 @@ pub trait Tool: Send + Sync {
     /// Where calls to this tool are recorded. There is no default: a tool
     /// must say so itself when it keeps no record, which only fakes should.
     fn audit_log(&self) -> Option<&AuditLog>;
+
+    /// Everything a call would write or send, one item a line, for the
+    /// approval question only and never for the audit log. It may quote file
+    /// content. It must be complete: it is shown, never cut. It is asked for
+    /// right before the question; an error stops the call without asking.
+    fn approval_details(&self, _arguments: &Value) -> Result<Option<String>, Rejection> {
+        Ok(None)
+    }
 
     fn execute<'a>(&'a self, arguments: &'a Value) -> ToolFuture<'a>;
 }
