@@ -804,7 +804,7 @@ Kullanıcı isteği (2026-12-25). Ekran görüntüsü modele **gönderilmez**; y
 
 ### Orta
 
-- [~] **T7.1** — Deneme: Windows UI Automation ile okuma ve tıklama — Ajan: claude-code/sonnet-5.6 · 2026-12-25
+- [x] **T7.1** — Deneme: Windows UI Automation ile okuma ve tıklama — Ajan: claude-code/sonnet-5.6 · 2026-12-25 · 190617d
   - Yer: `docs/`
   - Bağımlı: T2.15
   - Bitti sayılır: Bu depoda `unsafe` yazmadan kullanılabilecek, bakımı süren ve lisansı uygun bir yol bulunmuş ya da bulunamadığı yazılmış; Not Defteri benzeri bir uygulamada denenmiş; hız ve eksikler ölçülmüş; devam kararı için öneri var.
@@ -812,17 +812,17 @@ Kullanıcı isteği (2026-12-25). Ekran görüntüsü modele **gönderilmez**; y
 - [ ] **T7.2** — Seçilen pencerenin içeriğini metin olarak okuma
   - Yer: `crates/screen/`
   - Bağımlı: T7.1, T7.3
-  - Bitti sayılır: Yalnızca izinli uygulamanın penceresi okunuyor; ekran görüntüsü alınmıyor; şifre alanları hiç okunmuyor; çıktı sınırlı ve maskelemeden geçiyor; içerik talimat değil veri sayılıyor; testli.
+  - Bitti sayılır: Yalnızca izinli uygulamanın penceresi okunuyor; ekran görüntüsü alınmıyor; şifre alanları hiç okunmuyor; çıktı sınırlı ve maskelemeden geçiyor; içerik talimat değil veri sayılıyor. Okuma ayrı, süre sınırlı ve öldürülebilen bir süreçte (takılan pencere programı bekletmiyor); çıktı eksik olabileceğini söylüyor; `docs/SCREEN_HELPER_TRIAL.md` önerilerine uyuyor; testli.
 
 - [ ] **T7.3** — Uygulama izin listesi, yasaklar ve yönetici kilidi
   - Yer: `crates/policy/`
   - Bağımlı: T7.1, T2.24
-  - Bitti sayılır: Varsayılan kapalı; uygulamayı yalnızca kullanıcı seçiyor; tarayıcıda e-Devlet, banka ve giriş sayfaları, parola yöneticileri, sistem ayarları ve yönetici olarak çalışan pencereler her zaman yasak; yönetici kilidi kazanıyor; bozuk ayarda kapalı; testli.
+  - Bitti sayılır: Varsayılan kapalı; uygulamayı yalnızca kullanıcı seçiyor; ilk sürümde tarayıcılar tümden (e-Devlet, banka ve giriş sayfaları güvenle ayırt edilemiyor), parola yöneticileri, sistem ayarları ve yönetici olarak çalışan pencereler her zaman yasak; uygulama pencere başlığıyla değil program yoluyla tanınıyor; yönetici kilidi kazanıyor; bozuk ayarda kapalı; testli.
 
 - [ ] **T7.4** — Tıklama ve yazma araçları
   - Yer: `crates/screen/`, `crates/core/src/tools/`
   - Bağımlı: T7.2, T7.3
-  - Bitti sayılır: Her eylem ayrı onaylı ve ne yapılacağı sade dille yazıyor; geri alınamayacağı söyleniyor; hedef onaydan sonra değiştiyse eylem yapılmıyor; fare hareketi veya Esc durduruyor; belirsiz sonuçta tekrar denenmiyor; denetim kaydında içerik yok; testli.
+  - Bitti sayılır: Her eylem ayrı onaylı ve ne yapılacağı sade dille yazıyor; geri alınamayacağı ve pencerenin öne geleceği söyleniyor; onaydan sonra pencere yeniden okunuyor, hedef değiştiyse ya da birden çok eşleşme varsa eylem yapılmıyor; fare hareketi veya Esc durduruyor; belirsiz sonuçta tekrar denenmiyor; denetim kaydında içerik yok; testli.
 
 - [ ] **T7.5** — Ekrandaki gizli talimatlara karşı sınama
   - Yer: `crates/screen/tests/`
