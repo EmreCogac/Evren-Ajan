@@ -434,7 +434,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Not: T4.1–T4.4 yazılırken bulundu.
   - Bitti sayılır: Kenar boşluğu seçilebiliyor (yönetmelik 1,5 cm); paragraf arası boşluk kapatılabiliyor; sayfa numarası ve kenarlıksız imza tablosu var; var olan tabloya satır, belgeye tablo eklenebiliyor. Belgenin kalanı korunuyor; testli.
 
-- [ ] **T2.27** — Kullanıcının kendi gizleme listesi (ad, okul adı gibi)
+- [~] **T2.27** — Kullanıcının kendi gizleme listesi (ad, okul adı gibi) — Ajan: claude-code/sonnet-5.6 · 2026-12-25
   - Yer: `crates/masking/`, `crates/core/src/masked.rs`
   - Bağımlı: T2.15
   - Not: Ö9 için önlem; maskeleme ad, adres ve sağlık bilgisini kendiliğinden tanımıyor.
