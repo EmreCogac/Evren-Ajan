@@ -147,13 +147,28 @@ impl fmt::Debug for Message {
 #[derive(Clone, PartialEq, Eq)]
 pub struct ToolOutput {
     content: String,
+    failed: bool,
 }
 
 impl ToolOutput {
     pub fn new(content: impl Into<String>) -> Self {
         Self {
             content: content.into(),
+            failed: false,
         }
+    }
+
+    /// The tool ran and reports that it could not do the work. The model still
+    /// gets the text, so that it can correct the call.
+    pub fn failure(content: impl Into<String>) -> Self {
+        Self {
+            failed: true,
+            ..Self::new(content)
+        }
+    }
+
+    pub fn is_failure(&self) -> bool {
+        self.failed
     }
 
     pub fn content(&self) -> &str {

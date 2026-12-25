@@ -20,7 +20,7 @@ use crate::{
 
 const MAX_NAME_BYTES: usize = 64;
 const MAX_DESCRIPTION_BYTES: usize = 2048;
-const MAX_TARGET_CHARS: usize = 200;
+pub(crate) const MAX_TARGET_CHARS: usize = 200;
 
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum RegistryError {
@@ -164,11 +164,14 @@ impl Drop for Trail<'_> {
 
 fn outcome_of(result: &Result<ToolOutput, ToolError>) -> Outcome {
     match result {
+        Ok(output) if output.is_failure() => Outcome::Failed,
         Ok(_) => Outcome::Done,
         Err(ToolError::NotApproved(ApprovalDenied::Rejected)) => Outcome::Denied,
         Err(ToolError::NotApproved(_)) => Outcome::Unanswered,
         Err(
-            ToolError::ExecutionFailed | ToolError::Path(PathError::Io(_) | PathError::Damaged),
+            ToolError::ExecutionFailed
+            | ToolError::Failed(_)
+            | ToolError::Path(PathError::Io(_) | PathError::Damaged),
         ) => Outcome::Failed,
         Err(_) => Outcome::Refused,
     }
@@ -259,19 +262,34 @@ impl ToolRegistry {
         };
         let trail = Trail::start(registered.tool.audit_log(), &registered.name, target)?;
 
-        let approved = check_approval(
-            ApprovalRequest {
-                level: registered.approval_level,
-                tool: &registered.name,
-                target: &shown,
-            },
-            approver,
-            response_timeout,
-        )
-        .await;
-        let result = match approved {
-            Ok(()) => registered.tool.execute(arguments).await,
-            Err(denied) => Err(denied.into()),
+        let summary = if registered.approval_level == ApprovalLevel::Read {
+            Ok(None)
+        } else {
+            registered.tool.change_summary(arguments)
+        };
+        let result = match summary {
+            Err(error) => Err(error),
+            Ok(summary) => {
+                // The summary is shown to the user and never logged.
+                let shown = match summary {
+                    Some(summary) => format!("{shown} — {summary}"),
+                    None => shown,
+                };
+                let approved = check_approval(
+                    ApprovalRequest {
+                        level: registered.approval_level,
+                        tool: &registered.name,
+                        target: &shown,
+                    },
+                    approver,
+                    response_timeout,
+                )
+                .await;
+                match approved {
+                    Ok(()) => registered.tool.execute(arguments).await,
+                    Err(denied) => Err(denied.into()),
+                }
+            }
         };
         trail.end(outcome_of(&result));
         result

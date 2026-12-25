@@ -563,6 +563,7 @@ dependencies = [
  "encoding_rs",
  "evren-client",
  "evren-masking",
+ "evren-mcp-office",
  "evren-policy",
  "getrandom 0.4.3",
  "rustix",

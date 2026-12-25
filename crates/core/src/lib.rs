@@ -5,6 +5,7 @@ pub mod evren;
 pub mod history;
 pub mod masked;
 pub mod memory;
+pub mod mcp;
 pub mod message;
 pub mod output;
 pub mod paths;
