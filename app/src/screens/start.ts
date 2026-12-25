@@ -8,7 +8,13 @@ import { createStatusBar } from "../status/status-bar.ts";
 
 export function startScreen(
   doc: Document,
-  options: { bridge: Bridge; status: Status; onAbout: () => void; onChangeKey: () => void },
+  options: {
+    bridge: Bridge;
+    status: Status;
+    onSettings: () => void;
+    onAbout: () => void;
+    onChangeKey: () => void;
+  },
 ): Node[] {
   const { bridge, status } = options;
   const version = el(doc, "p", { class: "hint", role: "status" });
@@ -28,6 +34,7 @@ export function startScreen(
       doc,
       "div",
       { class: "actions" },
+      button(doc, tr.settings.open, options.onSettings),
       button(doc, tr.about.open, options.onAbout),
       button(doc, tr.start.changeKey, options.onChangeKey),
     ),

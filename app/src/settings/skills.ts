@@ -123,7 +123,11 @@ export function skillsSection({ doc, bridge }: Section): [string, Node[]] {
     top.focus();
   };
 
+  let picking = false;
   const pick: HTMLButtonElement = button(doc, text.pick, async () => {
+    // A second press must not open a second file dialog.
+    if (picking) return;
+    picking = true;
     preview.replaceChildren();
     say(text.picking);
     try {
@@ -133,6 +137,7 @@ export function skillsSection({ doc, bridge }: Section): [string, Node[]] {
     } catch (failure) {
       fail(failure);
     }
+    picking = false;
   });
   void refresh();
 

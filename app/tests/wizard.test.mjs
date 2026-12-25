@@ -112,7 +112,7 @@ test("the Tab order follows the page on every step", async () => {
   await app.press(w.welcome.start);
   assert.deepEqual(app.tabOrder(), [tr.back, w.getKey.done, w.stuck]);
   await app.press(w.getKey.done);
-  assert.deepEqual(app.tabOrder(), ["password", w.paste.show, tr.back, w.paste.save, w.stuck]);
+  assert.deepEqual(app.tabOrder(), ["password", w.paste.show, w.paste.clipboard, tr.back, w.paste.save, w.stuck]);
   await save(app);
   assert.deepEqual(app.tabOrder(), [terms.region, "checkbox", tr.back, terms.submit, w.stuck]);
   await accept(app);

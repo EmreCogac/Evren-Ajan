@@ -367,3 +367,39 @@ test("everything in a section can be reached with the keyboard", async () => {
   await app.press(tr.back);
   assert.deepEqual(app.tabOrder(), [...Object.values(titles), tr.back]);
 });
+
+test("the main screen opens the settings and gets back what they changed", async () => {
+  const app = await open({ signedIn: true, accepted: true });
+  await app.press(s.open);
+  assert.equal(app.heading(), s.title);
+  await app.press(titles.memory);
+  await toggle(app, true);
+  await app.press(tr.back);
+  await app.press(tr.back);
+  assert.equal(app.heading(), tr.appName);
+  await app.press(s.open);
+  await app.press(titles.memory);
+  assert.equal(app.box().checked, true);
+});
+
+test("deleting the key from the settings starts the setup again", async () => {
+  const app = await open({ signedIn: true, accepted: true });
+  await app.press(s.open);
+  await app.press(titles.key);
+  await app.press(s.key.remove);
+  await answer(app, s.key.removeConfirm);
+  assert.equal(app.heading(), tr.wizard.welcome.title);
+});
+
+test("a second press while the file dialog is open does not open another", async () => {
+  let asked = 0;
+  const app = await section("skills", {}, (fake) => {
+    fake.bridge.skillPick = () => {
+      asked++;
+      return new Promise(() => {});
+    };
+  });
+  await app.press(s.skills.pick);
+  await app.press(s.skills.pick);
+  assert.equal(asked, 1);
+});

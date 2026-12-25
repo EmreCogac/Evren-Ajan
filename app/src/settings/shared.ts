@@ -15,7 +15,7 @@ export type Section = {
 };
 
 /** These codes come with words of their own that say what happened. */
-const EXPLAINED = ["refused", "locked", "not_found", "key_store"];
+const EXPLAINED = ["refused", "locked", "not_found", "key_store", "busy_chat"];
 
 /** The words for a failed command; which ones is decided by its code only. */
 export function problem(error: unknown): string {

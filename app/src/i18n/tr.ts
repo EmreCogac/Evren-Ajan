@@ -52,7 +52,6 @@ export const tr = {
         "Anahtarı kopyala ve bu pencereye dön.",
       ],
       never: "Bu program e-Devlet şifreni, kimlik bilgini veya çerezlerini hiçbir zaman istemez.",
-      address: "Portal adresi (seçip kopyalayabilirsin):",
       noAddress: "Portalın adresini kurumundan, BT biriminden veya EVREN'in duyurularından öğren.",
       done: "Anahtarım hazır",
       picture: "Bir tarayıcı penceresi ve içinde bir anahtar.",
@@ -184,6 +183,7 @@ export const tr = {
   },
 
   settings: {
+    open: "Ayarlar",
     title: "Ayarlar",
     loading: "Getiriliyor…",
     saving: "Kaydediliyor…",
@@ -270,7 +270,7 @@ export const tr = {
         "Bu yazı ajanın ne yapacağını etkiler. Kimden geldiğini bilmiyorsan ya da ne istediğini anlamıyorsan ekleme.",
       name: (name: string) => `Adı: ${name}`,
       description: (description: string) => `Açıklaması: ${description}`,
-      exists: "Bu adda bir hazır iş zaten var. Aynı adla eklemek mevcut olanı değiştirebilir.",
+      exists: "Bu adda bir hazır iş zaten var. Programla gelen değiştirilemez; senin eklediğinse yenisi onun yerine geçebilir.",
       body: "Yazının tamamı",
       add: "Ekle",
       added: "Eklendi.",
