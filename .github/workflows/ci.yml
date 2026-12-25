@@ -92,6 +92,10 @@ jobs:
         working-directory: app
         run: npm ci --ignore-scripts
 
+      - name: Check npm licenses
+        working-directory: app
+        run: node scripts/check-npm-licenses.mjs
+
       - name: Type check, test and build the frontend
         working-directory: app
         run: |
@@ -141,3 +145,41 @@ jobs:
       - name: Run npm audit
         working-directory: app
         run: npm audit
+
+  deny:
+    name: cargo deny
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          submodules: false
+          persist-credentials: false
+
+      # The release archive is checked against its SHA-256 before anything is run from it.
+      - name: Install cargo-deny 0.22.2
+        env:
+          CARGO_DENY_SHA256: 9f831cfb5d03a5093c0810091a7bd3b5e4724a1288cbe5718d8ce8cef2590adf
+        run: |
+          set -eu
+          archive="$RUNNER_TEMP/cargo-deny.tar.gz"
+          bin_dir="$RUNNER_TEMP/cargo-deny-bin"
+          mkdir -p "$bin_dir"
+          curl --fail --location --silent --show-error --output "$archive" \
+            https://github.com/EmbarkStudios/cargo-deny/releases/download/0.22.2/cargo-deny-0.22.2-x86_64-unknown-linux-musl.tar.gz
+          echo "$CARGO_DENY_SHA256  $archive" | sha256sum --check --strict
+          tar -xzf "$archive" -C "$bin_dir" --strip-components=1 cargo-deny-0.22.2-x86_64-unknown-linux-musl/cargo-deny
+          chmod +x "$bin_dir/cargo-deny"
+          echo "$bin_dir" >> "$GITHUB_PATH"
+
+      - name: Install Rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+
+      # Downloads every locked crate's index entry, so cargo-deny can see yanked versions.
+      - name: Fetch dependencies
+        run: cargo fetch --locked
+
+      - name: Run cargo deny check
+        run: cargo deny check
