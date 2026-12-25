@@ -14,7 +14,7 @@ use crate::{
     message::ToolOutput,
     paths::PathError,
     text::is_hidden,
-    tool::{Tool, ToolError},
+    tool::{Rejection, Tool, ToolError},
     tools::{AUDIT_FAILED, REFUSED_TARGET},
 };
 
@@ -124,6 +124,19 @@ fn clean_target(target: &str) -> Option<String> {
         pieces[..head].concat(),
         pieces[pieces.len() - tail..].concat()
     ))
+}
+
+/// Hidden and bidirectional characters are spelled out; line breaks stay.
+fn visible_lines(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        if c != '\n' && is_hidden(c) {
+            out.push_str(&format!("<U+{:04X}>", u32::from(c)));
+        } else {
+            out.push(c);
+        }
+    }
+    out
 }
 
 /// Records how a call ended. A call dropped while it waits or runs (the user
@@ -262,24 +275,22 @@ impl ToolRegistry {
         };
         let trail = Trail::start(registered.tool.audit_log(), &registered.name, target)?;
 
-        let summary = if registered.approval_level == ApprovalLevel::Read {
+        let details = if registered.approval_level == ApprovalLevel::Read {
             Ok(None)
         } else {
-            registered.tool.change_summary(arguments)
+            registered.tool.approval_details(arguments)
         };
-        let result = match summary {
-            Err(error) => Err(error),
-            Ok(summary) => {
-                // The summary is shown to the user and never logged.
-                let shown = match summary {
-                    Some(summary) => format!("{shown} — {summary}"),
-                    None => shown,
-                };
+        let result = match details {
+            Err(Rejection::Tool(error)) => Err(error),
+            Err(Rejection::Explain(why)) => Ok(ToolOutput::failure(format!("Hata: {why}"))),
+            Ok(details) => {
+                let details = details.as_deref().map(visible_lines);
                 let approved = check_approval(
                     ApprovalRequest {
                         level: registered.approval_level,
                         tool: &registered.name,
                         target: &shown,
+                        details: details.as_deref(),
                     },
                     approver,
                     response_timeout,

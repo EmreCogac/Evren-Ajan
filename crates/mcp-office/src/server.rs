@@ -56,9 +56,11 @@ pub trait OfficeTool: Send + Sync {
 
     /// Turkish text saying what a call would change, shown to the user before
     /// they approve. It is made from the arguments alone, quickly, and names
-    /// every value that would be written: the host refuses a call whose
-    /// summary is too long to show in full and never cuts it.
-    fn summary(&self, arguments: &Value) -> Result<String, Failure>;
+    /// every value that would be written, one item a line: the host refuses a
+    /// call whose summary is too long to show in full and never cuts it.
+    /// `exists` says whether the file is there. An error stops the call before
+    /// the user is asked, and its text goes to the model.
+    fn summary(&self, arguments: &Value, exists: bool) -> Result<String, Failure>;
 
     /// Does the work and returns the text for the model.
     fn call(&self, arguments: &Value, files: &mut dyn OfficeFiles) -> Result<String, Failure>;
@@ -76,7 +78,7 @@ impl Server {
 
     /// The tools this program ships. Office tools are added here.
     pub fn builtin() -> Self {
-        Self::new(Vec::new())
+        Self::new(crate::tools::builtin())
     }
 
     /// Answers one JSON-RPC message. `None` for a notification.
@@ -134,7 +136,8 @@ impl Server {
             // Our own extension, for the approval prompt.
             "evren/summary" => {
                 let (tool, arguments) = self.requested(params)?;
-                Ok(tool_result(tool.summary(arguments)))
+                let exists = params["exists"].as_bool().unwrap_or(false);
+                Ok(tool_result(tool.summary(arguments, exists)))
             }
             _ => Err((-32601, "Method not found")),
         }
@@ -193,7 +196,7 @@ mod tests {
             json!({ "type": "object", "properties": { "path": { "type": "string" } } })
         }
 
-        fn summary(&self, _arguments: &Value) -> Result<String, Failure> {
+        fn summary(&self, _arguments: &Value, _exists: bool) -> Result<String, Failure> {
             Ok("özet".to_owned())
         }
 

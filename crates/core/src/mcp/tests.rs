@@ -37,7 +37,7 @@ impl OfficeTool for Fake {
         json!({ "type": "object", "properties": { "path": { "type": "string" } } })
     }
 
-    fn summary(&self, arguments: &Value) -> Result<String, Failure> {
+    fn summary(&self, arguments: &Value, _exists: bool) -> Result<String, Failure> {
         match arguments["do"].as_str() {
             Some("no_summary") => Err("olmadı".into()),
             Some("summary_panic") => panic!("gizli-icerik"),
@@ -93,7 +93,11 @@ impl Approver for Answer {
         &self,
         request: ApprovalRequest<'_>,
     ) -> Result<Option<UserDecision>, ApprovalUnavailable> {
-        self.1.lock().unwrap().push(request.target.to_owned());
+        let details = request.details.unwrap_or_default();
+        self.1
+            .lock()
+            .unwrap()
+            .push(format!("{}\n{details}", request.target));
         Ok(Some(self.0))
     }
 }
@@ -174,7 +178,7 @@ async fn a_change_needs_approval_shows_what_happens_and_can_be_undone() {
     assert_eq!(done, Ok("yazıldı".to_owned()));
     assert_eq!(
         *approver.1.lock().unwrap(),
-        ["a.xlsx — B2 hücresine yazılacak"]
+        ["a.xlsx\nB2 hücresine yazılacak"]
     );
     assert_eq!(setup.file(), DOCX);
 
@@ -256,8 +260,13 @@ async fn only_one_write_per_call() {
 async fn a_change_without_a_description_is_never_offered_for_approval() {
     let _guard = ONE_AT_A_TIME.lock().await;
     let setup = setup();
+    let approver = yes();
+    let refused = setup
+        .call("fake_write", args("no_summary"), &approver)
+        .await;
+    assert_eq!(refused, Ok("Hata: olmadı".to_owned()));
+    assert!(approver.1.lock().unwrap().is_empty());
     for (action, error) in [
-        ("no_summary", ToolError::InvalidArguments),
         ("summary_panic", ToolError::Failed(BROKEN)),
         ("summary_hang", ToolError::Failed(TOO_SLOW)),
         ("summary_long", ToolError::Refused(LONG_SUMMARY)),
@@ -386,12 +395,12 @@ async fn the_whole_summary_is_shown_with_nothing_hidden() {
     let _guard = ONE_AT_A_TIME.lock().await;
     let setup = setup();
     for (action, summary) in [
-        ("summary_hidden", "A1: <U+202E>txt".to_owned()),
+        ("summary_hidden", "A1:\n<U+202E>txt".to_owned()),
         ("summary_full", "y".repeat(MAX_SUMMARY_CHARS)),
     ] {
         let approver = Answer(UserDecision::Denied, Mutex::default());
         let _ = setup.call("fake_write", args(action), &approver).await;
-        assert_eq!(*approver.1.lock().unwrap(), [format!("a.xlsx — {summary}")]);
+        assert_eq!(*approver.1.lock().unwrap(), [format!("a.xlsx\n{summary}")]);
     }
 }
 

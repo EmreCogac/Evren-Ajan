@@ -29,26 +29,20 @@ use crate::{
     message::ToolOutput,
     paths::{FileAccess, PathError},
     registry::MAX_TARGET_CHARS,
-    tool::{Tool, ToolError, ToolFuture},
+    snapshot::SnapshotError,
+    tool::{Rejection, Tool, ToolError, ToolFuture},
     tools::write::WriteContext,
 };
 
 /// The approval level of every office tool. A tool not listed here is refused.
 const LEVELS: &[(&str, ApprovalLevel)] = &[
-    ("excel_read", ApprovalLevel::Read),
-    ("excel_write_cells", ApprovalLevel::Write),
-    ("excel_add_column", ApprovalLevel::Write),
-    ("excel_set_formula", ApprovalLevel::Write),
-    ("excel_format", ApprovalLevel::Write),
-    ("excel_add_sheet", ApprovalLevel::Write),
-    ("excel_rename_sheet", ApprovalLevel::Write),
-    ("excel_delete_sheet", ApprovalLevel::Delete),
-    ("ods_read", ApprovalLevel::Read),
-    ("ods_write_cells", ApprovalLevel::Write),
-    ("ods_add_column", ApprovalLevel::Write),
-    ("ods_add_sheet", ApprovalLevel::Write),
-    ("ods_rename_sheet", ApprovalLevel::Write),
-    ("ods_delete_sheet", ApprovalLevel::Delete),
+    ("table_read", ApprovalLevel::Read),
+    ("table_write_cells", ApprovalLevel::Write),
+    ("table_add_column", ApprovalLevel::Write),
+    ("table_format", ApprovalLevel::Write),
+    ("table_add_sheet", ApprovalLevel::Write),
+    ("table_rename_sheet", ApprovalLevel::Write),
+    ("table_delete_sheet", ApprovalLevel::Delete),
     ("word_read", ApprovalLevel::Read),
     ("word_create", ApprovalLevel::Write),
     ("word_edit", ApprovalLevel::Write),
@@ -57,11 +51,13 @@ const LEVELS: &[(&str, ApprovalLevel)] = &[
 
 /// Longer than the parsers' own limits, so that their message gets through.
 const CALL_TIMEOUT: Duration = Duration::from_secs(90);
-/// A summary is made from the arguments alone and the caller waits for it on
+/// A summary is made without reading the file and the caller waits for it on
 /// the async runtime.
 const SUMMARY_TIMEOUT: Duration = Duration::from_secs(2);
 const MAX_REPLY_BYTES: usize = 1024 * 1024;
-const MAX_SUMMARY_CHARS: usize = 2000;
+/// Longer than any sensible letter or class list, still possible to page
+/// through.
+const MAX_SUMMARY_CHARS: usize = 100_000;
 
 const BROKEN: &str = "Ofis aracı beklenmedik biçimde durdu ve işlemi tamamlayamadı.";
 const BAD_REPLY: &str = "Ofis aracından anlaşılır bir yanıt alınamadı.";
@@ -76,6 +72,10 @@ const LONG_SUMMARY: &str = "Değişiklik onayda tam gösterilemeyecek kadar büy
 const CHANGED_THEN_FAILED: &str = "Ofis aracı dosyayı değiştirdikten sonra hata verdi. Dosyayı \
                                    kontrol et; değişikliği /geri ile geri alabilirsin.";
 
+const CHANGED_WHILE_ASKING: &str = "Onay beklenirken dosya değiştiği için yazılmadı. Dosyayı \
+                                    yeniden okuyup işlemi tekrar dene.";
+const LOCKED: &str = "Dosya kaydedilemedi: başka bir programda (Excel, Word) açık olabilir. \
+                      Kapatıp yeniden dene.";
 const OTHER_FILE: &str = "Bu işlem yalnızca onayda gösterilen dosyayla çalışabilir.";
 const READ_ONLY: &str = "Okuma işlemi dosyayı değiştiremez.";
 const ONE_WRITE: &str = "Bir işlem dosyayı yalnızca bir kez yazabilir.";
@@ -145,6 +145,7 @@ fn connect(
             level,
             link: link.clone(),
             writes: writes.clone(),
+            asked: Mutex::default(),
         }));
     }
     Ok(tools)
@@ -231,6 +232,8 @@ struct CallFiles {
     target: String,
     level: ApprovalLevel,
     state: Arc<Mutex<CallState>>,
+    /// What the file held when the user was asked (`Some(None)`: nothing).
+    asked: Option<Option<Vec<u8>>>,
 }
 
 impl CallFiles {
@@ -284,7 +287,11 @@ impl OfficeFiles for CallFiles {
         }
         self.check(path)?;
         // A file that is not a plain office document is never replaced.
-        if let Some(old) = self.current(limits::Limits::default().max_file_bytes)? {
+        let old = self.current(limits::Limits::default().max_file_bytes)?;
+        if self.asked.as_ref().is_some_and(|asked| *asked != old) {
+            return Err(CHANGED_WHILE_ASKING.into());
+        }
+        if let Some(old) = old {
             let info = limits::inspect(&old).map_err(|error| Failure(error.to_string()))?;
             if info.has_macros {
                 return Err(HAS_MACROS.into());
@@ -300,7 +307,10 @@ impl OfficeFiles for CallFiles {
         }
         let result = self.writes.lock().write(&self.target, content);
         state.written = result.is_ok();
-        result.map_err(|error| Failure(error.to_string()))
+        result.map_err(|error| match error {
+            SnapshotError::Path(PathError::Io(_)) => LOCKED.into(),
+            other => Failure(ToolError::from(other).to_string()),
+        })
     }
 }
 
@@ -320,6 +330,8 @@ struct OfficeProxy {
     level: ApprovalLevel,
     link: Link,
     writes: WriteContext,
+    /// Set by the approval question, used up by the call it was asked for.
+    asked: Mutex<Option<(String, Option<Vec<u8>>)>>,
 }
 
 fn path_argument(arguments: &Value) -> Result<&str, ToolError> {
@@ -329,46 +341,25 @@ fn path_argument(arguments: &Value) -> Result<&str, ToolError> {
         .ok_or(ToolError::InvalidArguments)
 }
 
-/// One line with nothing hidden in it. `None` when it says nothing.
-fn shown(summary: &str) -> Option<String> {
-    let mut line = String::new();
-    for word in summary.split_whitespace() {
-        if !line.is_empty() {
-            line.push(' ');
-        }
-        for c in word.chars() {
-            if c.is_control()
-                || matches!(
-                    c,
-                    '\u{00AD}'
-                        | '\u{061C}'
-                        | '\u{200B}'..='\u{200F}'
-                        | '\u{202A}'..='\u{202E}'
-                        | '\u{2060}'..='\u{2069}'
-                        | '\u{FEFF}'
-                        | '\u{E0000}'..='\u{E007F}'
-                )
-            {
-                line.push_str(&format!("<U+{:04X}>", u32::from(c)));
-            } else {
-                line.push(c);
-            }
-        }
-    }
-    (!line.is_empty()).then_some(line)
-}
-
 impl OfficeProxy {
     async fn run(&self, arguments: &Value) -> Result<ToolOutput, ToolError> {
         let input = path_argument(arguments)?;
         let target = self.writes.resolve(input)?;
         let state = Arc::new(Mutex::new(CallState::default()));
         let guard = StopOnDrop(Arc::clone(&state));
+        let asked = self
+            .asked
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
+            .filter(|(path, _)| path == target.relative())
+            .map(|(_, content)| content);
         let files = CallFiles {
             writes: self.writes.clone(),
             target: target.relative().to_owned(),
             level: self.level,
             state: Arc::clone(&state),
+            asked,
         };
 
         let link = self.link.clone();
@@ -417,28 +408,49 @@ impl Tool for OfficeProxy {
     }
 
     /// A change that cannot be described in full is not offered for approval.
-    fn change_summary(&self, arguments: &Value) -> Result<Option<String>, ToolError> {
+    fn approval_details(&self, arguments: &Value) -> Result<Option<String>, Rejection> {
         if self.level == ApprovalLevel::Read {
             return Ok(None);
         }
-        if self.target(arguments)?.chars().count() > MAX_TARGET_CHARS {
-            return Err(ToolError::Refused(LONG_PATH));
+        let target = self.target(arguments)?;
+        if target.chars().count() > MAX_TARGET_CHARS {
+            return Err(ToolError::Refused(LONG_PATH).into());
         }
+        // Remembered, so that a file that changes while the user reads is not
+        // overwritten.
+        let files = CallFiles {
+            writes: self.writes.clone(),
+            target: target.clone(),
+            level: ApprovalLevel::Read,
+            state: Arc::default(),
+            asked: None,
+        };
+        let content = files
+            .current(limits::Limits::default().max_file_bytes)
+            .map_err(|error| Rejection::Explain(error.0))?;
         let link = Link {
             timeout: self.link.timeout.min(SUMMARY_TIMEOUT),
             ..self.link.clone()
         };
-        let params = json!({ "name": self.name, "arguments": arguments });
+        let params = json!({
+            "name": self.name,
+            "arguments": arguments,
+            "exists": content.is_some(),
+        });
         let (summary, is_error) = link
             .ask("evren/summary", params, Box::new(NoFiles))
             .and_then(|result| tool_text(&result))
             .map_err(ToolError::Failed)?;
-        let summary = shown(&summary)
-            .filter(|_| !is_error)
-            .ok_or(ToolError::InvalidArguments)?;
-        if summary.chars().count() > MAX_SUMMARY_CHARS {
-            return Err(ToolError::Refused(LONG_SUMMARY));
+        if is_error {
+            return Err(Rejection::Explain(summary));
         }
+        if summary.trim().is_empty() {
+            return Err(ToolError::InvalidArguments.into());
+        }
+        if summary.chars().count() > MAX_SUMMARY_CHARS {
+            return Err(ToolError::Refused(LONG_SUMMARY).into());
+        }
+        *self.asked.lock().unwrap_or_else(PoisonError::into_inner) = Some((target, content));
         Ok(Some(summary))
     }
 

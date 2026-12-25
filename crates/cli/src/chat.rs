@@ -922,6 +922,7 @@ mod tests {
                 level: evren_policy::approval::ApprovalLevel::Write,
                 tool: "write_file",
                 target: "a.txt",
+                details: None,
             })
             .await
             .unwrap();
