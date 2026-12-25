@@ -579,12 +579,12 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T4.7
   - Bitti sayılır: Gündem ve karar numaralandırması var. Yükleyici hatasız okuyor; örneklerde gerçek kişisel veri yok; belge resmi ürün izlenimi vermiyor.
 
-- [ ] **T4.5** — Hazır skill: not çizelgesi ve sınıf listeleri
+- [~] **T4.5** — Hazır skill: not çizelgesi ve sınıf listeleri — Ajan: claude-code/claude-code/sonnet-5.6 · 2026-12-25
   - Yer: `skills/not-cizelgesi/SKILL.md`
   - Bağımlı: T4.7
   - Bitti sayılır: Ofis araçlarıyla örnek çizelge üretilebiliyor. Yükleyici hatasız okuyor; örneklerde gerçek kişisel veri yok; belge resmi ürün izlenimi vermiyor.
 
-- [ ] **T4.6** — Hazır skill: BEP hazırlama
+- [~] **T4.6** — Hazır skill: BEP hazırlama — Ajan: claude-code/claude-code/sonnet-5.6 · 2026-12-25
   - Yer: `skills/bep/SKILL.md`
   - Bağımlı: T4.7
   - Bitti sayılır: Özel nitelikli veri uyarısı var (bkz. Ö9). Yükleyici hatasız okuyor; örneklerde gerçek kişisel veri yok; belge resmi ürün izlenimi vermiyor.
