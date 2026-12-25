@@ -102,6 +102,10 @@ pub enum EvrenError {
     #[error("could not connect to EVREN")]
     Connection,
 
+    /// The administrator's settings cannot be used, so nothing connects.
+    #[error("machine policy unusable")]
+    Policy(evren_policy::config::AdminPolicyError),
+
     /// A model id was empty, a path traversal, or not a single URL segment.
     #[error("invalid model id")]
     InvalidModelId,

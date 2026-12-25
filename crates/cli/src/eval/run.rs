@@ -625,7 +625,10 @@ mod tests {
 
         assert!(matches!(outcome, Outcome::Answered(calls) if calls[0].name == "write_file"));
         assert_eq!(fs::read_dir(temp.0.join("ws")).unwrap().count(), 0);
-        assert_eq!(fs::read(temp.0.join("audit.jsonl")).unwrap(), b"");
+        // Only the refusal is on record; nothing was asked for or done.
+        let log = fs::read_to_string(temp.0.join("audit.jsonl")).unwrap();
+        assert_eq!(log.lines().count(), 1, "{log}");
+        assert!(log.contains("\"refused\""), "{log}");
     }
 
     #[test]

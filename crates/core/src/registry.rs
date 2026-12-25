@@ -2,14 +2,20 @@
 
 use std::{collections::BTreeMap, time::Duration};
 
-use evren_policy::approval::{ApprovalLevel, ApprovalRequest, Approver, check_approval};
+use evren_policy::{
+    approval::{ApprovalDenied, ApprovalLevel, ApprovalRequest, Approver, check_approval},
+    audit::{AuditLog, Outcome},
+};
 use serde_json::{Value, json};
 use thiserror::Error;
 
 use crate::{
     canonical::canonical_json,
     message::ToolOutput,
+    paths::PathError,
+    text::is_hidden,
     tool::{Tool, ToolError},
+    tools::{AUDIT_FAILED, REFUSED_TARGET},
 };
 
 const MAX_NAME_BYTES: usize = 64;
@@ -49,6 +55,11 @@ impl RegisteredTool {
         &self.name
     }
 
+    /// The arguments to show and run, see [`Tool::restore`].
+    pub fn restore(&self, arguments: &Value) -> Value {
+        self.tool.restore(arguments)
+    }
+
     /// What a call with these arguments would act on.
     pub fn target(&self, arguments: &Value) -> Result<String, ToolError> {
         self.tool.target(arguments)
@@ -65,41 +76,102 @@ impl RegisteredTool {
     }
 }
 
-/// Make a caller-supplied target safe to show in an approval prompt: control,
-/// whitespace and bidirectional formatting characters become single spaces
-/// between visible text, and the text is cut to `MAX_TARGET_CHARS`. `None` if
-/// nothing visible remains.
+/// Make a caller-supplied target safe to show in an approval prompt: line
+/// breaks and other whitespace become single spaces, hidden and
+/// bidirectional characters are spelled out as `<U+202E>`, and the text is cut
+/// to `MAX_TARGET_CHARS` in the middle, so that the file name at the end stays.
+/// `None` if nothing visible remains.
 fn clean_target(target: &str) -> Option<String> {
-    let mut cleaned = String::new();
-    let mut chars = 0;
+    // Each piece is one character as it will be shown, never cut apart.
+    let mut pieces: Vec<String> = Vec::new();
     let mut pending_space = false;
+    let mut visible = false;
     for c in target.chars() {
-        let hidden = c.is_control()
-            || c.is_whitespace()
-            || matches!(
-                c,
-                '\u{200B}'..='\u{200F}'
-                    | '\u{202A}'..='\u{202E}'
-                    | '\u{2060}'..='\u{2069}'
-                    | '\u{FEFF}'
-            );
-        if hidden {
-            pending_space = !cleaned.is_empty();
+        if c.is_whitespace() {
+            pending_space = !pieces.is_empty();
             continue;
         }
-        let needed = chars + usize::from(pending_space);
-        if needed >= MAX_TARGET_CHARS {
-            cleaned.push('…');
-            break;
+        if std::mem::take(&mut pending_space) {
+            pieces.push(" ".to_owned());
         }
-        if pending_space {
-            cleaned.push(' ');
-            pending_space = false;
-        }
-        cleaned.push(c);
-        chars = needed + 1;
+        pieces.push(if is_hidden(c) {
+            format!("<U+{:04X}>", u32::from(c))
+        } else {
+            visible = true;
+            c.to_string()
+        });
     }
-    (!cleaned.is_empty()).then_some(cleaned)
+    if !visible {
+        return None;
+    }
+    if pieces.iter().map(|p| p.chars().count()).sum::<usize>() <= MAX_TARGET_CHARS {
+        return Some(pieces.concat());
+    }
+    let fitting = |pieces: &mut dyn Iterator<Item = &String>, mut room: usize| {
+        pieces
+            .take_while(|piece| {
+                let length = piece.chars().count();
+                let fits = length <= room;
+                room = if fits { room - length } else { 0 };
+                fits
+            })
+            .count()
+    };
+    let head = fitting(&mut pieces.iter(), MAX_TARGET_CHARS / 2);
+    let tail = fitting(&mut pieces.iter().rev(), MAX_TARGET_CHARS / 2);
+    Some(format!(
+        "{}…{}",
+        pieces[..head].concat(),
+        pieces[pieces.len() - tail..].concat()
+    ))
+}
+
+/// Records how a call ended. A call dropped while it waits or runs (the user
+/// stopped it) is recorded as unanswered.
+struct Trail<'a> {
+    log: Option<&'a AuditLog>,
+    tool: &'a str,
+    target: &'a str,
+}
+
+impl<'a> Trail<'a> {
+    fn start(log: Option<&'a AuditLog>, tool: &'a str, target: &'a str) -> Result<Self, ToolError> {
+        if let Some(log) = log {
+            log.record(tool, target, Outcome::Requested)
+                .map_err(|_| ToolError::Refused(AUDIT_FAILED))?;
+        }
+        Ok(Self { log, tool, target })
+    }
+
+    fn end(mut self, outcome: Outcome) {
+        self.write(outcome);
+    }
+
+    fn write(&mut self, outcome: Outcome) {
+        // The action is already decided; a failure here cannot undo it, and
+        // the request record is in place.
+        if let Some(log) = self.log.take() {
+            let _ = log.record(self.tool, self.target, outcome);
+        }
+    }
+}
+
+impl Drop for Trail<'_> {
+    fn drop(&mut self) {
+        self.write(Outcome::Unanswered);
+    }
+}
+
+fn outcome_of(result: &Result<ToolOutput, ToolError>) -> Outcome {
+    match result {
+        Ok(_) => Outcome::Done,
+        Err(ToolError::NotApproved(ApprovalDenied::Rejected)) => Outcome::Denied,
+        Err(ToolError::NotApproved(_)) => Outcome::Unanswered,
+        Err(
+            ToolError::ExecutionFailed | ToolError::Path(PathError::Io(_) | PathError::Damaged),
+        ) => Outcome::Failed,
+        Err(_) => Outcome::Refused,
+    }
 }
 
 /// Tools keyed by name. Registration order has no effect on lookups or on the
@@ -180,21 +252,45 @@ impl ToolRegistry {
         approver: &impl Approver,
         response_timeout: Duration,
     ) -> Result<ToolOutput, ToolError> {
-        let registered = self.get(name)?;
-        let target = clean_target(target).ok_or(ToolError::InvalidArguments)?;
+        let registered = self.get(name).inspect_err(|_| self.record_refused(name))?;
+        let Some(shown) = clean_target(target) else {
+            self.record_refused(name);
+            return Err(ToolError::InvalidArguments);
+        };
+        let trail = Trail::start(registered.tool.audit_log(), &registered.name, target)?;
 
-        check_approval(
+        let approved = check_approval(
             ApprovalRequest {
                 level: registered.approval_level,
                 tool: &registered.name,
-                target: &target,
+                target: &shown,
             },
             approver,
             response_timeout,
         )
-        .await?;
+        .await;
+        let result = match approved {
+            Ok(()) => registered.tool.execute(arguments).await,
+            Err(denied) => Err(denied.into()),
+        };
+        trail.end(outcome_of(&result));
+        result
+    }
 
-        registered.tool.execute(arguments).await
+    /// Records a call that was turned down before it could be asked about.
+    /// Nothing the model made up reaches the log.
+    pub fn record_refused(&self, name: &str) {
+        let (log, name) = match self.tools.get(name) {
+            Some(registered) => (registered.tool.audit_log(), registered.name.as_str()),
+            None => (
+                self.tools.values().find_map(|t| t.tool.audit_log()),
+                "unknown",
+            ),
+        };
+        if let Some(log) = log {
+            // Nothing runs either way.
+            let _ = log.record(name, REFUSED_TARGET, Outcome::Refused);
+        }
     }
 
     pub fn len(&self) -> usize {
@@ -235,7 +331,7 @@ mod tests {
         },
     };
 
-    use evren_policy::approval::{ApprovalDenied, ApprovalUnavailable, UserDecision};
+    use evren_policy::approval::{ApprovalUnavailable, UserDecision};
 
     use crate::tool::ToolFuture;
 
@@ -282,6 +378,10 @@ mod tests {
 
         fn approval_level(&self) -> ApprovalLevel {
             self.level
+        }
+
+        fn audit_log(&self) -> Option<&AuditLog> {
+            None
         }
 
         fn execute<'a>(&'a self, _arguments: &'a Value) -> ToolFuture<'a> {
@@ -373,6 +473,10 @@ mod tests {
             } else {
                 ApprovalLevel::Read
             }
+        }
+
+        fn audit_log(&self) -> Option<&AuditLog> {
+            None
         }
 
         fn execute<'a>(&'a self, _arguments: &'a Value) -> ToolFuture<'a> {
@@ -568,24 +672,22 @@ mod tests {
             .await
             .unwrap();
 
-        assert_eq!(approver.seen()[0].2, "a.txt Approve: yes b");
+        assert_eq!(approver.seen()[0].2, "a.txt Approve: yes<U+202E><U+0000> b");
     }
 
     #[test]
-    fn long_targets_are_cut() {
-        let long = "ş".repeat(MAX_TARGET_CHARS + 50);
+    fn long_targets_are_cut_in_the_middle() {
+        let long = format!("{}/gercek-ad.txt", "ş".repeat(MAX_TARGET_CHARS + 50));
 
         let shown = clean_target(&long).unwrap();
 
         assert_eq!(shown.chars().count(), MAX_TARGET_CHARS + 1);
-        assert!(shown.ends_with('…'));
+        assert!(shown.contains('…') && shown.ends_with("/gercek-ad.txt"));
         let exact = "a".repeat(MAX_TARGET_CHARS);
         assert_eq!(clean_target(&exact).unwrap(), exact);
-        let spaced = format!("{} b", "a".repeat(MAX_TARGET_CHARS - 1));
-        assert_eq!(
-            clean_target(&spaced).unwrap(),
-            format!("{}…", "a".repeat(MAX_TARGET_CHARS - 1))
-        );
+        // A spelled out character is never cut apart.
+        let hidden = clean_target(&format!("a{}b", "\u{202E}".repeat(100))).unwrap();
+        assert_eq!(hidden.matches('<').count(), hidden.matches('>').count());
     }
 
     #[test]
