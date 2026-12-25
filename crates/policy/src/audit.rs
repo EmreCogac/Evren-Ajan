@@ -212,6 +212,14 @@ impl AuditLog {
         })
     }
 
+    /// A log whose every write fails, over the existing file at `path`.
+    #[cfg(feature = "test-util")]
+    pub fn unwritable(path: &Path) -> Result<Self, AuditError> {
+        Ok(Self {
+            file: Mutex::new(File::open(path)?),
+        })
+    }
+
     /// Stamps and appends one record with its outcome.
     pub fn record(&self, tool: &str, target: &str, outcome: Outcome) -> Result<(), AuditError> {
         self.append(&AuditEntry::new(tool, target)?.with_outcome(outcome))

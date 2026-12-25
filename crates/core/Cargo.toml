@@ -16,6 +16,7 @@ thiserror = "2"
 zeroize = "1"
 
 [dev-dependencies]
+evren-policy = { path = "../policy", features = ["test-util"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 tokio = { version = "1", features = ["macros", "rt", "time"] }
 

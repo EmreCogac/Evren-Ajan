@@ -599,6 +599,27 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn an_action_that_cannot_be_recorded_does_not_run() {
+        let sandbox = Sandbox::new();
+        sandbox.write("a.txt", b"eski");
+        sandbox.write("log", b"");
+        let audit = AuditLog::unwritable(&sandbox.path("log")).unwrap();
+        let workspace = sandbox.context.workspace().clone();
+        let context = WriteContext::new(FileContext::new(workspace, Arc::new(audit)));
+        let result = registry(&context)
+            .execute(
+                "write_file",
+                &json!({"path": "a.txt", "content": "yeni"}),
+                "a.txt",
+                &Answer(UserDecision::Approved),
+                Duration::from_secs(5),
+            )
+            .await;
+        assert_eq!(result, Err(ToolError::Refused(AUDIT_FAILED)));
+        assert_eq!(fs::read(sandbox.path("a.txt")).unwrap(), b"eski");
+    }
+
+    #[tokio::test]
     async fn a_stopped_question_is_recorded_as_unanswered() {
         struct Never;
         impl Approver for Never {
