@@ -1171,4 +1171,61 @@ mod tests {
         fn assert_vault<T: KeyVault>() {}
         assert_vault::<HistoryKeyStore>();
     }
+
+    /// Written by the code as it was before the sealing moved to `sealed`, with
+    /// the key `[7; 32]` and the session name `old-session`.
+    const OLD_SESSION_FILE: &str = concat!(
+        "4556524e484953540001e5ffe065d861212fc24d16e1da57e9a3f131d39970d21c4265db374f18d3",
+        "f9c83a09cc1f2917dadc8f6b80928967533df824ccef10bd66cae41e370bd3687540a0414dd2d5c8",
+        "52b32af97a3d697a952e36405f07e04f886b611abf8883a7ae84dbd3c0b83131b32bc8fb98251ebc",
+        "1d5c4edfe248a315af0762a7f843468665498e7cb89b0372f2daea1336160f3a904425a0efdfe706",
+        "6fe9d431cc372a70852e870f9cb298f0d17057a1aec9c71e00c085094c0a1da95477321e6618a244",
+        "85857863cf4bba2b89ba277a51cc52eadeb9a1f76088af7ba433d6cb86e7c08af959ece2941348bc",
+        "ed9b0255ca9a8d4f5b6d6e33f032ba57f85626a4a39d776effeef9eb7f75685dd5e4f37e5c8fe7bf",
+        "ae5f63818c4449953e031259fea801d22379e37cda3d3c66539ac1edfb01e6d6c34013a0e9a90090",
+        "53aed01ca98640b1f36ffa6cd3b83f9910f5fe5ceb6f7ccf576a97ce00b8dacc32e1f214e6556069",
+        "2554e3b0ed944f5a",
+    );
+
+    #[test]
+    fn a_session_saved_by_the_earlier_format_still_opens() {
+        let dir = TempDir::new();
+        let vault = Arc::new(MemoryVault::default());
+        let store_id = "0123456789abcdef0123456789abcdef";
+        vault
+            .keys
+            .lock()
+            .unwrap()
+            .insert(store_id.to_string(), [7; 32]);
+        fs::write(dir.0.join(".key-id"), store_id).unwrap();
+        let bytes: Vec<u8> = (0..OLD_SESSION_FILE.len())
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&OLD_SESSION_FILE[i..i + 2], 16).unwrap())
+            .collect();
+        fs::write(session_file(&dir, "old-session"), bytes).unwrap();
+
+        let messages = store_in(&dir, &vault).load(&id("old-session")).unwrap();
+
+        let expected = [
+            Message::System {
+                content: "sistem".into(),
+            },
+            Message::User {
+                content: "SENTETIK eski kayıt çğıİöşü".into(),
+            },
+            Message::Assistant {
+                content: None,
+                tool_calls: vec![ToolCall {
+                    id: "c1".into(),
+                    name: "read_file".into(),
+                    arguments: json!({"path": "a.txt"}),
+                }],
+            },
+            Message::Tool {
+                tool_call_id: "c1".into(),
+                content: "icerik".into(),
+            },
+        ];
+        assert_eq!(messages, expected);
+    }
 }

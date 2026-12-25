@@ -20,7 +20,8 @@
 //! already write to the directory, is accepted. Encryption does not detect a
 //! rollback, so deleted or replaced records can reappear that way. Only
 //! [`MemoryStore::clear_all`], which destroys the key, makes old copies
-//! unreadable.
+//! unreadable. It can destroy the key only while `.memory-key-id` is intact: if
+//! that file was deleted or damaged, the old key stays in the credential store.
 //!
 //! `Debug` output and errors never carry record text, keys or paths.
 

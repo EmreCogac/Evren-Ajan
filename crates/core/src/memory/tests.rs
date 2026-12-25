@@ -1,7 +1,9 @@
 use std::{
     collections::{HashMap, HashSet},
+    env,
     fs::{self, File},
     path::Path,
+    process::{Command, Stdio},
     sync::{
         Arc, Mutex,
         atomic::{AtomicUsize, Ordering},
@@ -60,6 +62,7 @@ struct Vault {
     keys: Mutex<HashMap<String, [u8; 32]>>,
     saves: AtomicUsize,
     fail: Mutex<Option<KeyStoreError>>,
+    fail_delete: Mutex<bool>,
 }
 
 impl KeyVault for Arc<Vault> {
@@ -81,6 +84,9 @@ impl KeyVault for Arc<Vault> {
     }
 
     fn delete(&self, store_id: &str) -> Result<(), KeyStoreError> {
+        if *self.fail_delete.lock().unwrap() {
+            return Err(KeyStoreError::AccessDenied);
+        }
         self.keys.lock().unwrap().remove(store_id);
         Ok(())
     }
@@ -188,6 +194,27 @@ fn disk_holds_no_plaintext_and_no_key() {
             key_hex.as_bytes(),
         ] {
             assert!(!contains(&bytes, needle), "{name} leaks {needle:?}");
+        }
+    }
+}
+
+#[test]
+fn nothing_written_to_a_temporary_file_is_plaintext() {
+    let (_dir, vault, store) = setup();
+    sealed::written::take();
+
+    let record = store.add(Section::AboutMe, SECRET).unwrap();
+    store.replace(record.id(), SECRET).unwrap();
+    store.add(Section::Rules, SECRET).unwrap();
+    store.delete(record.id()).unwrap();
+
+    let writes = sealed::written::take();
+    // The key id once, then the memory file for each of the four changes.
+    assert_eq!(writes.len(), 5);
+    let key = *vault.keys.lock().unwrap().values().next().unwrap();
+    for bytes in writes {
+        for needle in [SECRET.as_bytes(), b"SENTETIK", b"records", &key[..]] {
+            assert!(!contains(&bytes, needle));
         }
     }
 }
@@ -383,20 +410,54 @@ fn total_size_is_limited_even_with_worst_case_escaping() {
 }
 
 #[test]
-fn record_count_is_limited() {
+fn record_count_is_limited_and_a_full_worst_case_memory_fits_the_file() {
     let (_dir, _vault, store) = setup();
-    let first = store.add(Section::Notes, "a").unwrap();
+    // As much text as fits in every record, each byte escaping to six.
+    let text = "\u{1}".repeat(MAX_TOTAL_BYTES / MAX_RECORDS);
+    let first = store.add(Section::LastSession, &text).unwrap();
     for _ in 1..MAX_RECORDS {
-        store.add(Section::Notes, "a").unwrap();
+        store.add(Section::LastSession, &text).unwrap();
     }
 
     assert_eq!(
         store.add(Section::Notes, "a").unwrap_err(),
         MemoryError::TooManyRecords
     );
+    assert_eq!(store.list().unwrap().len(), MAX_RECORDS);
     store.replace(first.id(), "b").unwrap();
     store.delete(first.id()).unwrap();
     store.add(Section::Notes, "a").unwrap();
+}
+
+#[test]
+fn the_total_limit_is_exact_and_counts_bytes() {
+    let (_dir, _vault, store) = setup();
+    let largest = "ş".repeat(MAX_RECORD_BYTES / 2);
+    for _ in 1..MAX_TOTAL_BYTES / MAX_RECORD_BYTES {
+        store.add(Section::Notes, &largest).unwrap();
+    }
+    let last = store
+        .add(Section::Notes, &"a".repeat(MAX_RECORD_BYTES - 1))
+        .unwrap();
+    let one = store.add(Section::Notes, "a").unwrap();
+
+    assert_eq!(
+        store.add(Section::Notes, "a").unwrap_err(),
+        MemoryError::MemoryFull
+    );
+    assert_eq!(
+        store.replace(one.id(), "ş").unwrap_err(),
+        MemoryError::MemoryFull
+    );
+    assert_eq!(
+        store
+            .replace(last.id(), &"a".repeat(MAX_RECORD_BYTES))
+            .unwrap_err(),
+        MemoryError::MemoryFull
+    );
+    store
+        .replace(last.id(), &"b".repeat(MAX_RECORD_BYTES - 1))
+        .unwrap();
 }
 
 #[test]
@@ -443,6 +504,159 @@ fn oversized_files_are_rejected_without_being_read() {
     drop(file);
 
     assert_eq!(store.list().unwrap_err(), MemoryError::TooLarge);
+
+    let file = File::create(dir.memory()).unwrap();
+    file.set_len(FORMAT.max_file_bytes() as u64).unwrap();
+    drop(file);
+
+    assert_eq!(store.list().unwrap_err(), MemoryError::Unreadable);
+}
+
+#[test]
+fn a_memory_file_from_another_memory_is_rejected() {
+    let (dir, vault, store) = setup();
+    let other = TempDir::new();
+    store.add(Section::Notes, "bir").unwrap();
+    store_at(&other.0, &vault)
+        .add(Section::Notes, "iki")
+        .unwrap();
+
+    fs::copy(other.memory(), dir.memory()).unwrap();
+
+    assert_eq!(store.list().unwrap_err(), MemoryError::AuthenticationFailed);
+}
+
+#[test]
+fn the_first_write_recovers_from_a_crash_at_any_step() {
+    let id = "0123456789abcdef0123456789abcdef";
+    for key_saved in [false, true] {
+        let (dir, vault, store) = setup();
+        fs::write(dir.0.join(".memory-key-id"), id).unwrap();
+        if key_saved {
+            vault.keys.lock().unwrap().insert(id.to_string(), [3; 32]);
+        }
+        fs::write(dir.0.join(".memory-00ff00ff00ff00ff.tmp"), b"half a write").unwrap();
+
+        assert!(store.list().unwrap().is_empty());
+        let record = store.add(Section::Notes, SECRET).unwrap();
+
+        assert_eq!(store.list().unwrap(), vec![record]);
+        assert_eq!(vault.keys.lock().unwrap().len(), 1);
+        assert_eq!(
+            dir.file_names(),
+            vec![".lock", ".memory-key-id", "memory.evm"]
+        );
+    }
+}
+
+#[test]
+fn a_failed_key_deletion_can_be_retried() {
+    let (dir, vault, store) = setup();
+    store.add(Section::Notes, SECRET).unwrap();
+    *vault.fail_delete.lock().unwrap() = true;
+
+    assert_eq!(
+        store.clear_all().unwrap_err(),
+        MemoryError::KeyStore(KeyStoreError::AccessDenied)
+    );
+    assert!(!dir.memory().exists());
+
+    *vault.fail_delete.lock().unwrap() = false;
+    store.clear_all().unwrap();
+    assert!(vault.keys.lock().unwrap().is_empty());
+    assert_eq!(dir.file_names(), vec![".lock"]);
+}
+
+#[test]
+fn clearing_while_others_write_never_breaks_the_memory() {
+    let (dir, vault, store) = setup();
+    let writers: Vec<_> = (0..4)
+        .map(|_| {
+            let (path, vault) = (dir.0.clone(), vault.clone());
+            thread::spawn(move || {
+                let store = store_at(&path, &vault);
+                for _ in 0..10 {
+                    store.add(Section::Notes, "a").unwrap();
+                    store.list().unwrap();
+                }
+            })
+        })
+        .collect();
+    for _ in 0..10 {
+        store.clear_all().unwrap();
+        store.list().unwrap();
+    }
+    for writer in writers {
+        writer.join().unwrap();
+    }
+
+    store.list().unwrap();
+    assert!(vault.keys.lock().unwrap().len() <= 1);
+    store.clear_all().unwrap();
+    assert!(vault.keys.lock().unwrap().is_empty());
+}
+
+/// A vault in a directory, so that separate processes can share it.
+struct FileVault(PathBuf);
+
+impl KeyVault for FileVault {
+    fn load(&self, store_id: &str) -> Result<Option<HistoryKey>, KeyStoreError> {
+        Ok(fs::read(self.0.join(store_id))
+            .ok()
+            .map(|bytes| HistoryKey::from_bytes(bytes.try_into().unwrap())))
+    }
+
+    fn save(&self, store_id: &str, key: &HistoryKey) -> Result<(), KeyStoreError> {
+        fs::write(self.0.join(store_id), key.expose_bytes()).unwrap();
+        Ok(())
+    }
+
+    fn delete(&self, store_id: &str) -> Result<(), KeyStoreError> {
+        let _ = fs::remove_file(self.0.join(store_id));
+        Ok(())
+    }
+}
+
+const CHILD_ROOT: &str = "EVREN_TEST_MEMORY_ROOT";
+const CHILD_ADDS: usize = 25;
+
+/// Does nothing unless started by the test below.
+#[test]
+fn writer_process() {
+    let Some(root) = env::var_os(CHILD_ROOT).map(PathBuf::from) else {
+        return;
+    };
+    let store = MemoryStore::open(root.join("memory"), FileVault(root.join("keys"))).unwrap();
+    while !root.join("go").exists() {
+        thread::sleep(Duration::from_millis(5));
+    }
+    for _ in 0..CHILD_ADDS {
+        store.add(Section::Notes, "a").unwrap();
+    }
+}
+
+#[test]
+fn two_processes_lose_no_record() {
+    let root = TempDir::new();
+    fs::create_dir(root.0.join("keys")).unwrap();
+    let children: Vec<_> = (0..2)
+        .map(|_| {
+            Command::new(env::current_exe().unwrap())
+                .args(["--exact", "memory::tests::writer_process"])
+                .env(CHILD_ROOT, &root.0)
+                .stdout(Stdio::null())
+                .spawn()
+                .unwrap()
+        })
+        .collect();
+    File::create(root.0.join("go")).unwrap();
+    for mut child in children {
+        assert!(child.wait().unwrap().success());
+    }
+
+    let store = MemoryStore::open(root.0.join("memory"), FileVault(root.0.join("keys"))).unwrap();
+    assert_eq!(store.list().unwrap().len(), 2 * CHILD_ADDS);
+    assert_eq!(fs::read_dir(root.0.join("keys")).unwrap().count(), 1);
 }
 
 #[test]

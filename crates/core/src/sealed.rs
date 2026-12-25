@@ -358,7 +358,28 @@ fn private_options() -> OpenOptions {
 }
 
 fn write_synced(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    #[cfg(test)]
+    written::record(bytes);
     let mut file = private_options().write(true).create_new(true).open(path)?;
     file.write_all(bytes)?;
     file.sync_all()
+}
+
+/// Records everything this thread hands to a temporary file, so tests can check
+/// what reaches the disk even though the file is renamed away.
+#[cfg(test)]
+pub(crate) mod written {
+    use std::cell::RefCell;
+
+    thread_local! {
+        static WRITES: RefCell<Vec<Vec<u8>>> = const { RefCell::new(Vec::new()) };
+    }
+
+    pub(super) fn record(bytes: &[u8]) {
+        WRITES.with_borrow_mut(|writes| writes.push(bytes.to_vec()));
+    }
+
+    pub(crate) fn take() -> Vec<Vec<u8>> {
+        WRITES.take()
+    }
 }
