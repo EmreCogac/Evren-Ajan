@@ -4,7 +4,10 @@
 //! items `-` or `1.`, tables one line per row. Text added by a tracked change
 //! is `{+like this+}` and text removed by one is `{-like this-}`.
 
-use std::{collections::HashMap, fmt::Write as _};
+use std::{
+    collections::{HashMap, HashSet},
+    fmt::Write as _,
+};
 
 use super::{Element, Item, Package, WordError, blocks, branch, cells, guarded, rows};
 
@@ -73,16 +76,30 @@ struct Style {
     based_on: Option<String>,
 }
 
+#[derive(Clone)]
 struct Level {
-    bullet: bool,
+    format: String,
+    /// The marker pattern, where `%1` stands for the first level's number.
+    text: String,
     start: u32,
+    /// The `w:num` restarts the count the first time it is used.
+    restart: bool,
+}
+
+/// The levels of one `w:num`; numbers sharing a definition count together.
+#[derive(Default)]
+struct List {
+    definition: String,
+    levels: HashMap<usize, Level>,
 }
 
 #[derive(Default)]
 struct Context {
     styles: HashMap<String, Style>,
-    levels: HashMap<(String, usize), Level>,
-    counters: HashMap<String, Vec<u32>>,
+    lists: HashMap<String, List>,
+    /// Current number of each level, by list definition.
+    counters: HashMap<String, Vec<Option<u32>>>,
+    restarted: HashSet<(String, usize)>,
     /// Comment id to the number shown in the text.
     comments: HashMap<String, usize>,
     changed: bool,
@@ -108,7 +125,7 @@ fn render(bytes: Vec<u8>) -> Result<(String, bool), WordError> {
             }
             "numbering" => {
                 if let Some(numbering) = package.xml(&relation.part)? {
-                    context.levels = levels(&numbering);
+                    context.lists = lists(&numbering);
                 }
             }
             "header" => headers.push(relation.part),
@@ -135,6 +152,9 @@ fn render(bytes: Vec<u8>) -> Result<(String, bool), WordError> {
         "üstbilgi",
         &mut out,
     )?;
+    // Headers number on their own.
+    context.counters.clear();
+    context.restarted.clear();
     for (index, block) in blocks(body).into_iter().enumerate() {
         context.block(index + 1, &block, &mut out);
         if out.len() > MAX_RENDERED {
@@ -153,8 +173,8 @@ fn render(bytes: Vec<u8>) -> Result<(String, bool), WordError> {
             continue;
         };
         for note in root.elements() {
-            // Separator notes have a type; real ones do not.
-            if note.attr("w:type").is_some() {
+            // Separator notes are layout; a real one has no type or `normal`.
+            if note.attr("w:type").is_some_and(|t| t != "normal") {
                 continue;
             }
             let text = context.joined(note);
@@ -246,13 +266,22 @@ fn styles(root: &Element) -> HashMap<String, Style> {
         .collect()
 }
 
-fn levels(root: &Element) -> HashMap<(String, usize), Level> {
-    let level = |e: &Element| {
-        let index: usize = e.attr("w:ilvl")?.parse().ok()?;
-        let format = e.child("w:numFmt").and_then(Element::val);
-        let start = number(e.child("w:start")).unwrap_or(1);
-        Some((index, format == Some("bullet"), u32::try_from(start).ok()?))
+fn level(e: &Element) -> Option<(usize, Level)> {
+    let index: usize = e.attr("w:ilvl")?.parse().ok()?;
+    let value = |name| e.child(name).and_then(Element::val);
+    let format = value("w:numFmt").unwrap_or("decimal").to_owned();
+    let text = value("w:lvlText").map_or_else(|| format!("%{}.", index + 1), str::to_owned);
+    let start = number(e.child("w:start")).unwrap_or(1);
+    let level = Level {
+        format,
+        text,
+        start: u32::try_from(start).ok()?,
+        restart: false,
     };
+    (index < 9).then_some((index, level))
+}
+
+fn lists(root: &Element) -> HashMap<String, List> {
     let abstracts: HashMap<&str, &Element> = root
         .elements()
         .filter(|e| e.name == "w:abstractNum")
@@ -266,25 +295,82 @@ fn levels(root: &Element) -> HashMap<(String, usize), Level> {
         let definition = num
             .child("w:abstractNumId")
             .and_then(Element::val)
-            .and_then(|a| abstracts.get(a));
-        for (index, bullet, start) in definition
-            .iter()
+            .unwrap_or("");
+        let mut levels: HashMap<usize, Level> = abstracts
+            .get(definition)
+            .into_iter()
             .flat_map(|d| d.elements())
             .filter_map(level)
-        {
-            out.insert((id.to_owned(), index), Level { bullet, start });
-        }
+            .collect();
         for change in num.elements().filter(|e| e.name == "w:lvlOverride") {
+            if let Some((index, replaced)) = change.child("w:lvl").and_then(level) {
+                levels.insert(index, replaced);
+            }
             let start = number(change.child("w:startOverride"));
             let index = change.attr("w:ilvl").and_then(|v| v.parse().ok());
             if let (Some(start), Some(index)) = (start, index)
-                && let Some(level) = out.get_mut(&(id.to_owned(), index))
+                && let Some(level) = levels.get_mut(&index)
             {
                 level.start = u32::try_from(start).unwrap_or(1);
+                level.restart = true;
             }
         }
+        let list = List {
+            definition: definition.to_owned(),
+            levels,
+        };
+        out.insert(id.to_owned(), list);
     }
     out
+}
+
+/// A number written the way a level formats it.
+fn numeral(value: u32, format: &str) -> String {
+    match format {
+        "lowerLetter" | "upperLetter" if value > 0 => {
+            // After z Word repeats the letter: aa, bb.
+            let letter = char::from(b'a' + ((value - 1) % 26) as u8);
+            let text = letter
+                .to_string()
+                .repeat((((value - 1) / 26) + 1).min(10) as usize);
+            match format {
+                "upperLetter" => text.to_ascii_uppercase(),
+                _ => text,
+            }
+        }
+        "lowerRoman" | "upperRoman" if (1..4000).contains(&value) => {
+            const PARTS: [(u32, &str); 13] = [
+                (1000, "m"),
+                (900, "cm"),
+                (500, "d"),
+                (400, "cd"),
+                (100, "c"),
+                (90, "xc"),
+                (50, "l"),
+                (40, "xl"),
+                (10, "x"),
+                (9, "ix"),
+                (5, "v"),
+                (4, "iv"),
+                (1, "i"),
+            ];
+            let mut rest = value;
+            let mut text = String::new();
+            for (size, part) in PARTS {
+                while rest >= size {
+                    text.push_str(part);
+                    rest -= size;
+                }
+            }
+            match format {
+                "upperRoman" => text.to_ascii_uppercase(),
+                _ => text,
+            }
+        }
+        "decimalZero" if value < 10 => format!("0{value}"),
+        "none" => String::new(),
+        _ => value.to_string(),
+    }
 }
 
 impl Context {
@@ -301,6 +387,20 @@ impl Context {
         None
     }
 
+    /// The marker and level of a list paragraph. Counts it, so call once.
+    fn numbering(&mut self, paragraph: &Element) -> Option<(String, usize)> {
+        let properties = paragraph.child("w:pPr");
+        let style = properties
+            .and_then(|p| p.child("w:pStyle"))
+            .and_then(Element::val)
+            .unwrap_or("");
+        let (id, level) = properties
+            .and_then(numbering_of)
+            .or_else(|| self.inherited(style, |s| s.numbering.clone()))
+            .filter(|(id, _)| id != "0")?;
+        Some((self.marker(&id, level), level))
+    }
+
     fn block(&mut self, index: usize, block: &Item, out: &mut String) {
         let mark = change_mark(block);
         self.changed |= !mark.is_empty();
@@ -312,7 +412,7 @@ impl Context {
                     .into_iter()
                     .map(|cell| {
                         let mark = self.row_mark(&cell, "w:tcPr", &["w:cellDel", "w:cellIns"]);
-                        format!("{mark}{}", self.joined(cell.element))
+                        format!("{mark}{}", self.joined(cell.element).replace('|', "\\|"))
                     })
                     .collect();
                 let _ = writeln!(out, "  {}) {row_mark}{}", row_index + 1, cells.join(" | "));
@@ -336,13 +436,9 @@ impl Context {
         let heading = properties
             .and_then(outline)
             .or_else(|| self.inherited(style, |s| s.heading));
-        let numbering = properties
-            .and_then(numbering_of)
-            .or_else(|| self.inherited(style, |s| s.numbering.clone()))
-            .filter(|(id, _)| id != "0");
-        let text = self.paragraph(block.element);
         // Word numbers empty list items too, so count before skipping.
-        let numbering = numbering.map(|(id, level)| (self.marker(id, level), level));
+        let numbering = self.numbering(block.element);
+        let text = self.paragraph(block.element);
         if text.trim().is_empty() {
             return;
         }
@@ -359,25 +455,37 @@ impl Context {
         let _ = writeln!(out, "{}", text.replace('\n', "\n    "));
     }
 
-    fn marker(&mut self, id: String, level: usize) -> String {
-        let key = (id, level);
-        let Some(definition) = self.levels.get(&key) else {
+    fn marker(&mut self, id: &str, level: usize) -> String {
+        let Some(list) = self.lists.get(id) else {
             return "- ".to_owned();
         };
-        let (bullet, start) = (definition.bullet, definition.start);
-        let counters = self.counters.entry(key.0).or_default();
+        let Some(definition) = list.levels.get(&level) else {
+            return "- ".to_owned();
+        };
+        let counters = self.counters.entry(list.definition.clone()).or_default();
         // A new item restarts every deeper level.
         counters.truncate(level + 1);
-        counters.resize(level + 1, 0);
-        if bullet {
+        counters.resize(level + 1, None);
+        if definition.format == "bullet" {
             return "- ".to_owned();
         }
-        let value = match counters[level] {
-            0 => start,
-            previous => previous.saturating_add(1),
-        };
-        counters[level] = value;
-        format!("{value}. ")
+        let restart = definition.restart && self.restarted.insert((id.to_owned(), level));
+        counters[level] = Some(match counters[level] {
+            Some(previous) if !restart => previous.saturating_add(1),
+            _ => definition.start,
+        });
+        let mut text = definition.text.clone();
+        for index in 0..=level {
+            let Some(shown) = list.levels.get(&index) else {
+                continue;
+            };
+            let value = counters[index].unwrap_or(shown.start);
+            text = text.replace(&format!("%{}", index + 1), &numeral(value, &shown.format));
+        }
+        if !text.is_empty() {
+            text.push(' ');
+        }
+        text
     }
 
     fn row_mark(&mut self, item: &Item, properties: &str, names: &[&str; 2]) -> &'static str {
@@ -406,7 +514,12 @@ impl Context {
                     .collect();
                 format!("[iç tablo: {}]", inner.join("; "))
             } else {
-                self.paragraph(block.element)
+                let marker = self.numbering(block.element).map(|(marker, _)| marker);
+                let text = self.paragraph(block.element);
+                match marker {
+                    Some(marker) if !text.is_empty() => format!("{marker}{text}"),
+                    _ => text,
+                }
             };
             if !text.is_empty() {
                 let mark = change_mark(&block);
@@ -461,7 +574,12 @@ impl Context {
                         out.push_str("[görsel]");
                     }
                     for content in boxes {
+                        // A text box is its own story and does not shift the body.
+                        let counters = self.counters.clone();
+                        let restarted = self.restarted.clone();
                         let text = self.joined(content);
+                        self.counters = counters;
+                        self.restarted = restarted;
                         let _ = write!(out, "[metin kutusu: {text}]");
                     }
                 }
