@@ -13,13 +13,51 @@ test("each call names the command and arguments that app/src-tauri has", async (
     await tauriBridge.termsAccept(2);
     await tauriBridge.models();
     await tauriBridge.quota();
+    await tauriBridge.keyDelete();
+    await tauriBridge.settingsSet({ masking: false });
+    await tauriBridge.portalOpen();
+    await tauriBridge.clipboardKeyFind();
+    await tauriBridge.clipboardKeySave();
+    await tauriBridge.memoryList();
+    await tauriBridge.memoryReplace("i", "t");
+    await tauriBridge.memoryDelete("i");
+    await tauriBridge.memoryClear();
+    await tauriBridge.skills();
+    await tauriBridge.skillPick();
+    await tauriBridge.skillAdd("n");
+    await tauriBridge.skillRemove("n");
+    await tauriBridge.hideList();
+    await tauriBridge.hideAdd("e");
+    await tauriBridge.hideRemove("e");
   } finally {
     delete globalThis.window;
   }
   assert.deepEqual(
     seen.map(([command, args]) => [command, args && Object.keys(args).length ? args : undefined]),
-    [["app_info"], ["status"], ["key_save", { key: "k" }], ["terms"], ["terms_accept", { version: 2 }], ["models"], ["quota"]].map(
-      ([command, args]) => [command, args],
-    ),
+    [
+      ["app_info"],
+      ["status"],
+      ["key_save", { key: "k" }],
+      ["terms"],
+      ["terms_accept", { version: 2 }],
+      ["models"],
+      ["quota"],
+      ["key_delete"],
+      ["settings_set", { masking: false }],
+      ["portal_open"],
+      ["clipboard_key_find"],
+      ["clipboard_key_save"],
+      ["memory_list"],
+      ["memory_replace", { id: "i", text: "t" }],
+      ["memory_delete", { id: "i" }],
+      ["memory_clear"],
+      ["skills"],
+      ["skill_pick"],
+      ["skill_add", { name: "n" }],
+      ["skill_remove", { name: "n" }],
+      ["hide_list"],
+      ["hide_add", { entry: "e" }],
+      ["hide_remove", { entry: "e" }],
+    ].map(([command, args]) => [command, args]),
   );
 });

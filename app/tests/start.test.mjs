@@ -39,7 +39,9 @@ test("the frontend names no remote address and parses no HTML", () => {
   assert.ok(sources.length >= 6);
   for (const [name, text] of sources) {
     // The SVG namespace is a name, not an address: nothing is loaded from it.
-    assert.doesNotMatch(text.replace('"http://www.w3.org/2000/svg"', '""'), /(https?|wss?|ftp):|["'(]\/\//i, name);
+    // The one exception is the portal address, shown to the user and opened only by the core.
+    const allowed = name === "bridge.ts" ? text.replace('"https://evren.ssyz.org.tr"', '""') : text;
+    assert.doesNotMatch(allowed.replace('"http://www.w3.org/2000/svg"', '""'), /(https?|wss?|ftp):|["'(]\/\//i, name);
     assert.doesNotMatch(text, /innerHTML|outerHTML|insertAdjacentHTML|\beval\(|new Function/, name);
   }
 });

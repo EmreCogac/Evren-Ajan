@@ -327,3 +327,77 @@ details.help {
 .status-bar .quota {
   padding-block: 0.6rem;
 }
+
+/* Settings screen. */
+.menu,
+.records {
+  list-style: none;
+  padding: 0;
+}
+
+.menu li {
+  margin-bottom: var(--space-3);
+}
+
+.menu button {
+  width: 100%;
+  text-align: left;
+  font-weight: 600;
+}
+
+.record {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: var(--space-2) var(--space-3);
+  margin-bottom: var(--space-3);
+}
+
+.record .actions {
+  margin-top: var(--space-2);
+}
+
+.record h3 {
+  font-size: 1.1rem;
+  margin: 0;
+}
+
+.note {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: var(--space-2);
+}
+
+.row span {
+  overflow-wrap: anywhere;
+}
+
+textarea {
+  font: inherit;
+  box-sizing: border-box;
+  width: 100%;
+  padding: var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg);
+  color: var(--text);
+}
+
+textarea[aria-invalid="true"] {
+  border: 2px solid var(--error);
+}
+
+.state {
+  color: var(--muted);
+}
+
+[tabindex="-1"]:focus {
+  outline: none;
+}
