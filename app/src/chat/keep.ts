@@ -11,6 +11,8 @@ export function createKeepPanel(
   options: {
     bridge: ChatBridge;
     busy: () => boolean;
+    /** While on, no question may be sent. */
+    hold: (on: boolean) => void;
     hasTurns: () => boolean;
     restore: (turns: SavedTurn[]) => void;
     note: (text: string) => void;
@@ -50,29 +52,35 @@ export function createKeepPanel(
       await forget();
       return;
     }
+    box.disabled = true;
     try {
       await bridge.chatKeep();
       note(tr.keep.on);
     } catch (error) {
       box.checked = false;
       failed(error);
+    } finally {
+      box.disabled = false;
     }
   });
 
   const resume = button(doc, tr.keep.resume, async () => {
     if (options.busy()) return note(tr.chat.busy);
     if (options.hasTurns() && !(await confirm(tr.keep.replaceTitle, tr.keep.replace, tr.keep.open))) return;
+    options.hold(true);
     try {
+      // The core goes on saving a continued conversation.
       const turns = await bridge.chatContinue();
       if (turns.length === 0) return note(tr.keep.none);
       options.restore(turns);
-      await bridge.chatKeep();
       box.checked = true;
       reminder.replaceChildren(notice(doc, tr.keep.hideList, "warning"));
       note(tr.keep.resumed);
     } catch (error) {
       if ((error as { code?: unknown } | null)?.code === "not_found") note(tr.keep.none);
       else failed(error);
+    } finally {
+      options.hold(false);
     }
   });
 

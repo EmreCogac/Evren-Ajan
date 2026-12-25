@@ -46,13 +46,17 @@ export function createFolderBar(
     change,
   );
 
-  function set(next: Folder | null, announce = false) {
+  function render(next: Folder | null) {
     folder = next;
     name.textContent = next ? tr.folder.changed(spell(next.name)) : tr.folder.title;
     path.textContent = next ? spell(next.display) : "";
     scope.textContent = next ? tr.folder.scope : tr.folder.none;
     change.textContent = next ? tr.folder.change : tr.folder.pick;
-    if (next && announce) note(tr.folder.changed(spell(next.name)));
+  }
+
+  function set(next: Folder, announce = false) {
+    render(next);
+    if (announce) note(tr.folder.changed(spell(next.name)));
     options.changed();
   }
 
@@ -87,10 +91,11 @@ export function createFolderBar(
     }
   }
 
-  set(null);
+  // `changed` is not called while the chat is still being built.
+  render(null);
   bridge.folder().then(
     (current) => {
-      if (current) set(current);
+      if (current && !folder) set(current);
     },
     (error) => failed(error),
   );

@@ -61,7 +61,7 @@ test("a new user goes through every step, forwards and back", async () => {
   await app.press(w.next);
   await app.press(w.finish.open);
   at(app, tr.appName);
-  assert.ok(app.text().includes(tr.start.done));
+  assert.ok(app.root.find("section").some((s) => s.getAttribute("id") === "chat"));
   assert.equal(app.called("setMemory").length, 0);
 });
 

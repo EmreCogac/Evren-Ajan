@@ -198,10 +198,10 @@ export const tr = {
     assistant: "Yardımcı",
     empty: "Bir istek yaz ya da bir örnekle başla:",
     examples: [
-      "Klasördeki not listesinden sınıf ortalamasını hesapla ve her öğrencinin ortalamasını ekle.",
+      "Klasördeki puan listesinden sınıf ortalamasını hesapla ve her öğrencinin ortalamasını ekle.",
       "Zümre toplantısı için bir toplantı tutanağı hazırla.",
       "Yıllık izin almak için bir dilekçe yaz.",
-      "İl Millî Eğitim Müdürlüğüne gönderilecek bir resmî yazı taslağı hazırla.",
+      "İl Millî Eğitim Müdürlüğüne gönderilecek bir üst yazı taslağı hazırla.",
     ],
     label: "Mesajın",
     hint: "Enter gönderir. Yeni satır için Shift ile Enter'a bas.",

@@ -22,7 +22,7 @@ export function createTurn(
   options: { frame: (run: () => void) => void; openLink: (href: string) => void },
 ): Turn {
   const element = el(doc, "article", { class: "answer" }, el(doc, "h3", { class: "who" }, tr.chat.assistant));
-  const views: MarkdownView[] = [];
+  const answers: MarkdownView[] = [];
   const tools = new Map<Id, { line: HTMLElement; state: ToolState; label: string }>();
   let view: MarkdownView | null = null;
   let thought = "";
@@ -57,7 +57,7 @@ export function createTurn(
     text(piece) {
       if (!view) {
         view = createMarkdownView(doc, { openLink: options.openLink, schedule: options.frame });
-        views.push(view);
+        answers.push(view);
         element.appendChild(view.element);
         parts++;
       }
@@ -100,6 +100,6 @@ export function createTurn(
       }
       if (stopped) element.appendChild(el(doc, "p", { class: "hint" }, tr.chat.stopped));
     },
-    plain: () => views.map((each) => each.element.textContent ?? "").join(" "),
+    plain: () => answers.map((each) => each.element.textContent ?? "").join(" "),
   };
 }

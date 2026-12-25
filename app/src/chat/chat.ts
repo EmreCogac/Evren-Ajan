@@ -36,6 +36,8 @@ export function createChat(
   let current: Run | null = null; // the answer being written
   let latest: Run | null = null; // the only run whose messages still count
   let follow = true;
+  let holding = false; // a saved conversation is being opened
+  let peek = 0;
 
   const announcer = el(doc, "p", { class: "sr-only", role: "status" });
   const note = el(doc, "p", { class: "note", role: "status" });
@@ -74,7 +76,8 @@ export function createChat(
 
   // The question field.
   const id = nextId("question");
-  const field = el(doc, "textarea", { id, rows: "2", "aria-describedby": `${id}-hint` });
+  const field = el(doc, "textarea", { id, "aria-describedby": `${id}-hint` });
+  field.setAttribute("rows", "2");
   const hint = el(doc, "p", { id: `${id}-hint`, class: "hint" }, tr.chat.hint);
   const sendButton = button(doc, tr.chat.send, () => submit(), "primary");
   const stopButton = button(doc, tr.chat.stop, () => stop(), "primary");
@@ -167,7 +170,7 @@ export function createChat(
     const text = field.value;
     if (!text.trim()) return;
     if (!folderBar.folder) return void say(tr.chat.needsFolder);
-    if (current) return void say(tr.chat.busy);
+    if (current || holding) return void say(tr.chat.busy);
     fill("");
     void send(text);
   }
@@ -212,7 +215,7 @@ export function createChat(
         break;
       case "tool":
         // A step that is over takes its question with it.
-        if (message.state !== "started" && approvals.open) approvals.withdraw(message.id);
+        if (message.state !== "started" && approvals.withdraw(message.id)) say(tr.approval.invalid);
         run.turn.tool(message);
         break;
       case "approval":
@@ -229,8 +232,9 @@ export function createChat(
     run.ended = true;
     current = null;
     run.turn.end(stopped);
+    // Before the buttons change: closing a question moves the focus back.
+    if (approvals.clear()) say(tr.approval.invalid);
     setBusy(false);
-    if (approvals.clear() && !stopped) say(tr.approval.invalid);
     stick();
   }
 
@@ -276,10 +280,12 @@ export function createChat(
     const ask = (): Promise<void> =>
       bridge.chatStop().then(
         () => {
+          if (latest !== run) return;
           problems.replaceChildren();
           afterRun();
         },
         () => {
+          if (latest !== run) return;
           problems.replaceChildren(notice(doc, tr.chat.stopFailed, "error"), button(doc, tr.chat.stopAgain, ask));
         },
       );
@@ -287,7 +293,6 @@ export function createChat(
   }
 
   // Undo.
-  let peek = 0;
   async function peekUndo() {
     const mine = ++peek;
     let change: { target: string } | null = null;
@@ -303,12 +308,15 @@ export function createChat(
     undoLine.appendChild(
       button(doc, tr.chat.undo, async () => {
         if (current) return say(tr.chat.busy);
+        holding = true;
         try {
           const undone = await bridge.undo();
           say(tr.chat.undone(spell(undone.target)));
           field.focus();
         } catch (error) {
           failed(error);
+        } finally {
+          holding = false;
         }
         await peekUndo();
       }),
@@ -324,6 +332,7 @@ export function createChat(
   const keep = createKeepPanel(doc, {
     bridge,
     busy: () => current !== null,
+    hold: (on) => (holding = on),
     hasTurns: () => latest !== null,
     restore: (turns: SavedTurn[]) => {
       log.replaceChildren();

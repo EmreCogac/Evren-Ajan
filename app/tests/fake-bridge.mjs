@@ -9,6 +9,10 @@ export function fakeBridge(state = {}) {
     masking: { enabled: true, locked: false, explanation: "Maskeleme açık." },
     policyProblem: null,
     remaining: 1234,
+    folder: null,
+    picked: { name: "Belgeler", display: "Belgelerim/Belgeler" },
+    undoable: null,
+    saved: [],
     models: [{ id: "m" }],
     ...state,
   };
@@ -42,5 +46,34 @@ export function fakeBridge(state = {}) {
     portalAddress: null,
     setMemory: (enabled) => run("setMemory", [enabled], () => void (fake.memory = { ...fake.memory, enabled })),
   };
-  return { bridge, calls, fail, fake, called: (name) => calls.filter(([called]) => called === name) };
+  // Chat part. A send stays open until the test ends it.
+  const sends = [];
+  let dropListener = () => {};
+  Object.assign(bridge, {
+    folder: () => run("folder", [], () => fake.folder),
+    folderPick: () => run("folderPick", [], () => (fake.folder = fake.picked)),
+    drops: (listener) => run("drops", [], () => void (dropListener = listener)),
+    dropAccept: () => run("dropAccept", [], () => (fake.folder = fake.picked)),
+    chatSend: (text, listener) => {
+      calls.push(["chatSend", text]);
+      if (fail.chatSend) return Promise.reject({ code: fail.chatSend, message: "ham ayrıntı" });
+      return new Promise((resolve, reject) => sends.push({ text, send: listener, resolve, reject }));
+    },
+    chatStop: () => run("chatStop", []),
+    approvalAnswer: (id, allow) => run("approvalAnswer", [id, allow]),
+    undoPeek: () => run("undoPeek", [], () => (fake.undoable ? { target: fake.undoable } : null)),
+    undo: () =>
+      run("undo", [], () => {
+        const target = fake.undoable;
+        fake.undoable = null;
+        return { target };
+      }),
+    chatKeep: () => run("chatKeep", []),
+    chatContinue: () => run("chatContinue", [], () => fake.saved),
+    chatForget: () => run("chatForget", []),
+    linkOpen: (url) => run("linkOpen", [url]),
+  });
+
+  const drop = (value) => dropListener(value);
+  return { bridge, sends, drop, calls, fail, fake, called: (name) => calls.filter(([called]) => called === name) };
 }

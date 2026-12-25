@@ -15,8 +15,8 @@ export type Approvals = {
   readonly open: boolean;
   /** Questions are shown one after the other. */
   ask(request: ApprovalRequest): void;
-  /** The question with this id is no longer valid. Nothing is answered. */
-  withdraw(id: Id): void;
+  /** The question with this id is no longer valid. Nothing is answered. True if it was on the screen. */
+  withdraw(id: Id): boolean;
   /** Closes everything without answering, which the core treats as no. True if a question was there. */
   clear(): boolean;
 };
@@ -132,10 +132,11 @@ export function createApprovals(
     },
     withdraw(id) {
       const at = waiting.findIndex((request) => request.id === id);
-      if (at >= 0) return void waiting.splice(at, 1);
-      if (shown?.id !== id) return;
+      if (at >= 0) waiting.splice(at, 1);
+      if (shown?.id !== id) return false;
       shown.close();
       next();
+      return true;
     },
     clear() {
       const had = shown !== null || waiting.length > 0;

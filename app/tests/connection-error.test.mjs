@@ -28,6 +28,11 @@ const nextSteps = {
   no_credit: null,
   busy: null,
   policy: null,
+  no_folder: null,
+  busy_chat: null,
+  locked: null,
+  not_found: null,
+  refused: null,
   unexpected: null,
 };
 
@@ -37,7 +42,7 @@ test("every code of the contract has a message, a retry and its next step", () =
     const view = show({ code, message: "ham ayrıntı" });
     assert.ok(view.root.textContent.includes(connection.messages[code]), code);
     assert.deepEqual(view.buttons(), step ? [connection.retry, step] : [connection.retry], code);
-    assert.equal(view.root.textContent.includes("ham ayrıntı"), code === "policy", code);
+    assert.equal(view.root.textContent.includes("ham ayrıntı"), code === "policy" || code === "refused", code);
   }
 });
 
