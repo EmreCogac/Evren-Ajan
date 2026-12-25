@@ -276,3 +276,31 @@ test("a long streamed answer does not slow down with its length", () => {
   render("Bir paragraf **kalın** ve `kod`.\n\n".repeat(3000), 40);
   assert.ok(performance.now() - started < 3000, `${performance.now() - started} ms`);
 });
+
+test("the variation selector and the joiner are kept only inside real emoji sequences", () => {
+  const kept = ["\u26A0\uFE0F", "\u2764\uFE0F", "\u{1F468}\u200D\u{1F469}\u200D\u{1F467}", "\u{1F3F3}\uFE0F\u200D\u{1F308}", "\u{1F469}\u{1F3FD}\u200D\u{1F4BB}", "1\uFE0F\u20E3", "#\uFE0F\u20E3"];
+  for (const emoji of kept) assert.equal(spell(`a ${emoji} b`), `a ${emoji} b`, emoji);
+  const spelled = [
+    ["a\uFE0F", "a<U+FE0F>"],
+    ["\uFE0F", "<U+FE0F>"],
+    ["1\uFE0F", "1<U+FE0F>"],
+    ["\u26A0\uFE0F\uFE0F", "\u26A0\uFE0F<U+FE0F>"],
+    ["\u26A0\uFE0E", "\u26A0<U+FE0E>"],
+    ["a\u200Db", "a<U+200D>b"],
+    ["\u{1F468}\u200D", "\u{1F468}<U+200D>"],
+    ["\u{1F468}\u200Da", "\u{1F468}<U+200D>a"],
+    ["a\u200D\u{1F468}", "a<U+200D>\u{1F468}"],
+    ["\u{1F468}\u200D\u200D\u{1F469}", "\u{1F468}<U+200D><U+200D>\u{1F469}"],
+    ["\u{1F468}\u200B\u{1F469}", "\u{1F468}<U+200B>\u{1F469}"],
+    ["\u{1F468}\u202E\uFE0F", "\u{1F468}<U+202E><U+FE0F>"],
+  ];
+  for (const [raw, shown] of spelled) assert.equal(spell(raw), shown, JSON.stringify(raw));
+});
+
+test("an emoji split between two streamed pieces ends up whole", () => {
+  const view = createMarkdownView(fakeDocument(), { openLink() {}, schedule: (render) => render() });
+  view.append("Dikkat \u26A0");
+  view.append("\uFE0F");
+  view.finish();
+  assert.equal(view.element.textContent, "Dikkat \u26A0\uFE0F");
+});
