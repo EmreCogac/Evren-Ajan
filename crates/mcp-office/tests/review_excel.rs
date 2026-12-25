@@ -213,3 +213,43 @@ fn a_new_column_is_never_hidden() {
     assert!(!new.contains("hidden"), "{sheet}");
     assert!(sheet.contains("min=\"3\""), "{sheet}");
 }
+
+/// The workbook again with one part replaced or added.
+fn with_part(bytes: &[u8], name: &str, data: &str) -> Vec<u8> {
+    let mut source = ZipArchive::new(Cursor::new(bytes)).unwrap();
+    let mut zip = ZipWriter::new(Cursor::new(Vec::new()));
+    for index in 0..source.len() {
+        let entry = source.by_index_raw(index).unwrap();
+        if entry.name().unwrap() != name {
+            zip.raw_copy_file(entry).unwrap();
+        }
+    }
+    zip.start_file(name, SimpleFileOptions::default()).unwrap();
+    zip.write_all(data.as_bytes()).unwrap();
+    zip.finish().unwrap().into_inner()
+}
+
+#[test]
+fn a_sheet_added_to_a_strict_workbook_is_strict_too() {
+    let strict = "http://purl.oclc.org/ooxml/spreadsheetml/main";
+    let bytes = workbook(&[("S", ONE)], "", "");
+    let book = part(&bytes, "xl/workbook.xml").replace(MAIN, strict);
+    let bytes = with_part(&bytes, "xl/workbook.xml", &book);
+    let out = change(
+        &bytes,
+        Change::AddSheet {
+            name: "Yeni".into(),
+        },
+    )
+    .unwrap();
+    assert!(part(&out.bytes, "xl/worksheets/sheet2.xml").contains(strict));
+    assert!(part(&out.bytes, "xl/_rels/workbook.xml.rels").contains("purl.oclc.org"));
+}
+
+#[test]
+fn stale_pivot_tables_are_reported() {
+    let bytes = workbook(&[("S", ONE)], "", "");
+    let bytes = with_part(&bytes, "xl/pivotCache/pivotCacheDefinition1.xml", "<p/>");
+    let out = change(&bytes, set("B1", CellValue::Number(2.0))).unwrap();
+    assert!(out.summary.contains("özet tablo"), "{}", out.summary);
+}
