@@ -43,8 +43,11 @@ Dayanak: Resmî Yazışmalarda Uygulanacak Usul ve Esaslar Hakkında Yönetmelik
 Ayrıca: süreli yazıda sağ üstte `ACELE` veya `GÜNLÜDÜR` (yönetmeliğe göre kırmızı); `GÜNLÜDÜR` ise süre metinde yazılır (m.26). Gizlilik dereceli yazı hazırlama; kullanıcıyı kurumunun usulüne yönlendir.
 
 ## Word aracıyla
-`word_create` ile: her satır bir `paragraph`; `align` değeri `center`, `right`, `justify`, `left`. Boş satır için boş `paragraph`. Paragraf başı girintisi için metnin başına `\t`. Sayı-tarih satırı için arada `\t` kullan. `heading` ve `table` kullanma (yazı normal stilde, tablosuz olmalı).
-Aracın yapamadıkları, kullanıcıya söyle: logo, sayfa altı iletişim bilgisi ve sayfa numarası, kırmızı yazı, kenar boşluğu ayarı (araç 2,5 cm kullanır, yönetmelik 1,5 cm ister, m.8), paragraf arasındaki küçük boşluğun kaldırılması. Yazı tipi Times New Roman 12 punto yönetmeliğe uygundur (m.7). Var olan dosyayı `word_read` ile okuyup `word_edit` ile değiştir.
+`word_create` ile belge ayarları: `margin_cm: 1.5` (m.8), `paragraph_spacing_pt: 0`. Yazı birden çok sayfaya taşacaksa `page_numbers: {"total": true, "align": "right"}` (`1/3` biçimi); kurum başka yer istiyorsa `align` değiştir.
+Her satır bir `paragraph`; `align` değeri `center`, `right`, `justify`, `left`. Boş satır için boş `paragraph`. Metin paragraflarında `align: "justify"` ve `first_line_indent_cm: 1.25`.
+Sayı-Konu ile Tarih için kenarlıksız tablo: `table` `borders: false`, `column_widths: [3, 1]`, `column_align: ["left", "right"]`, satırlar `["Sayı: ...", "tarih"]` ve `["Konu: ...", ""]`.
+İmza için de kenarlıksız tablo: tek imzada `column_widths: [2, 1]`, `column_align: ["left", "center"]`, satır `["", "Ad SOYAD\nUnvan"]`. Birden çok imzada her imzacıya bir sütun. `heading` kullanma (yazı normal stilde olmalı).
+Aracın yapamadıkları, kullanıcıya söyle: logo, sayfa altı iletişim bilgisi, kırmızı yazı. Yazı tipi Times New Roman 12 punto yönetmeliğe uygundur (m.7). Var olan dosyayı `word_read` ile okuyup `word_edit` ile değiştir.
 
 ## Kısa örnek (uydurma veriler)
 ```

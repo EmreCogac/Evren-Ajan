@@ -7,7 +7,7 @@ use crate::{
     server::{Failure, OfficeFiles, OfficeTool},
     word::{
         read::{self, ReadOptions},
-        write::{self, Block, Edit, NewDocument, Text},
+        write::{self, Block, Edit, NewDocument, Table, Text},
     },
 };
 
@@ -17,7 +17,18 @@ const NO_FILE: &str = "Bu adda bir dosya yok. Önce list_files ile dosya adını
 const BAD_BLOCKS: &str = "\"blocks\" anlaşılamadı. Her öğe {\"type\":\"paragraph\",\"text\":\"...\"} \
      gibi olmalı. type: heading (level 1-6), paragraph, list (items), table (rows), page_break.";
 const BAD_EDIT: &str = "Bu action için eksik ya da fazla bilgi var. replace_text: find, replace. \
-     set_paragraph: block, text. insert_paragraph: after, text. set_cell: block, row, column, text.";
+     set_paragraph: block, text. insert_paragraph: after, text. set_cell: block, row, column, text. \
+     insert_rows: block, after, rows. insert_table: after, table.";
+const BAD_LAYOUT: &str = "Sayfa ayarı ya da tablo anlaşılamadı. margin_cm 0.5-5, \
+     paragraph_spacing_pt 0-72, line_spacing 0.8-3 arası sayı olmalı; tabloda column_widths \
+     her sütun için 1-1000 arası bir sayı olmalı.";
+/// The arguments of `word_create` that describe the page.
+const LAYOUT: [&str; 4] = [
+    "margin_cm",
+    "paragraph_spacing_pt",
+    "line_spacing",
+    "page_numbers",
+];
 
 fn plain(content: &Text) -> String {
     match content {
@@ -30,7 +41,71 @@ fn new_document(arguments: &Value) -> Result<NewDocument, Failure> {
     if !text(arguments, "path")?.to_lowercase().ends_with(".docx") {
         return Err("Yeni Word belgesinin adı .docx ile bitmeli.".into());
     }
-    serde_json::from_value(json!({ "blocks": arguments["blocks"] })).map_err(|_| BAD_BLOCKS.into())
+    let mut document: NewDocument =
+        serde_json::from_value(json!({ "blocks": arguments["blocks"] })).map_err(|_| BAD_BLOCKS)?;
+    let mut layout = json!({ "blocks": [] });
+    for name in LAYOUT {
+        if !arguments[name].is_null() {
+            layout[name] = arguments[name].clone();
+        }
+    }
+    let layout: NewDocument = serde_json::from_value(layout).map_err(|_| BAD_LAYOUT)?;
+    document.margin_cm = layout.margin_cm;
+    document.paragraph_spacing_pt = layout.paragraph_spacing_pt;
+    document.line_spacing = layout.line_spacing;
+    document.page_numbers = layout.page_numbers;
+    Ok(document)
+}
+
+/// The page settings that were asked for, in the words of the user.
+fn layout_line(arguments: &Value, document: &NewDocument) -> Option<String> {
+    let mut parts = Vec::new();
+    for (name, label, unit) in [
+        ("margin_cm", "kenar boşluğu", " cm"),
+        ("paragraph_spacing_pt", "paragraf aralığı", " pt"),
+        ("line_spacing", "satır aralığı", " kat"),
+    ] {
+        if let Some(value) = arguments[name].as_f64() {
+            parts.push(format!("{label} {value}{unit}"));
+        }
+    }
+    if let Some(numbers) = document.page_numbers {
+        let form = if numbers.total { "1/3" } else { "1" };
+        parts.push(format!(
+            "altta sayfa numarası ({form}{})",
+            aligned(numbers.align)
+        ));
+    }
+    (!parts.is_empty()).then(|| format!("Sayfa düzeni: {}", parts.join("; ")))
+}
+
+fn describe_table(table: &Table, lines: &mut Vec<String>) {
+    let mut settings = vec![format!("{} satır", table.rows.len())];
+    if table.header {
+        settings.push("ilk satır başlık".to_owned());
+    }
+    if !table.borders {
+        settings.push("kenarlıksız".to_owned());
+    }
+    if !table.column_widths.is_empty() {
+        let widths: Vec<String> = table.column_widths.iter().map(u16::to_string).collect();
+        settings.push(format!("sütun genişlik oranları {}", widths.join(":")));
+    }
+    if !table.column_align.is_empty() {
+        let columns: Vec<&str> = table.column_align.iter().map(|&a| side(a)).collect();
+        settings.push(format!("sütun hizaları: {}", columns.join(", ")));
+    }
+    lines.push(format!("[Tablo] {}", settings.join("; ")));
+    for row in &table.rows {
+        let cells: Vec<String> = row
+            .iter()
+            .map(|cell| match cell.align {
+                Some(align) => format!("{} ({})", plain(&cell.text), side(align)),
+                None => plain(&cell.text),
+            })
+            .collect();
+        lines.push(format!("[Tablo] {}", cells.join(" | ")));
+    }
 }
 
 /// The whole new document, one item a line.
@@ -38,6 +113,8 @@ fn describe_new(arguments: &Value, exists: bool) -> Result<String, Failure> {
     let document = new_document(arguments)?;
     let replace = optional_bool(arguments, "replace")?.unwrap_or(false);
     let path = one_line(text(arguments, "path")?);
+    // Whatever cannot be written is refused before the user is asked.
+    write::create(&document).map_err(failure)?;
     let mut lines = vec![match (exists, replace) {
         (false, _) => format!("Yeni Word belgesi oluşturulacak: {path}"),
         (true, true) => {
@@ -45,6 +122,7 @@ fn describe_new(arguments: &Value, exists: bool) -> Result<String, Failure> {
         }
         (true, false) => return Err(EXISTS.into()),
     }];
+    lines.extend(layout_line(arguments, &document));
     for block in &document.blocks {
         match block {
             Block::Heading {
@@ -54,8 +132,21 @@ fn describe_new(arguments: &Value, exists: bool) -> Result<String, Failure> {
                 aligned(*align),
                 plain(text)
             )),
-            Block::Paragraph { text, align } => {
-                lines.push(format!("[Paragraf{}] {}", aligned(*align), plain(text)));
+            Block::Paragraph {
+                text,
+                align,
+                first_line_indent_cm,
+            } => {
+                let indent = if first_line_indent_cm.is_some() {
+                    ", ilk satır girintili"
+                } else {
+                    ""
+                };
+                lines.push(format!(
+                    "[Paragraf{}{indent}] {}",
+                    aligned(*align),
+                    plain(text)
+                ));
             }
             Block::List { numbered, items } => {
                 for (number, item) in (1..).zip(items) {
@@ -67,16 +158,20 @@ fn describe_new(arguments: &Value, exists: bool) -> Result<String, Failure> {
                     lines.push(format!("[Liste] {mark} {}", plain(item)));
                 }
             }
-            Block::Table { rows, .. } => {
-                for row in rows {
-                    let cells: Vec<String> = row.iter().map(plain).collect();
-                    lines.push(format!("[Tablo] {}", cells.join(" | ")));
-                }
-            }
+            Block::Table(table) => describe_table(table, &mut lines),
             Block::PageBreak => lines.push("[Sayfa sonu]".to_owned()),
         }
     }
     Ok(lines.join("\n"))
+}
+
+fn side(align: write::Align) -> &'static str {
+    match align {
+        write::Align::Left => "sola dayalı",
+        write::Align::Center => "ortalı",
+        write::Align::Right => "sağa dayalı",
+        write::Align::Justify => "iki yana yaslı",
+    }
 }
 
 fn aligned(align: write::Align) -> &'static str {
@@ -113,8 +208,14 @@ fn edit_of(arguments: &Value) -> Result<Edit, Failure> {
     if let Some(change) = change.as_object_mut() {
         change.remove("path");
         change.retain(|_, value| !value.is_null());
+        // A table is often sent as the block that word_create takes.
+        if let Some(table) = change.get_mut("table").and_then(Value::as_object_mut) {
+            table.remove("type");
+        }
     }
-    serde_json::from_value(change).map_err(|_| BAD_EDIT.into())
+    let change: Edit = serde_json::from_value(change).map_err(|_| BAD_EDIT)?;
+    change.check().map_err(failure)?;
+    Ok(change)
 }
 
 fn describe_edit(arguments: &Value, exists: bool) -> Result<String, Failure> {
@@ -146,6 +247,38 @@ fn describe_edit(arguments: &Value, exists: bool) -> Result<String, Failure> {
             "{block}. tabloda {row}. satır {column}. sütun: \"{}\"",
             plain(&text)
         ),
+        Edit::InsertRows {
+            block,
+            after,
+            rows,
+            like,
+        } => {
+            let place = match after {
+                0 => "ilk satırdan önce".to_owned(),
+                after => format!("{after}. satırdan sonra"),
+            };
+            let mut lines = vec![format!(
+                "{block}. tabloda {place} {} yeni satır eklenecek.",
+                rows.len()
+            )];
+            if let Some(like) = like {
+                lines.push(format!("Biçim {like}. satırdan alınacak."));
+            }
+            for row in &rows {
+                let cells: Vec<String> = row.iter().map(plain).collect();
+                lines.push(format!("[Yeni satır] {}", cells.join(" | ")));
+            }
+            lines.join("\n")
+        }
+        Edit::InsertTable { after, table } => {
+            let place = match after {
+                0 => "Belgenin başına".to_owned(),
+                after => format!("{after}. bloktan sonra"),
+            };
+            let mut lines = vec![format!("{place} yeni tablo eklenecek.")];
+            describe_table(&table, &mut lines);
+            lines.join("\n")
+        }
     };
     let path = one_line(text(arguments, "path")?);
     Ok(format!("Var olan belge değiştirilecek: {path}\n{change}"))
@@ -154,9 +287,14 @@ fn describe_edit(arguments: &Value, exists: bool) -> Result<String, Failure> {
 fn edit(arguments: &Value, files: &mut dyn OfficeFiles) -> Result<String, Failure> {
     let change = edit_of(arguments)?;
     let bytes = read_file(arguments, files)?;
-    let bytes = write::edit(&bytes, &change).map_err(failure)?;
-    files.write(text(arguments, "path")?, &bytes)?;
-    Ok("Değişiklik kaydedildi; belgenin kalanı aynı kaldı.".to_owned())
+    let edited = write::edit_described(&bytes, &change).map_err(failure)?;
+    files.write(text(arguments, "path")?, &edited.bytes)?;
+    let mut done = "Değişiklik kaydedildi; belgenin kalanı aynı kaldı.".to_owned();
+    if let Some(note) = edited.note {
+        done.push('\n');
+        done.push_str(&note);
+    }
+    Ok(done)
 }
 
 fn read_document(arguments: &Value, files: &mut dyn OfficeFiles) -> Result<String, Failure> {
@@ -177,6 +315,26 @@ fn text_or_runs() -> Value {
     json!({ "type": "string" })
 }
 
+fn rows() -> Value {
+    json!({ "type": "array", "items": { "type": "array", "items": {
+        "description": "Metin ya da {\"text\",\"align\"}."
+    } } })
+}
+
+fn alignment() -> Value {
+    json!({ "enum": ["left", "center", "right", "justify"] })
+}
+
+fn table_properties() -> Value {
+    json!({
+        "rows": rows(),
+        "header": { "type": "boolean", "description": "İlk satır başlık." },
+        "borders": { "type": "boolean", "description": "false: çizgisiz (imza bloğu)." },
+        "column_widths": { "type": "array", "items": { "type": "integer" }, "description": "Oran, 1-1000." },
+        "column_align": { "type": "array", "items": alignment() }
+    })
+}
+
 pub(super) fn tools() -> Vec<Box<dyn OfficeTool>> {
     vec![
         Box::new(Tool {
@@ -191,24 +349,32 @@ pub(super) fn tools() -> Vec<Box<dyn OfficeTool>> {
             name: "word_create",
             description: "Yeni Word belgesi (.docx) oluşturur: resmi yazı, tutanak, dilekçe. Var olan dosyanın yerine yalnız replace: true ile yazar.",
             properties: || {
+                let mut block = json!({
+                    "type": { "enum": ["heading", "paragraph", "list", "table", "page_break"] },
+                    "text": text_or_runs(),
+                    "level": { "type": "integer", "description": "heading: 1-6." },
+                    "align": alignment(),
+                    "first_line_indent_cm": { "type": "number", "description": "paragraph; resmi yazıda 1.25." },
+                    "items": { "type": "array", "items": text_or_runs() },
+                    "numbered": { "type": "boolean" }
+                });
+                if let (Some(block), Value::Object(table)) =
+                    (block.as_object_mut(), table_properties())
+                {
+                    block.extend(table);
+                }
                 json!({
                     "blocks": {
                         "type": "array",
-                        "items": {
-                            "type": "object",
-                            "properties": {
-                                "type": { "enum": ["heading", "paragraph", "list", "table", "page_break"] },
-                                "text": text_or_runs(),
-                                "level": { "type": "integer", "description": "heading: 1-6." },
-                                "align": { "enum": ["left", "center", "right", "justify"] },
-                                "items": { "type": "array", "items": text_or_runs() },
-                                "numbered": { "type": "boolean" },
-                                "rows": { "type": "array", "items": { "type": "array", "items": text_or_runs() } },
-                                "header": { "type": "boolean", "description": "table: ilk satır başlık." }
-                            },
-                            "required": ["type"]
-                        }
+                        "items": { "type": "object", "properties": block, "required": ["type"] }
                     },
+                    "margin_cm": { "type": "number", "description": "0.5-5; varsayılan 2.5." },
+                    "paragraph_spacing_pt": { "type": "number", "description": "0-72; varsayılan 6." },
+                    "line_spacing": { "type": "number", "description": "0.8-3; varsayılan 1." },
+                    "page_numbers": { "type": "object", "properties": {
+                        "total": { "type": "boolean", "description": "true: 1/3." },
+                        "align": alignment()
+                    } },
                     "replace": { "type": "boolean" }
                 })
             },
@@ -221,14 +387,17 @@ pub(super) fn tools() -> Vec<Box<dyn OfficeTool>> {
             description: "Var olan Word belgesinde tek bir değişiklik yapar; kalanı korunur. Numaralar word_read'deki [numara]lardır. Metin değiştirmek için replace_text kullan.",
             properties: || {
                 json!({
-                    "action": { "enum": ["replace_text", "set_paragraph", "insert_paragraph", "set_cell"] },
+                    "action": { "enum": ["replace_text", "set_paragraph", "insert_paragraph", "set_cell", "insert_rows", "insert_table"] },
                     "find": { "type": "string", "description": "Belgede bir kez geçen metin." },
                     "replace": { "type": "string" },
                     "text": text_or_runs(),
                     "block": { "type": "integer" },
-                    "after": { "type": "integer", "description": "0 en başa ekler." },
+                    "after": { "type": "integer", "description": "0 en başa ekler. insert_rows: satır no." },
                     "row": { "type": "integer" },
-                    "column": { "type": "integer" }
+                    "column": { "type": "integer" },
+                    "rows": rows(),
+                    "like": { "type": "integer", "description": "insert_rows: biçimi alınacak satır." },
+                    "table": { "type": "object", "properties": table_properties() }
                 })
             },
             required: &["action"],

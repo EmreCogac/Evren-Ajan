@@ -34,7 +34,7 @@ Disiplin soruşturması, sınav, ihale, sayım gibi alanlarda özel form ve usul
 Birden çok sayfada her sayfayı imzalamak veya paraflamak uygundur (yönetmelikte rapor ve benzeri belgeler için m.17/12).
 
 ## Word aracıyla
-`word_create`: başlık `paragraph` `center` (kalın için `{"text": "...", "bold": true}` run); metin `justify`; madde sıralaması `list`; devir teslim için `table` `header: true`; imza bölümü için sütunları kişiler olan küçük bir `table` (satırlar: ad-soyad, unvan, imza) kullanılabilir, kenarlıkları görünür. Sayfa sonu `page_break`. Sayfa altı paraf alanı, logo ve sayfa numarası eklenemez. Var olan dosyada `word_read` ile bak, `word_edit` ile paragraf veya hücre değiştir (tabloya satır eklenemez).
+`word_create`: başlık `paragraph` `center` (kalın için `{"text": "...", "bold": true}` run); metin `justify`; madde sıralaması `list`; devir teslim için `table` `header: true` (başlık satırı her sayfada yinelenir); imza bölümü için sütunları kişiler olan kenarlıksız bir `table` (`borders: false`, `column_align` `center`; satırlar: ad-soyad, unvan, imza). Birden çok sayfada `page_numbers: {"total": true, "align": "right"}`. Metinde `first_line_indent_cm: 1.25`, sayfa sonu `page_break`. Sayfa altı paraf alanı ve logo eklenemez. Var olan dosyada `word_read` ile bak; `word_edit` ile paragraf veya hücre değiştir, `insert_rows` ile tabloya satır, `insert_table` ile tablo ekle. Araç birleştirilmiş hücreli veya iç tablolu satırı reddederse kullanıcıya söyle.
 
 ## Kısa örnek (uydurma veriler)
 ```
