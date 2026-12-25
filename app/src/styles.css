@@ -166,3 +166,75 @@ dialog {
 dialog::backdrop {
   background: rgb(0 0 0 / 55%);
 }
+
+.markdown pre,
+.markdown code {
+  font-family: ui-monospace, Consolas, monospace;
+  background: var(--surface);
+  border-radius: var(--radius);
+}
+
+.markdown code {
+  padding: 0 var(--space-1);
+}
+
+.markdown pre {
+  padding: var(--space-2) var(--space-3);
+  overflow-x: auto;
+}
+
+.markdown pre code {
+  padding: 0;
+}
+
+.markdown blockquote {
+  margin: var(--space-3) 0;
+  padding-left: var(--space-3);
+  border-left: 0.25rem solid var(--border);
+  color: var(--muted);
+}
+
+.table-scroll {
+  overflow-x: auto;
+}
+
+.markdown table {
+  border-collapse: collapse;
+}
+
+.markdown th,
+.markdown td {
+  border: 1px solid var(--border);
+  padding: var(--space-1) var(--space-2);
+  text-align: left;
+  vertical-align: top;
+}
+
+.markdown .align-right {
+  text-align: right;
+}
+
+.markdown .align-center {
+  text-align: center;
+}
+
+button.link {
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  text-align: left;
+  text-decoration: underline;
+}
+
+.address,
+.image-omitted {
+  color: var(--muted);
+}
+
+/* An address is read left to right, whatever letters it contains. */
+.address,
+.address-full {
+  direction: ltr;
+  unicode-bidi: isolate-override;
+  overflow-wrap: anywhere;
+}
