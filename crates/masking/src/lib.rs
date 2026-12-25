@@ -8,6 +8,7 @@ use std::ops::Range;
 pub mod email;
 pub mod engine;
 pub mod iban;
+mod known;
 pub mod phone;
 pub mod tckn;
 
