@@ -29,7 +29,6 @@ use crate::{
     message::ToolOutput,
     paths::{FileAccess, PathError},
     registry::MAX_TARGET_CHARS,
-    snapshot::SnapshotError,
     tool::{Rejection, Tool, ToolError, ToolFuture},
     tools::write::WriteContext,
 };
@@ -74,8 +73,6 @@ const CHANGED_THEN_FAILED: &str = "Ofis aracı dosyayı değiştirdikten sonra h
 
 const CHANGED_WHILE_ASKING: &str = "Onay beklenirken dosya değiştiği için yazılmadı. Dosyayı \
                                     yeniden okuyup işlemi tekrar dene.";
-const LOCKED: &str = "Dosya kaydedilemedi: başka bir programda (Excel, Word) açık olabilir. \
-                      Kapatıp yeniden dene.";
 const OTHER_FILE: &str = "Bu işlem yalnızca onayda gösterilen dosyayla çalışabilir.";
 const READ_ONLY: &str = "Okuma işlemi dosyayı değiştiremez.";
 const ONE_WRITE: &str = "Bir işlem dosyayı yalnızca bir kez yazabilir.";
@@ -307,10 +304,7 @@ impl OfficeFiles for CallFiles {
         }
         let result = self.writes.lock().write(&self.target, content);
         state.written = result.is_ok();
-        result.map_err(|error| match error {
-            SnapshotError::Path(PathError::Io(_)) => LOCKED.into(),
-            other => Failure(ToolError::from(other).to_string()),
-        })
+        result.map_err(|error| Failure(ToolError::from(error).to_string()))
     }
 }
 
@@ -463,5 +457,7 @@ impl Tool for OfficeProxy {
     }
 }
 
+#[cfg(test)]
+mod office_tests;
 #[cfg(test)]
 mod tests;
