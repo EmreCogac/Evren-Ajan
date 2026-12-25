@@ -27,7 +27,8 @@ use tokio::sync::oneshot;
 
 use crate::{
     message::ToolOutput,
-    paths::{Existence, FileAccess, PathError},
+    paths::{FileAccess, PathError},
+    registry::MAX_TARGET_CHARS,
     tool::{Tool, ToolError, ToolFuture},
     tools::write::WriteContext,
 };
@@ -43,16 +44,24 @@ const LEVELS: &[(&str, ApprovalLevel)] = &[
     ("excel_rename_sheet", ApprovalLevel::Write),
     ("excel_delete_sheet", ApprovalLevel::Delete),
     ("ods_read", ApprovalLevel::Read),
-    ("ods_write", ApprovalLevel::Write),
+    ("ods_write_cells", ApprovalLevel::Write),
+    ("ods_add_column", ApprovalLevel::Write),
+    ("ods_add_sheet", ApprovalLevel::Write),
+    ("ods_rename_sheet", ApprovalLevel::Write),
+    ("ods_delete_sheet", ApprovalLevel::Delete),
     ("word_read", ApprovalLevel::Read),
     ("word_create", ApprovalLevel::Write),
     ("word_edit", ApprovalLevel::Write),
     ("pdf_read", ApprovalLevel::Read),
 ];
 
-const CALL_TIMEOUT: Duration = Duration::from_secs(60);
+/// Longer than the parsers' own limits, so that their message gets through.
+const CALL_TIMEOUT: Duration = Duration::from_secs(90);
+/// A summary is made from the arguments alone and the caller waits for it on
+/// the async runtime.
+const SUMMARY_TIMEOUT: Duration = Duration::from_secs(2);
 const MAX_REPLY_BYTES: usize = 1024 * 1024;
-const MAX_PATH_CHARS: usize = 80;
+const MAX_SUMMARY_CHARS: usize = 2000;
 
 const BROKEN: &str = "Ofis aracı beklenmedik biçimde durdu ve işlemi tamamlayamadı.";
 const BAD_REPLY: &str = "Ofis aracından anlaşılır bir yanıt alınamadı.";
@@ -60,6 +69,10 @@ const TOO_LARGE_REPLY: &str =
     "Ofis aracının yanıtı çok büyük olduğu için alınmadı. Daha küçük bir bölüm iste.";
 const TOO_SLOW: &str = "Ofis işlemi çok uzun sürdüğü için durduruldu.";
 const BUSY: &str = "Önceki ofis işlemleri hâlâ sürüyor. Biraz bekle ya da programı yeniden başlat.";
+const LONG_PATH: &str = "Dosya yolu onayda tam gösterilemeyecek kadar uzun olduğu için işlem \
+                         yapılmadı.";
+const LONG_SUMMARY: &str = "Değişiklik onayda tam gösterilemeyecek kadar büyük. Daha küçük \
+                            parçalara bölerek yap.";
 const CHANGED_THEN_FAILED: &str = "Ofis aracı dosyayı değiştirdikten sonra hata verdi. Dosyayı \
                                    kontrol et; değişikliği /geri ile geri alabilirsin.";
 
@@ -316,15 +329,33 @@ fn path_argument(arguments: &Value) -> Result<&str, ToolError> {
         .ok_or(ToolError::InvalidArguments)
 }
 
-/// Keeps the end of a long path, so the file name and the summary both fit in
-/// the prompt.
-fn short_path(path: &str) -> String {
-    let count = path.chars().count();
-    if count <= MAX_PATH_CHARS {
-        return path.to_owned();
+/// One line with nothing hidden in it. `None` when it says nothing.
+fn shown(summary: &str) -> Option<String> {
+    let mut line = String::new();
+    for word in summary.split_whitespace() {
+        if !line.is_empty() {
+            line.push(' ');
+        }
+        for c in word.chars() {
+            if c.is_control()
+                || matches!(
+                    c,
+                    '\u{00AD}'
+                        | '\u{061C}'
+                        | '\u{200B}'..='\u{200F}'
+                        | '\u{202A}'..='\u{202E}'
+                        | '\u{2060}'..='\u{2069}'
+                        | '\u{FEFF}'
+                        | '\u{E0000}'..='\u{E007F}'
+                )
+            {
+                line.push_str(&format!("<U+{:04X}>", u32::from(c)));
+            } else {
+                line.push(c);
+            }
+        }
     }
-    let tail: String = path.chars().skip(count - MAX_PATH_CHARS).collect();
-    format!("…{tail}")
+    (!line.is_empty()).then_some(line)
 }
 
 impl OfficeProxy {
@@ -348,17 +379,17 @@ impl OfficeProxy {
             .spawn(move || {
                 let _ = sender.send(link.ask("tools/call", params, Box::new(files)));
             })
-            .map_err(|_| ToolError::ExecutionFailed)?;
+            .map_err(|_| ToolError::Failed(BROKEN))?;
         let outcome = receiver.await.unwrap_or(Err(BROKEN));
         drop(guard);
 
         let written = lock(&state).written;
         match outcome.and_then(|result| tool_text(&result)) {
             Ok((text, false)) => Ok(ToolOutput::new(text)),
-            _ if written => Err(ToolError::Refused(CHANGED_THEN_FAILED)),
+            _ if written => Err(ToolError::Failed(CHANGED_THEN_FAILED)),
             // The server's own words, so that the model can correct the call.
-            Ok((text, true)) => Ok(ToolOutput::new(format!("Hata: {text}"))),
-            Err(message) => Err(ToolError::Refused(message)),
+            Ok((text, true)) => Ok(ToolOutput::failure(format!("Hata: {text}"))),
+            Err(message) => Err(ToolError::Failed(message)),
         }
     }
 }
@@ -380,24 +411,35 @@ impl Tool for OfficeProxy {
         self.level
     }
 
-    /// The file and, for a change, what will happen to it. A change that
-    /// cannot be described is not offered for approval.
     fn target(&self, arguments: &Value) -> Result<String, ToolError> {
         let resolved = self.writes.resolve(path_argument(arguments)?)?;
-        let path = short_path(resolved.relative());
+        Ok(resolved.relative().to_owned())
+    }
+
+    /// A change that cannot be described in full is not offered for approval.
+    fn change_summary(&self, arguments: &Value) -> Result<Option<String>, ToolError> {
         if self.level == ApprovalLevel::Read {
-            return Ok(path);
+            return Ok(None);
         }
+        if self.target(arguments)?.chars().count() > MAX_TARGET_CHARS {
+            return Err(ToolError::Refused(LONG_PATH));
+        }
+        let link = Link {
+            timeout: self.link.timeout.min(SUMMARY_TIMEOUT),
+            ..self.link.clone()
+        };
         let params = json!({ "name": self.name, "arguments": arguments });
-        let summary = self
-            .link
+        let (summary, is_error) = link
             .ask("evren/summary", params, Box::new(NoFiles))
             .and_then(|result| tool_text(&result))
-            .map_err(ToolError::Refused)?;
-        match summary {
-            (summary, false) if !summary.trim().is_empty() => Ok(format!("{path} — {summary}")),
-            _ => Err(ToolError::InvalidArguments),
+            .map_err(ToolError::Failed)?;
+        let summary = shown(&summary)
+            .filter(|_| !is_error)
+            .ok_or(ToolError::InvalidArguments)?;
+        if summary.chars().count() > MAX_SUMMARY_CHARS {
+            return Err(ToolError::Refused(LONG_SUMMARY));
         }
+        Ok(Some(summary))
     }
 
     fn execute<'a>(&'a self, arguments: &'a Value) -> ToolFuture<'a> {

@@ -24,6 +24,9 @@ pub enum ToolError {
     /// A fixed explanation for the user and the model.
     #[error("{0}")]
     Refused(&'static str),
+    /// Like `Refused`, for a tool that broke down instead of saying no.
+    #[error("{0}")]
+    Failed(&'static str),
     /// Raised by the registry, never by a tool.
     #[error(transparent)]
     NotApproved(#[from] ApprovalDenied),
@@ -55,6 +58,13 @@ pub trait Tool: Send + Sync {
     /// from the arguments by the same rules `execute` uses.
     fn target(&self, _arguments: &Value) -> Result<String, ToolError> {
         Ok(self.name().to_owned())
+    }
+
+    /// What a call would change, added to the target in the approval question
+    /// only, never to the audit log. It may quote the values to be written, so
+    /// it must be complete and already safe to show. An error stops the call.
+    fn change_summary(&self, _arguments: &Value) -> Result<Option<String>, ToolError> {
+        Ok(None)
     }
 
     fn execute<'a>(&'a self, arguments: &'a Value) -> ToolFuture<'a>;

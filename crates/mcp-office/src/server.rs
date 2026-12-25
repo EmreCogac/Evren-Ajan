@@ -54,8 +54,10 @@ pub trait OfficeTool: Send + Sync {
     /// JSON Schema of the arguments, `path` included.
     fn input_schema(&self) -> Value;
 
-    /// One Turkish line saying what a call would change, shown to the user
-    /// before they approve. It is made from the arguments alone.
+    /// Turkish text saying what a call would change, shown to the user before
+    /// they approve. It is made from the arguments alone, quickly, and names
+    /// every value that would be written: the host refuses a call whose
+    /// summary is too long to show in full and never cuts it.
     fn summary(&self, arguments: &Value) -> Result<String, Failure>;
 
     /// Does the work and returns the text for the model.
@@ -236,7 +238,7 @@ mod tests {
 
     #[test]
     fn hostile_messages_get_protocol_errors() {
-        let code = |message| send(message)["error"]["code"].as_i64().unwrap();
+        let code = |message: &str| send(message)["error"]["code"].as_i64().unwrap();
         assert_eq!(code("{"), -32700);
         assert_eq!(code(&"[".repeat(100_000)), -32700);
         assert_eq!(code("[]"), -32600);

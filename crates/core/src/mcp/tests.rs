@@ -4,7 +4,11 @@ use evren_mcp_office::server::OfficeTool;
 use evren_policy::approval::{ApprovalRequest, ApprovalUnavailable, Approver, UserDecision};
 
 use super::*;
-use crate::{registry::ToolRegistry, tools::testing::Sandbox};
+use crate::{
+    agent::{Agent, AgentEvent, testing::*},
+    registry::ToolRegistry,
+    tools::testing::Sandbox,
+};
 
 const XLSX: &[u8] = include_bytes!("../../../mcp-office/tests/fixtures/sinif-listesi.xlsx");
 const DOCX: &[u8] = include_bytes!("../../../mcp-office/tests/fixtures/tutanak.docx");
@@ -37,6 +41,13 @@ impl OfficeTool for Fake {
         match arguments["do"].as_str() {
             Some("no_summary") => Err("olmadı".into()),
             Some("summary_panic") => panic!("gizli-icerik"),
+            Some("summary_hang") => {
+                thread::sleep(Duration::from_secs(4));
+                Ok("geç".to_owned())
+            }
+            Some("summary_long") => Ok("x".repeat(MAX_SUMMARY_CHARS + 1)),
+            Some("summary_hidden") => Ok("A1:\n\u{202e}txt".to_owned()),
+            Some("summary_full") => Ok("y".repeat(MAX_SUMMARY_CHARS)),
             _ => Ok("B2 hücresine yazılacak".to_owned()),
         }
     }
@@ -234,7 +245,7 @@ async fn only_one_write_per_call() {
 
     let result = setup.call("fake_write", args("write_twice"), &yes()).await;
 
-    assert_eq!(result, Err(ToolError::Refused(CHANGED_THEN_FAILED)));
+    assert_eq!(result, Err(ToolError::Failed(CHANGED_THEN_FAILED)));
     assert_eq!(setup.file(), DOCX);
     setup.writes.undo().unwrap();
     assert_eq!(setup.file(), XLSX);
@@ -246,7 +257,9 @@ async fn a_change_without_a_description_is_never_offered_for_approval() {
     let setup = setup();
     for (action, error) in [
         ("no_summary", ToolError::InvalidArguments),
-        ("summary_panic", ToolError::Refused(BROKEN)),
+        ("summary_panic", ToolError::Failed(BROKEN)),
+        ("summary_hang", ToolError::Failed(TOO_SLOW)),
+        ("summary_long", ToolError::Refused(LONG_SUMMARY)),
     ] {
         let approver = yes();
         let result = setup.call("fake_write", args(action), &approver).await;
@@ -262,7 +275,7 @@ async fn panics_and_oversized_replies_leave_the_agent_running() {
     let setup = setup();
     for (action, message) in [("panic", BROKEN), ("huge", TOO_LARGE_REPLY)] {
         let result = setup.call("fake_read", args(action), &yes()).await;
-        assert_eq!(result, Err(ToolError::Refused(message)));
+        assert_eq!(result, Err(ToolError::Failed(message)));
     }
     let after = setup.call("fake_read", args("read"), &yes()).await;
     assert_eq!(after, Ok(XLSX.len().to_string()));
@@ -277,7 +290,7 @@ async fn a_failure_after_writing_says_the_file_changed() {
         .call("fake_write", args("write_then_panic"), &yes())
         .await;
 
-    assert_eq!(result, Err(ToolError::Refused(CHANGED_THEN_FAILED)));
+    assert_eq!(result, Err(ToolError::Failed(CHANGED_THEN_FAILED)));
     assert_eq!(setup.writes.undo(), Ok(Some("a.xlsx".to_owned())));
     assert_eq!(setup.file(), XLSX);
 }
@@ -291,7 +304,7 @@ async fn a_call_given_up_on_cannot_write_later() {
         .call("fake_write", args("hang_then_write"), &yes())
         .await;
 
-    assert_eq!(result, Err(ToolError::Refused(TOO_SLOW)));
+    assert_eq!(result, Err(ToolError::Failed(TOO_SLOW)));
     tokio::time::sleep(Duration::from_millis(600)).await;
     assert_eq!(setup.file(), XLSX);
 }
@@ -338,7 +351,7 @@ async fn malformed_replies_become_a_turkish_error() {
 
         let result = setup.call("fake_read", args("read"), &yes()).await;
 
-        assert_eq!(result, Err(ToolError::Refused(BAD_REPLY)), "{reply:?}");
+        assert_eq!(result, Err(ToolError::Failed(BAD_REPLY)), "{reply:?}");
     }
 }
 
@@ -367,12 +380,97 @@ async fn the_shipped_server_connects() {
     assert!(builtin_tools(writes).is_ok());
 }
 
+#[tokio::test]
+async fn the_whole_summary_is_shown_with_nothing_hidden() {
+    let _guard = ONE_AT_A_TIME.lock().await;
+    let setup = setup();
+    for (action, summary) in [
+        ("summary_hidden", "A1: <U+202E>txt".to_owned()),
+        ("summary_full", "y".repeat(MAX_SUMMARY_CHARS)),
+    ] {
+        let approver = Answer(UserDecision::Denied, Mutex::default());
+        let _ = setup.call("fake_write", args(action), &approver).await;
+        assert_eq!(*approver.1.lock().unwrap(), [format!("a.xlsx — {summary}")]);
+    }
+}
+
+#[tokio::test]
+async fn a_path_too_long_to_show_is_not_offered_for_approval() {
+    let _guard = ONE_AT_A_TIME.lock().await;
+    let setup = setup();
+    let path = format!("{}/{}/a.xlsx", "k".repeat(110), "l".repeat(110));
+    let approver = yes();
+
+    let result = setup
+        .call(
+            "fake_write",
+            json!({ "path": path, "do": "write" }),
+            &approver,
+        )
+        .await;
+
+    assert_eq!(result, Err(ToolError::Refused(LONG_PATH)));
+    assert!(approver.1.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_tool_failure_is_marked_as_one() {
+    let _guard = ONE_AT_A_TIME.lock().await;
+    let setup = setup();
+    for (action, failed) in [("read", false), ("nothing", true)] {
+        let output = setup
+            .registry
+            .execute(
+                "fake_read",
+                &args(action),
+                "a.xlsx",
+                &yes(),
+                Duration::from_secs(5),
+            )
+            .await
+            .unwrap();
+        assert_eq!(output.is_failure(), failed);
+    }
+}
+
+#[tokio::test]
+async fn the_agent_carries_on_after_a_broken_or_unknown_office_tool() {
+    let _guard = ONE_AT_A_TIME.lock().await;
+    let Setup {
+        sandbox: _sandbox,
+        registry,
+        ..
+    } = setup();
+    let model = FakeModel::new([
+        calls("fake_read", args("panic")),
+        calls("word_shell", args("read")),
+        calls("fake_read", args("read")),
+        says("bitti"),
+    ]);
+    let mut agent = Agent::new(model, yes(), registry);
+    let mut results = Vec::new();
+
+    agent
+        .run("oku", &mut |event: AgentEvent<'_>| {
+            if let AgentEvent::ToolFinished { result, .. } = event {
+                results.push(result);
+            }
+        })
+        .await
+        .unwrap();
+
+    // The unlisted name is turned down before it starts.
+    assert_eq!(results, [Err(ToolError::Failed(BROKEN)), Ok(())]);
+}
+
 #[test]
-fn long_paths_keep_the_file_name() {
-    let long = format!("{}/rapor.xlsx", "klasör".repeat(40));
-
-    let shown = short_path(&long);
-
-    assert_eq!(shown.chars().count(), MAX_PATH_CHARS + 1);
-    assert!(shown.starts_with('…') && shown.ends_with("rapor.xlsx"));
+fn neither_side_can_reach_an_outside_server() {
+    for source in [
+        include_str!("../mcp.rs"),
+        include_str!("../../../mcp-office/src/server.rs"),
+    ] {
+        for way_out in ["std::net", "std::process", "std::env::", "std::fs", "Tcp"] {
+            assert!(!source.contains(way_out), "{way_out}");
+        }
+    }
 }
