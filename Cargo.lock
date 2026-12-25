@@ -467,6 +467,7 @@ dependencies = [
 name = "evren-client"
 version = "0.1.0"
 dependencies = [
+ "base64 0.23.1",
  "dbus-secret-service-keyring-store",
  "evren-policy",
  "httpdate",

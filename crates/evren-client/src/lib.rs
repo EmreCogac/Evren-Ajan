@@ -6,6 +6,7 @@ pub mod escape;
 pub mod keystore;
 pub mod messages;
 pub mod models;
+pub mod ocr;
 pub mod quota;
 pub mod retry;
 mod sse;
