@@ -14,6 +14,7 @@ use crate::auth::ApiKey;
 use crate::chat::{self, ChatError, ChatRequest, ChatStream};
 use crate::error::{EvrenError, RetryAfter};
 use crate::models::{Model, parse_model, parse_models};
+use crate::ocr::{self, ApprovedOcrImage, OcrText};
 use crate::quota::{DAILY_REMAINING_TOKENS_HEADER, Quota, remaining_tokens};
 use crate::retry::{self, RequestId, RequestStatus, RetryPolicy};
 use crate::transport::{PolicyTransport, Transport, TransportRequest, TransportResponse};
@@ -138,6 +139,38 @@ impl EvrenClient {
         policy: &RetryPolicy,
     ) -> Result<ChatStream, ChatError> {
         retry::run(policy, chat_api_error, || self.chat_stream(request)).await
+    }
+
+    /// `POST /v1/ocr`: reads the text of one page the user agreed to send.
+    /// One attempt only. See [`crate::ocr`].
+    pub async fn ocr(&self, image: ApprovedOcrImage) -> Result<OcrText, EvrenError> {
+        self.ocr_with_retry(image, &RetryPolicy::none()).await
+    }
+
+    /// Like [`Self::ocr`], resending only what [`crate::retry`] allows: a
+    /// request the gateway turned away, never `execution_unknown` or a failed
+    /// connection.
+    pub async fn ocr_with_retry(
+        &self,
+        image: ApprovedOcrImage,
+        policy: &RetryPolicy,
+    ) -> Result<OcrText, EvrenError> {
+        let headers = self.auth_headers()?;
+        let url = format!("{}/ocr", self.base_url);
+        let body = ocr::request_body(image);
+        retry::run(
+            policy,
+            |error| Some(error),
+            || {
+                ocr::send(
+                    self.transport.as_ref(),
+                    url.clone(),
+                    headers.clone(),
+                    body.clone(),
+                )
+            },
+        )
+        .await
     }
 
     /// `GET /v1/requests/{id}`: asks the gateway about an earlier request,
