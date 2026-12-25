@@ -8,10 +8,12 @@ export const tr = {
   cancel: "Vazgeç",
 
   start: {
-    intro: "Masaüstü uygulaması henüz hazırlık aşamasında.",
-    checking: "Uygulama kontrol ediliyor…",
+    opening: "Açılıyor…",
     ready: (version: string) => `Uygulama çalışıyor. Sürüm: ${version}`,
     failed: "Uygulamanın bir parçası yanıt vermedi. Uygulamayı kapatıp yeniden açmayı dene.",
+    done: "Kurulum tamam. Sohbet ekranı henüz hazırlık aşamasında.",
+    chat: "Sohbet",
+    changeKey: "Anahtarı değiştir",
   },
 
   about: {
@@ -23,23 +25,89 @@ export const tr = {
     licence: "Kaynak kodu MIT lisansıyla herkese açıktır.",
   },
 
-  signIn: {
-    title: "Anahtarını ekle",
-    intro: "EVREN portalından aldığın anahtarı buraya yapıştır. Anahtar bu bilgisayarın güvenli kasasında saklanır.",
-    keyLabel: "EVREN anahtarı",
-    keyHint: "evren_llm_ ile başlar.",
-    save: "Anahtarı kaydet",
-    saved: "Anahtarın kaydedildi.",
-    remove: "Anahtarı sil",
-    removeQuestion: "Anahtar bu bilgisayardan silinsin mi?",
+  wizard: {
+    progress: (step: number, total: number) => `Adım ${step} / ${total}`,
+    next: "Devam et",
+    stuck: "Takıldım",
+    welcome: {
+      title: "Hoş geldin",
+      does: "Evren Ajan; yazışma, tutanak, dilekçe, tablo ve belge işlerinde yapay zekâdan yardım alman için hazırlanıyor. Önce birkaç kısa adımda kurulumu yapalım.",
+      leaves: "Bilgisayarından ne çıkar?",
+      items: [
+        "Güvenli Modda yazdıkların ve dosyalarından alınan bilgiler yalnızca EVREN'e gönderilir.",
+        "Ücret, reklam ve kullanım takibi yoktur.",
+        "Anahtarın bu bilgisayarın güvenli kasasında saklanır.",
+      ],
+      start: "Başla",
+      picture: "Bir bilgisayar ve oradan yalnızca EVREN'e giden bir çizgi.",
+      help: "Burada hiçbir şey göndermiyorsun. Başla düğmesine basınca anahtarın nasıl alınacağını adım adım göstereceğiz. Kurumunun kuralları varsa önce BT birimine sorabilirsin.",
+    },
+    getKey: {
+      title: "EVREN'den anahtar al",
+      intro: "Anahtar, programın senin adına EVREN'i kullanmasını sağlayan uzun bir yazıdır. Şöyle alınır:",
+      steps: [
+        "İnternet tarayıcını aç ve EVREN portalına gir.",
+        "Portalda e-Devlet ile giriş yap. Bu işlem yalnızca tarayıcıda olur.",
+        "Portalda yeni bir API anahtarı oluştur. Anahtar evren_llm_ ile başlar.",
+        "Anahtarı kopyala ve bu pencereye dön.",
+      ],
+      never: "Bu program e-Devlet şifreni, kimlik bilgini veya çerezlerini hiçbir zaman istemez.",
+      address: "Portal adresi (seçip kopyalayabilirsin):",
+      noAddress: "Portalın adresini kurumundan, BT biriminden veya EVREN'in duyurularından öğren.",
+      done: "Anahtarım hazır",
+      picture: "Bir tarayıcı penceresi ve içinde bir anahtar.",
+      help: "Portalı bulamıyorsan veya anahtar oluşturamıyorsan BT birimine ya da amirine sor. Anahtarı kimseyle paylaşma ve e-posta ile gönderme.",
+    },
+    paste: {
+      title: "Anahtarını yapıştır",
+      intro: "Kopyaladığın anahtarı aşağıdaki kutuya yapıştır (Ctrl ve V tuşları).",
+      label: "EVREN anahtarı",
+      hint: "evren_llm_ ile başlar. evren_plt_ ile başlayan anahtar burada çalışmaz.",
+      show: "Anahtarı göster",
+      hide: "Anahtarı gizle",
+      save: "Anahtarı kaydet",
+      saving: "Anahtar kaydediliyor…",
+      empty: "Önce anahtarını kutuya yapıştır.",
+      saved: "Bu bilgisayarda kayıtlı bir anahtar var. Yenisini yazmak istemiyorsan onunla devam edebilirsin.",
+      keep: "Kayıtlı anahtarla devam et",
+      picture: "Noktalarla gizlenmiş bir yazı içeren bir kutu ve bir kilit.",
+      help: "Yapıştırma için kutuya tıklayıp Ctrl tuşuna basılı tutarak V tuşuna bas. Anahtar gizli görünür; kontrol etmek istersen Anahtarı göster düğmesini kullan. Sorun olursa portaldan yeni bir anahtar oluşturabilirsin.",
+    },
+    memory: {
+      title: "Hafıza (isteğe bağlı)",
+      intro: "Hafızayı açarsan ajan, sonraki sohbetlerde işine yarayacak kısa notlar tutabilir (örneğin yazı üslubun veya sık yaptığın işler).",
+      stored: "Notlar bu bilgisayarda şifreli saklanır. Ajan bir notu kullandığında, o bilgi EVREN'e gönderilir.",
+      default: "Hafıza kapalı olarak başlar; açmak zorunda değilsin.",
+      enable: "Hafızayı aç",
+      skip: "Şimdilik geç",
+      picture: "Üzerinde birkaç satır yazı bulunan bir defter.",
+      help: "Emin değilsen geç. Hafıza kapalıyken program her sohbete sıfırdan başlar.",
+    },
+    finish: {
+      title: "Bağlantıyı deneyelim",
+      testing: "EVREN'e bağlanılıyor…",
+      works: "Bağlantı çalışıyor. Kurulum tamam.",
+      noModels: "Bağlantı kuruldu ama kullanabileceğin bir model görünmüyor. BT birimine bildir.",
+      again: "Yeniden dene",
+      open: "Programı aç",
+      picture: "Bilgisayar ile EVREN arasında onay işareti olan bir bağlantı.",
+      help: "Bağlantı kurulamıyorsa internetini kontrol et. Kurumun ağı EVREN'i engelliyorsa BT birimine bildir.",
+    },
   },
 
   terms: {
     title: "EVREN kullanım şartları",
-    intro: "Devam etmek için şartları oku.",
+    intro: "Devam etmek için şartları oku. Metin uzunsa kutunun içinde aşağı kaydır.",
+    loading: "Şartlar getiriliyor…",
+    region: "Kullanım şartlarının metni",
     accept: "Şartları okudum ve kabul ediyorum.",
+    needed: "Devam etmek için önce kutuyu işaretlemen gerekiyor.",
     submit: "Onayla ve devam et",
-    later: "Şimdi değil",
+    sending: "Onayın gönderiliyor…",
+    changed: "Kullanım şartları değişti. Yeni metni okuyup yeniden onayla.",
+    already: "Kullanım şartlarını daha önce onayladın.",
+    picture: "Üzerinde onay kutusu olan bir belge.",
+    help: "Metni yukarıdaki kutudan okuyabilirsin. Kabul etmek istemiyorsan programı kapatman yeterli; onayın olmadan hiçbir şey gönderilmez.",
   },
 
   connection: {
@@ -68,9 +136,11 @@ export const tr = {
     },
   },
 
-  quota: {
-    remaining: (tokens: number) => `Bugün kalan: ${tokens.toLocaleString("tr-TR")} belirteç`,
-    unknown: "Bugün kalan kullanım hakkı henüz bilinmiyor.",
+  status: {
+    label: "Durum",
+    badge: "Güvenli Mod açık",
+    about: "Güvenli Modda yazdıkların ve dosyalarından alınan bilgiler yalnızca EVREN'e gider. Bu bir düğme değildir; buradan kapatılamaz.",
+    remaining: (tokens: number) => `Bugün kalan kullanım hakkın: ${tokens.toLocaleString("tr-TR")} belirteç (kelime parçası)`,
   },
 
   switches: {

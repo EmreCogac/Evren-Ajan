@@ -63,6 +63,12 @@ pub enum Message {
     System {
         content: String,
     },
+    /// Background data for one session, sent in the user role. It is not part
+    /// of the conversation: never saved, trimmed or taken for a question.
+    #[serde(rename = "user")]
+    Context {
+        content: String,
+    },
     User {
         content: String,
     },
@@ -117,6 +123,10 @@ impl fmt::Debug for Message {
         match self {
             Self::System { content } => f
                 .debug_struct("System")
+                .field("content_len", &content.len())
+                .finish(),
+            Self::Context { content } => f
+                .debug_struct("Context")
                 .field("content_len", &content.len())
                 .finish(),
             Self::User { content } => f

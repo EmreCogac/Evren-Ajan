@@ -13,6 +13,7 @@ export type ConnectionActions = {
   retry: () => Promise<unknown>;
   onChangeKey?: () => void;
   onReadTerms?: () => void;
+  onBack?: () => void;
 };
 
 function errorCode(error: unknown): ErrorCode {
@@ -71,5 +72,6 @@ export function connectionError(doc: Document, error: unknown, actions: Connecti
     },
     "primary",
   );
-  return [heading, body, progress, el(doc, "div", { class: "actions" }, retry, next)];
+  const back = actions.onBack ? [button(doc, tr.back, actions.onBack)] : [];
+  return [heading, body, progress, el(doc, "div", { class: "actions" }, ...back, retry, next)];
 }
