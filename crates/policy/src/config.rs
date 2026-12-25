@@ -169,6 +169,36 @@ impl PolicyConfig {
         }
     }
 
+    /// A policy as an administrator file would resolve, for tests of other
+    /// crates: `masking` fixes masking, `memory_off` forbids memory.
+    #[cfg(any(test, feature = "test-util"))]
+    pub fn for_tests(masking: Option<bool>, memory_off: bool) -> Self {
+        Self::resolve(
+            None,
+            Ok(Some(AdminPolicy {
+                masking: masking.map(|on| {
+                    if on {
+                        AdminMasking::On
+                    } else {
+                        AdminMasking::Off
+                    }
+                }),
+                memory: if memory_off {
+                    AdminMemory::Off
+                } else {
+                    AdminMemory::Allow
+                },
+                ..AdminPolicy::default()
+            })),
+        )
+    }
+
+    /// A policy file that is there but cannot be used, for tests.
+    #[cfg(any(test, feature = "test-util"))]
+    pub fn unusable_for_tests() -> Self {
+        Self::resolve(None, Err(AdminPolicyError::Invalid))
+    }
+
     fn resolve(
         requested_mode: Option<Mode>,
         admin: Result<Option<AdminPolicy>, AdminPolicyError>,

@@ -87,6 +87,16 @@ impl<M: ChatModel> MaskedModel<M> {
         &self.inner
     }
 
+    pub fn enabled(&self) -> bool {
+        self.enabled
+    }
+
+    /// Turns masking on or off from the next request on. Turning it on is safe
+    /// at any time; turn it off only between conversations.
+    pub fn set_enabled(&mut self, enabled: bool) {
+        self.enabled = enabled;
+    }
+
     /// Hides `entry` from the next request on. Check [`MaskedModel::hide_status`]:
     /// with masking off the entry is kept but hides nothing.
     pub fn hide(&self, entry: &str) -> Result<Added, HideError> {

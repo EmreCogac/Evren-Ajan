@@ -8,6 +8,7 @@ use thiserror::Error;
 
 use crate::{
     context::{ContextTooLarge, DEFAULT_CONTEXT_BYTES, fit},
+    history::HistoryError,
     message::{Message, ToolCall},
     output::{OutputLimits, limit_output},
     prompt::system_prompt,
@@ -82,6 +83,8 @@ pub enum AgentEvent<'a> {
     /// The conversation grew. Save it now to be able to resume after a crash;
     /// the system message is not included.
     History(&'a [Message]),
+    /// The conversation is being saved and this save failed.
+    SaveFailed(HistoryError),
 }
 
 pub trait Observer: Send {
@@ -140,6 +143,21 @@ impl<M: ChatModel, A: Approver + Sync> Agent<M, A> {
 
     pub fn model(&self) -> &M {
         &self.model
+    }
+
+    pub(crate) fn model_mut(&mut self) -> &mut M {
+        &mut self.model
+    }
+
+    /// Replaces the tools, only between runs. The definitions sent to the model
+    /// change with them, so do it when a new conversation starts.
+    pub(crate) fn set_registry(&mut self, registry: ToolRegistry) {
+        self.tools_json = registry.definitions_json();
+        self.registry = registry;
+    }
+
+    pub(crate) fn registry(&self) -> &ToolRegistry {
+        &self.registry
     }
 
     /// The conversation without the system message and the session context.

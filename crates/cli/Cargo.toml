@@ -22,4 +22,5 @@ tracing-subscriber = "0.3"
 
 [dev-dependencies]
 evren-client = { path = "../evren-client", features = ["test-support"] }
+evren-policy = { path = "../policy", features = ["test-util"] }
 wiremock = "0.6"

@@ -111,8 +111,12 @@ fn connect(
     timeout: Duration,
 ) -> Result<Vec<Box<dyn Tool>>, McpError> {
     let link = Link { transport, timeout };
+    // The fixed listing of the built-in server reads no file, so it takes none
+    // of the few slots that parsers share: a busy program can still start.
     let ask = |method: &str, params: Value| {
-        link.ask(method, params, Box::new(NoFiles))
+        (link.transport)(&request(method, params), &mut NoFiles)
+            .ok_or(BAD_REPLY)
+            .and_then(|reply| result_of(&reply))
             .map_err(|_| McpError::Handshake)
     };
     ask(
@@ -163,9 +167,7 @@ impl Link {
         params: Value,
         mut files: Box<dyn OfficeFiles + Send>,
     ) -> Result<Value, &'static str> {
-        let request = json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params })
-            .to_string()
-            .into_bytes();
+        let request = request(method, params);
         let transport = Arc::clone(&self.transport);
         let reply = limits::run_bounded(self.timeout, move || transport(&request, files.as_mut()))
             .map_err(|error| match error {
@@ -174,17 +176,27 @@ impl Link {
                 _ => BROKEN,
             })?
             .ok_or(BAD_REPLY)?;
-        if reply.len() > MAX_REPLY_BYTES {
-            return Err(TOO_LARGE_REPLY);
-        }
-        let mut reply: Value = serde_json::from_slice(&reply).map_err(|_| BAD_REPLY)?;
-        if reply["jsonrpc"] != "2.0" || reply["id"] != 1 {
-            return Err(BAD_REPLY);
-        }
-        match reply.get_mut("result") {
-            Some(result) if result.is_object() => Ok(result.take()),
-            _ => Err(BAD_REPLY),
-        }
+        result_of(&reply)
+    }
+}
+
+fn request(method: &str, params: Value) -> Vec<u8> {
+    json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params })
+        .to_string()
+        .into_bytes()
+}
+
+fn result_of(reply: &[u8]) -> Result<Value, &'static str> {
+    if reply.len() > MAX_REPLY_BYTES {
+        return Err(TOO_LARGE_REPLY);
+    }
+    let mut reply: Value = serde_json::from_slice(reply).map_err(|_| BAD_REPLY)?;
+    if reply["jsonrpc"] != "2.0" || reply["id"] != 1 {
+        return Err(BAD_REPLY);
+    }
+    match reply.get_mut("result") {
+        Some(result) if result.is_object() => Ok(result.take()),
+        _ => Err(BAD_REPLY),
     }
 }
 
