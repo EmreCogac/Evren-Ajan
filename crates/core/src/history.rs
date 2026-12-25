@@ -439,6 +439,8 @@ fn decode(plaintext: &[u8]) -> Result<Vec<Message>, HistoryError> {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(windows)]
+    use std::io;
     use std::{
         collections::{HashMap, HashSet},
         sync::{
@@ -738,6 +740,54 @@ mod tests {
 
         let store = store_in(&dir, &vault);
         assert!(candidates.contains(&store.load(&id("s1")).unwrap()));
+        assert_eq!(dir.file_names(), vec![".key-id", ".lock", "session-s1.evh"]);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_file_briefly_held_by_another_program_does_not_lose_a_save() {
+        use crate::retry::testing::{Held, SHARE_NOTHING, SHARE_READ_WRITE};
+
+        let dir = TempDir::new();
+        let store = store_in(&dir, &Arc::new(MemoryVault::default()));
+        store.save(&id("s1"), &sample()).unwrap();
+
+        for (name, share) in [
+            ("session-s1.evh", SHARE_READ_WRITE),
+            ("session-s1.evh", SHARE_NOTHING),
+            (".key-id", SHARE_NOTHING),
+            (".lock", SHARE_NOTHING),
+        ] {
+            let held = Held::release_on_first_pause(&dir.0.join(name), share);
+            store.save(&id("s1"), &sample()).unwrap();
+            assert!(held.released(), "{name} was never in the way");
+        }
+
+        let held = Held::release_on_first_pause(&session_file(&dir, "s1"), SHARE_NOTHING);
+        assert_eq!(store.load(&id("s1")).unwrap(), sample());
+        assert!(held.released());
+
+        let held = Held::release_on_first_pause(&session_file(&dir, "s1"), SHARE_READ_WRITE);
+        store.delete(&id("s1")).unwrap();
+        assert!(held.released());
+        assert_eq!(dir.file_names(), vec![".key-id", ".lock"]);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_file_that_stays_held_fails_the_save_and_keeps_the_old_history() {
+        use crate::retry::testing::{Held, SHARE_READ_WRITE};
+
+        let dir = TempDir::new();
+        let store = store_in(&dir, &Arc::new(MemoryVault::default()));
+        store.save(&id("s1"), &sample()).unwrap();
+        let held = Held::open(&session_file(&dir, "s1"), SHARE_READ_WRITE);
+
+        let error = store.save(&id("s1"), &[]).unwrap_err();
+
+        assert_eq!(error, HistoryError::Io(io::ErrorKind::PermissionDenied));
+        drop(held);
+        assert_eq!(store.load(&id("s1")).unwrap(), sample());
         assert_eq!(dir.file_names(), vec![".key-id", ".lock", "session-s1.evh"]);
     }
 

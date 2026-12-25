@@ -1992,6 +1992,31 @@ malformed line\n";
         }
 
         #[test]
+        fn a_brief_hold_by_another_program_does_not_fail_an_operation() {
+            use crate::retry::testing::{Held, SHARE_NOTHING};
+
+            let scratch = Scratch::new();
+            scratch.file("a.txt");
+            let workspace = scratch.workspace();
+            let target = planned(&workspace, "a.txt");
+            let path = scratch.ws_path("a.txt");
+
+            let held = Held::release_on_first_pause(&path, SHARE_NOTHING);
+            workspace.open_file(&target, FileAccess::Read).unwrap();
+            assert!(held.released());
+
+            let held = Held::release_on_first_pause(&path, SHARE_NOTHING);
+            workspace.replace_file(&target, b"x").unwrap();
+            assert!(held.released());
+            assert_eq!(fs::read_to_string(&path).unwrap(), "x");
+
+            let held = Held::release_on_first_pause(&path, SHARE_NOTHING);
+            workspace.remove_file(&target).unwrap();
+            assert!(held.released());
+            assert!(!path.exists());
+        }
+
+        #[test]
         fn a_file_another_program_holds_for_writing_is_left_alone() {
             use std::os::windows::fs::OpenOptionsExt;
 

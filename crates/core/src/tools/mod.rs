@@ -68,8 +68,18 @@ pub(crate) mod testing {
 
     /// A temporary workspace with its audit log next to it, not inside it.
     pub(crate) struct Sandbox {
-        base: PathBuf,
+        // Fields drop in this order: the workspace holds its folder open, so it
+        // must be closed before the folder can be removed.
         pub(crate) context: FileContext,
+        base: Folder,
+    }
+
+    struct Folder(PathBuf);
+
+    impl Drop for Folder {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
     }
 
     impl Sandbox {
@@ -81,20 +91,22 @@ pub(crate) mod testing {
                 NEXT.fetch_add(1, Ordering::Relaxed)
             ));
             let _ = fs::remove_dir_all(&base);
+            let mut folder = Folder(base.clone());
             fs::create_dir_all(base.join("ws")).unwrap();
             // The audit log refuses links on the way, so use the real spelling.
             let base = fs::canonicalize(&base).unwrap();
             let base = PathBuf::from(base.to_string_lossy().trim_start_matches(r"\\?\"));
+            folder.0.clone_from(&base);
             let workspace = Workspace::open(base.join("ws")).unwrap();
             let audit = Arc::new(AuditLog::open(&base.join("audit.jsonl")).unwrap());
             Self {
                 context: FileContext::new(workspace, audit),
-                base,
+                base: folder,
             }
         }
 
         pub(crate) fn path(&self, relative: &str) -> PathBuf {
-            self.base.join("ws").join(relative)
+            self.base.0.join("ws").join(relative)
         }
 
         pub(crate) fn write(&self, relative: &str, content: &[u8]) {
@@ -104,13 +116,7 @@ pub(crate) mod testing {
         }
 
         pub(crate) fn audit_text(&self) -> String {
-            fs::read_to_string(self.base.join("audit.jsonl")).unwrap()
-        }
-    }
-
-    impl Drop for Sandbox {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.base);
+            fs::read_to_string(self.base.0.join("audit.jsonl")).unwrap()
         }
     }
 }
