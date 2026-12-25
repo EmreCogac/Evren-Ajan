@@ -71,6 +71,8 @@ class Element extends Node {
   attributes = new Map();
   listeners = new Map();
   open = false;
+  value = "";
+  checked = false;
 
   constructor(tag, document) {
     super();
@@ -106,9 +108,9 @@ class Element extends Node {
     this.listeners.set(type, [...(this.listeners.get(type) ?? []), listener]);
   }
 
-  dispatch(type, target = this) {
+  dispatch(type, target = this, more = {}) {
     for (let node = this; node; node = node.parentNode) {
-      for (const listener of node.listeners?.get(type) ?? []) listener({ target, type });
+      for (const listener of node.listeners?.get(type) ?? []) listener({ target, type, ...more });
       if (type !== "click") break;
     }
   }
@@ -143,6 +145,7 @@ export function fakeDocument() {
   const document = {
     activeElement: null,
     createElement: (tag) => new Element(tag, document),
+    createElementNS: (namespace, tag) => new Element(tag, document),
     createTextNode: (data) => new Text(data),
   };
   document.body = document.createElement("body");
