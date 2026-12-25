@@ -341,6 +341,7 @@ test("each error code is shown, keeps the text and can be retried", async () => 
     await ui.enter("uzun soru");
     assert.ok(ui.text().includes(tr.connection.messages[code]), code);
     assert.equal(ui.field.value, "uzun soru", code);
+    assert.equal(ui.byClass("answer").length, 0, code);
     delete ui.fail.chatSend;
     await ui.press(tr.connection.retry);
     assert.deepEqual(ui.sends.map((s) => s.text), ["uzun soru"], code);

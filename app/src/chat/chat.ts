@@ -248,6 +248,8 @@ export function createChat(
 
   function fail(run: Run, error: unknown) {
     close(run, false);
+    // A heading with nothing under it says nothing.
+    if (run.turn.empty) run.turn.element.remove();
     announcer.textContent = "";
     // The text goes back into the field, unless something new was typed.
     if (!field.value) fill(run.text);
