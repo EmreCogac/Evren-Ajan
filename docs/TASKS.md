@@ -776,7 +776,7 @@ Kullanıcı isteği (2026-12-25). Ekran görüntüsü modele **gönderilmez**; y
 
 ### Orta
 
-- [ ] **T7.1** — Deneme: Windows UI Automation ile okuma ve tıklama
+- [~] **T7.1** — Deneme: Windows UI Automation ile okuma ve tıklama — Ajan: claude-code/claude-code/sonnet-5.6 · 2026-12-25
   - Yer: `docs/`
   - Bağımlı: T2.15
   - Bitti sayılır: Bu depoda `unsafe` yazmadan kullanılabilecek, bakımı süren ve lisansı uygun bir yol bulunmuş ya da bulunamadığı yazılmış; Not Defteri benzeri bir uygulamada denenmiş; hız ve eksikler ölçülmüş; devam kararı için öneri var.
