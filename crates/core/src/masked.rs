@@ -767,4 +767,58 @@ mod tests {
         assert!(model.inner().seen.lock().unwrap().is_empty());
         assert_eq!(TOO_LARGE, crate::context::ContextTooLarge.to_string());
     }
+
+    /// Run with `cargo test --release -p evren-core masking_speed -- --ignored --nocapture`.
+    #[test]
+    #[ignore = "a measurement, not a check"]
+    fn masking_speed() {
+        for values in [100_usize, 1_000, 3_000] {
+            let rows: Vec<String> = (0..values / 3 + 1)
+                .map(|n| {
+                    let nine = format!("{}", 100_000_000 + n * 7_919);
+                    let digit: Vec<i32> = nine.bytes().map(|b| i32::from(b - b'0')).collect();
+                    let odd: i32 = digit.iter().step_by(2).sum();
+                    let even: i32 = digit.iter().skip(1).step_by(2).sum();
+                    let tenth = (odd * 7 - even).rem_euclid(10);
+                    let last = (odd + even + tenth) % 10;
+                    format!(
+                        "{n};{nine}{tenth}{last};0532 {:03} {:02} {:02};ogrenci{n}@okul.example",
+                        n / 1000 + 100,
+                        n / 10 % 100,
+                        n % 10 * 7,
+                    )
+                })
+                .collect();
+            let mut history = vec![Message::system("istem"), Message::user("listeyi oku")];
+            let mut size = 0;
+            let mut row = 0;
+            while size < 240_000 {
+                let mut content = String::new();
+                while content.len() < 8_000 {
+                    content.push_str(&rows[row % rows.len()]);
+                    content.push('\n');
+                    if row >= rows.len() {
+                        content.push_str(
+                            "Sayı: E-12345678-903.07.01, 25.12.2026 tarihli 1.250,00 TL\n",
+                        );
+                    }
+                    row += 1;
+                }
+                size += content.len();
+                history.push(Message::tool_result("c", content));
+            }
+            let model = MaskedModel::new(FakeModel::new([says("x")]), true);
+            let start = std::time::Instant::now();
+            drop(model.mask_request(&history));
+            let first = start.elapsed();
+            history.push(Message::user("devam"));
+            let start = std::time::Instant::now();
+            drop(model.mask_request(&history));
+            let later = start.elapsed();
+            let count = lock(&model.session)
+                .as_ref()
+                .map_or(0, Session::value_count);
+            println!("{count} values, {size} bytes: first {first:?}, later {later:?}");
+        }
+    }
 }

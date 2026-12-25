@@ -5,9 +5,27 @@
 //! unchanged instead of turning into somebody's data.
 //!
 //! The finders see the text as written and also as a reader would understand it: full-width
-//! digits, unusual spaces, invisible characters, JSON escapes and underscores folded away.
+//! digits, unusual spaces, invisible characters, JSON escapes, `%40` in an address and
+//! underscores folded away. A value that was hidden once is also found glued to other text,
+//! split differently or wrapped onto the next line.
+//!
+//! # Limits
+//!
+//! These are left readable, because hiding them would also hide ordinary numbers or words:
+//!
+//! - An identity number that was never seen on its own and is glued to other digits: about one
+//!   in a hundred longer numbers holds a run that passes the checksums.
+//! - A new value broken across two lines, except an IBAN, a phone number written with its
+//!   leading `0` or `+90`, and an identity number grouped 3-3-3-2. A new e-mail address or an
+//!   identity number broken in the middle of its digits cannot be told from two words or two
+//!   cells of a column.
+//! - An identity number with any other separator, such as commas, or grouped by dots in another
+//!   way than 3-3-3-2: that is how amounts and document numbers are written.
+//! - A line break followed by more than a little indentation, or by a table border.
+//! - Percent encoding other than a single `%40`.
 
 use std::borrow::Borrow;
+use std::cell::OnceCell;
 use std::collections::{BTreeMap, HashMap};
 use std::fmt::{self, Write as _};
 use std::hash::{BuildHasher, Hasher, RandomState};
@@ -17,6 +35,7 @@ use std::ops::Range;
 use serde_json::Value;
 use zeroize::Zeroize;
 
+use crate::known::Trie;
 use crate::{FINDERS, Finder, Kind};
 
 const TCKN: &str = "TCKN";
@@ -26,6 +45,9 @@ const EMAIL: &str = "EPOSTA";
 /// Text that was already shaped like one of this session's placeholders.
 const LITERAL: &str = "METIN";
 const LABELS: [&str; 5] = [TCKN, IBAN, PHONE, EMAIL, LITERAL];
+/// How the digits of a number that was broken across lines must be grouped to count.
+const WRAPPED_PHONES: [&[usize]; 3] = [&[4, 3, 2, 2], &[4, 3, 4], &[2, 3, 3, 2, 2]];
+const WRAPPED_TCKN: &[usize] = &[3, 3, 3, 2];
 const MAX_DIGITS: usize = 10;
 /// Longest run of separators a known number is still recognized across.
 const MAX_SEPARATORS: usize = 3;
@@ -78,6 +100,15 @@ pub struct Session {
     by_value: HashMap<Secret, String>,
     by_placeholder: HashMap<String, Secret>,
     counts: BTreeMap<&'static str, usize>,
+    /// The same values, folded for searching: as written in lower case, and without separators.
+    as_written: Trie<Needle>,
+    compacted: Trie<Needle>,
+}
+
+/// What a needle stands for.
+struct Needle {
+    placeholder: String,
+    label: &'static str,
 }
 
 impl Default for Session {
@@ -120,6 +151,8 @@ impl Session {
             by_value: HashMap::new(),
             by_placeholder: HashMap::new(),
             counts: BTreeMap::new(),
+            as_written: Trie::default(),
+            compacted: Trie::default(),
         }
     }
 
@@ -137,14 +170,21 @@ impl Session {
         self.detect(text, &mut |range, label| {
             add(&mut found, text, range, label)
         });
-        for underscores in [false, true] {
-            let view = View::new(text, underscores);
-            if view.text != text {
-                self.detect(&view.text, &mut |range, label| {
-                    add(&mut found, text, view.original(range), label)
-                });
-            }
+        let plain = View::new(text, false);
+        if plain.text != text {
+            self.detect(&plain.text, &mut |range, label| {
+                add(&mut found, text, plain.original(range), label)
+            });
         }
+        if plain.text.contains('_') {
+            let view = View::new(text, true);
+            self.detect(&view.text, &mut |range, label| {
+                add(&mut found, text, view.original(range), label)
+            });
+        }
+        self.find_wrapped(&plain.text, &mut |range, label| {
+            add(&mut found, text, plain.original(range), label)
+        });
 
         let mut out = String::with_capacity(text.len());
         let mut done = 0;
@@ -178,47 +218,70 @@ impl Session {
         if self.by_value.is_empty() {
             return;
         }
-        let lower = text.to_ascii_lowercase();
+        let mut lower = text.to_ascii_lowercase();
         let compact = Compact::new(text);
-        // Sorted, so that overlapping values are always merged the same way.
-        let mut known: Vec<(&str, &str)> = self
-            .by_placeholder
-            .iter()
-            .map(|(placeholder, value)| (placeholder.as_str(), value.0.as_str()))
-            .collect();
-        known.sort_unstable();
-        for (placeholder, value) in known {
-            let Some(label) = LABELS
-                .into_iter()
-                .find(|label| placeholder[2..].starts_with(label))
-                .filter(|label| *label != LITERAL)
-            else {
+        let mut hits = Vec::new();
+        self.as_written.find(&lower, |at, len, needle| {
+            hits.push((needle, false, at..at + len));
+        });
+        lower.zeroize();
+        self.compacted.find(&compact.text, |at, len, needle| {
+            let range = compact.starts[at]..compact.starts[at + len - 1] + 1;
+            hits.push((needle, true, range));
+        });
+        // By placeholder, so that overlapping values are always merged the same way.
+        hits.sort_by(|a, b| (&a.0.placeholder, a.1).cmp(&(&b.0.placeholder, b.1)));
+        for (needle, _, range) in hits {
+            hit(range, needle.label);
+        }
+    }
+
+    /// Finds what a line break cut in two. Numbers are read with a space for the break and must
+    /// be written the usual way; known addresses are read with nothing for it.
+    fn find_wrapped(&self, text: &str, hit: &mut impl FnMut(Range<usize>, &'static str)) {
+        if !text.contains('\n') {
+            return;
+        }
+        let spaced = Unwrapped::new(text, " ");
+        for &(kind, find) in self.finders {
+            if kind == Kind::Email {
                 continue;
-            };
-            let mut folded = View::new(value, false).text.clone();
-            let mut needle = folded.to_ascii_lowercase();
-            for (at, _) in lower.match_indices(&needle) {
-                hit(at..at + needle.len(), label);
             }
-            needle.zeroize();
-            let mut key: String = folded
-                .chars()
-                .filter(char::is_ascii_alphanumeric)
-                .map(|c| c.to_ascii_uppercase())
-                .collect();
-            if label == PHONE {
-                // The national number, however the prefix was written.
-                key.drain(..key.len().saturating_sub(MIN_KEY));
-            }
-            if label != EMAIL && key.len() >= MIN_KEY {
-                for (at, _) in compact.text.match_indices(&key) {
-                    let range = compact.starts[at]..compact.starts[at + key.len() - 1] + 1;
-                    hit(range, label);
+            for range in find(&spaced.text) {
+                let whole = spaced.original(range.clone());
+                // One break: more than that is a column, not a wrapped value.
+                if text[whole.clone()].matches('\n').count() != 1 {
+                    continue;
+                }
+                let found = &spaced.text[range];
+                let groups: Vec<usize> = found
+                    .split(|c: char| !c.is_ascii_digit())
+                    .map(str::len)
+                    .filter(|&len| len > 0)
+                    .collect();
+                let usual = match kind {
+                    Kind::Iban => true,
+                    Kind::Phone => {
+                        found.trim_start_matches('(').starts_with(['0', '+'])
+                            && WRAPPED_PHONES.contains(&groups.as_slice())
+                    }
+                    Kind::Tckn => groups == WRAPPED_TCKN,
+                    Kind::Email => false,
+                };
+                if usual {
+                    hit(whole, label(kind));
                 }
             }
-            key.zeroize();
-            folded.zeroize();
         }
+        let joined = Unwrapped::new(text, "");
+        let mut lower = joined.text.to_ascii_lowercase();
+        self.as_written.find(&lower, |at, len, needle| {
+            let whole = joined.original(at..at + len);
+            if needle.label == EMAIL && text[whole.clone()].contains('\n') {
+                hit(whole, EMAIL);
+            }
+        });
+        lower.zeroize();
     }
 
     /// Whether a model reply holds a placeholder that was altered or made up, so it cannot be
@@ -230,7 +293,8 @@ impl Session {
         if fold(&self.restore(raw)).contains(&format!("_{}", self.nonce.to_ascii_uppercase())) {
             return true;
         }
-        let sent = fold(&self.without_placeholders(sent));
+        // Folding everything that was sent is only worth it once something looks wrong.
+        let folded = OnceCell::new();
         let raw = fold(&self.without_placeholders(raw));
         LABELS.iter().chain(&["\u{130}BAN"]).any(|label| {
             raw.match_indices(label).any(|(at, _)| {
@@ -252,7 +316,9 @@ impl Session {
                 } else {
                     raw.len() - after.len() + digits
                 };
-                !sent.contains(&raw[start..end])
+                !folded
+                    .get_or_init(|| fold(&self.without_placeholders(sent)))
+                    .contains(&raw[start..end])
             })
         })
     }
@@ -308,11 +374,42 @@ impl Session {
             let count = self.counts.entry(label).or_default();
             *count += 1;
             let placeholder = format!("[[{label}_{count}_{}]]", self.nonce);
+            self.remember(value, &placeholder, label);
             self.by_placeholder
                 .insert(placeholder.clone(), Secret(value.to_owned()));
             self.by_value.insert(Secret(value.to_owned()), placeholder);
         }
         &self.by_value[value]
+    }
+
+    /// Makes a new value findable by `find_known`.
+    fn remember(&mut self, value: &str, placeholder: &str, label: &'static str) {
+        if label == LITERAL {
+            return;
+        }
+        let needle = || Needle {
+            placeholder: placeholder.to_owned(),
+            label,
+        };
+        let mut folded = View::new(value, false);
+        self.as_written
+            .insert(folded.text.to_ascii_lowercase(), needle());
+        let mut key: String = folded
+            .text
+            .chars()
+            .filter(char::is_ascii_alphanumeric)
+            .map(|c| c.to_ascii_uppercase())
+            .collect();
+        folded.text.zeroize();
+        if label == PHONE {
+            // The national number, however the prefix was written.
+            key.drain(..key.len().saturating_sub(MIN_KEY));
+        }
+        if label != EMAIL && key.len() >= MIN_KEY {
+            self.compacted.insert(key, needle());
+        } else {
+            key.zeroize();
+        }
     }
 
     /// Restores into `out` and returns how many bytes of `text` were consumed. Unless `last`,
@@ -421,6 +518,7 @@ impl View {
         while let Some(first) = original[at..].chars().next() {
             let (c, len) = match first {
                 '\\' => unescape(&original[at..]),
+                '%' if is_encoded_at(&text, &original[at..]) => ('@', 3),
                 c => (c, c.len_utf8()),
             };
             let c = match c {
@@ -468,6 +566,15 @@ impl Drop for View {
 
 fn shifted(c: char, from: u32, to: char) -> char {
     char::from_u32(u32::from(c) - from + u32::from(to)).unwrap_or(c)
+}
+
+/// Whether `rest` starts with a `%40` that stands for the `@` of an address. A percentage,
+/// as in "%40 indirim", has no name right before it.
+fn is_encoded_at(before: &str, rest: &str) -> bool {
+    before.ends_with(|c: char| c.is_ascii_alphanumeric() || "._+-".contains(c))
+        && rest
+            .strip_prefix("%40")
+            .is_some_and(|domain| domain.starts_with(|c: char| c.is_ascii_alphabetic()))
 }
 
 /// Reads the JSON escape at the start of `text`, also one that was escaped again. Returns the
@@ -535,7 +642,7 @@ impl Compact {
         for (at, c) in original.char_indices() {
             if matches!(
                 c,
-                ' ' | '\t' | '\u{a0}' | '-' | '.' | '/' | '(' | ')' | '_' | '*'
+                ' ' | '\t' | '\r' | '\n' | '\u{a0}' | '-' | '.' | '/' | '(' | ')' | '_' | '*'
             ) {
                 skipped += 1;
                 continue;
@@ -553,6 +660,56 @@ impl Compact {
 }
 
 impl Drop for Compact {
+    fn drop(&mut self) {
+        self.text.zeroize();
+    }
+}
+
+/// A text with every single line break, and the indentation around it, replaced by `glue`.
+/// Blank lines stay.
+struct Unwrapped {
+    text: String,
+    /// The offset in the original of every byte of `text`.
+    starts: Vec<usize>,
+}
+
+impl Unwrapped {
+    fn new(original: &str, glue: &str) -> Self {
+        let mut text = String::with_capacity(original.len());
+        let mut starts = Vec::with_capacity(original.len());
+        let mut at = 0;
+        while let Some(c) = original[at..].chars().next() {
+            let rest = &original[at..];
+            let blank = rest.len() - rest.trim_start_matches([' ', '\t', '\r', '\n']).len();
+            if blank > 0 {
+                let gap = &rest[..blank];
+                let kept = if gap.matches('\n').count() == 1 {
+                    glue
+                } else {
+                    gap
+                };
+                text.push_str(kept);
+                starts.extend((0..kept.len()).map(|i| at + i.min(blank - 1)));
+                at += blank;
+            } else {
+                text.push(c);
+                starts.extend(at..at + c.len_utf8());
+                at += c.len_utf8();
+            }
+        }
+        Self { text, starts }
+    }
+
+    /// The original range of a match, which starts and ends on something that was kept.
+    fn original(&self, range: Range<usize>) -> Range<usize> {
+        match (self.starts.get(range.start), range.end.checked_sub(1)) {
+            (Some(&start), Some(last)) if last < self.starts.len() => start..self.starts[last] + 1,
+            _ => 0..0,
+        }
+    }
+}
+
+impl Drop for Unwrapped {
     fn drop(&mut self) {
         self.text.zeroize();
     }
@@ -884,8 +1041,8 @@ mod tests {
             }
             assert_eq!(s.restore(&masked), text);
         }
-        // Digits spread over separate lines are not one number.
-        let apart = "1000000\n0146 ve 100    00000146";
+        // Too far apart to be one number.
+        let apart = "1000000\n\n\n\n0146 ve 100    00000146";
         assert_eq!(s.mask(apart), apart);
     }
 
@@ -1026,5 +1183,188 @@ mod tests {
             assert!(!shown.contains(secret));
         }
         assert!(shown.contains("masked_values: 2"));
+    }
+
+    /// The search as it was before the trie: every value on its own.
+    fn one_by_one(s: &Session, text: &str) -> Vec<(Range<usize>, &'static str)> {
+        let lower = text.to_ascii_lowercase();
+        let compact = Compact::new(text);
+        let mut known: Vec<_> = s.by_placeholder.iter().collect();
+        known.sort_unstable_by_key(|(placeholder, _)| placeholder.as_str());
+        let mut hits = Vec::new();
+        for (placeholder, value) in known {
+            let Some(label) = LABELS
+                .into_iter()
+                .find(|label| placeholder[2..].starts_with(label))
+                .filter(|label| *label != LITERAL)
+            else {
+                continue;
+            };
+            let folded = View::new(&value.0, false).text.clone();
+            let needle = folded.to_ascii_lowercase();
+            for (at, _) in lower.match_indices(&needle) {
+                hits.push((at..at + needle.len(), label));
+            }
+            let mut key: String = folded
+                .chars()
+                .filter(char::is_ascii_alphanumeric)
+                .map(|c| c.to_ascii_uppercase())
+                .collect();
+            if label == PHONE {
+                key.drain(..key.len().saturating_sub(MIN_KEY));
+            }
+            if label != EMAIL && key.len() >= MIN_KEY {
+                for (at, _) in compact.text.match_indices(&key) {
+                    let range = compact.starts[at]..compact.starts[at + key.len() - 1] + 1;
+                    hits.push((range, label));
+                }
+            }
+        }
+        hits
+    }
+
+    #[test]
+    fn known_values_are_found_as_when_searched_one_by_one() {
+        const PIECES: [&str; 30] = [
+            "10000000146",
+            "100.000.001.46",
+            "1000000",
+            "0146",
+            "0532 123 45 67",
+            "532-123-4567",
+            "+90",
+            "5321234567",
+            "ali@example.com",
+            "ALI@Example.com",
+            "ali@example.co",
+            "xali@example.com",
+            "aa@aa.aa",
+            "aa",
+            ".",
+            "TR33",
+            "0006 1005 1978 6457 8413 26",
+            "330006100519786457841326",
+            " ",
+            "-",
+            "\n",
+            "\t",
+            "_",
+            "@",
+            "ş",
+            "😀",
+            "７",
+            "[[",
+            "a",
+            "1",
+        ];
+        let mut seed: u64 = 0x2545_F491_4F6C_DD1D;
+        let mut next = move |below: usize| {
+            seed = seed
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            (seed >> 33) as usize % below
+        };
+        let mut hits = 0;
+        for _ in 0..300 {
+            let mut s = Session::new();
+            for _ in 0..6 {
+                let text: String = (0..next(40)).map(|_| PIECES[next(PIECES.len())]).collect();
+                s.mask(&text);
+                let text: String = (0..next(40)).map(|_| PIECES[next(PIECES.len())]).collect();
+                let mut found = Vec::new();
+                s.find_known(&text, &mut |range, label| found.push((range, label)));
+                assert_eq!(found, one_by_one(&s, &text), "{text:?}");
+                hits += found.len();
+            }
+        }
+        assert!(hits > 1000, "{hits}");
+    }
+
+    #[test]
+    fn an_identity_number_grouped_with_dots_is_hidden() {
+        let mut s = Session::new();
+        for text in ["100.000.001 46", "No: 100.000.001.46", "100 000 001 46"] {
+            let masked = s.mask(text);
+            assert!(!readable(&masked).contains("100000001"), "{masked}");
+            assert_eq!(s.restore(&masked), text);
+        }
+    }
+
+    #[test]
+    fn values_wrapped_onto_two_lines_are_hidden() {
+        for text in [
+            "IBAN: TR33 0006 1005 19\n78 6457 8413 26",
+            "IBAN: TR3300061005\r\n   19786457841326",
+            "Tel: 0532 555\n12 34",
+            "Tel: 0532\n555 12 34",
+            "Tel: +90 532\n  555 12 34",
+            "Kimlik: 100.000\n001 46",
+            "Kimlik: 100 000\n001 46",
+            r#"{"not":"Tel: 0532 555\n12 34"}"#,
+        ] {
+            let mut s = Session::new();
+            let masked = s.mask(text);
+            let shown = readable(&masked.replace("\\n", " "));
+            for secret in ["0006", "1978", "555", "001"] {
+                assert!(!shown.contains(secret), "{text:?} -> {masked:?}");
+            }
+            assert_eq!(s.restore(&masked), text);
+        }
+    }
+
+    #[test]
+    fn a_known_value_is_found_across_a_line_break() {
+        let mut s = Session::new();
+        s.mask("10000000146, ali.veli@example.com");
+        for text in [
+            "1000000\n0146",
+            "100000\r\n 00146",
+            "ali.veli@exam\nple.com",
+            "Ali.Veli@\n  example.com",
+            "ali.\nveli@example.com",
+        ] {
+            let masked = s.mask(text);
+            let shown = readable(&masked);
+            assert!(
+                !shown.contains("00146") && !shown.contains("ple.com"),
+                "{masked:?}"
+            );
+            assert!(
+                !shown.contains("example") && !shown.contains("veli"),
+                "{masked:?}"
+            );
+            assert_eq!(s.restore(&masked), text);
+        }
+    }
+
+    #[test]
+    fn ordinary_numbers_on_neighbouring_lines_stay() {
+        for text in [
+            "1.250,00\n3.400,50\n12.500,00",
+            "25.12.2026\n14.30\n2027",
+            "Sayı: E-12345678-903.07.01\n2026/15",
+            "Toplam 532 555\n12 34",
+            "0532 555\n\n12 34",
+            "1000000\n0146",
+            "No 0532\n2026\n15 30",
+            "100\n000\n001 46 TL, 12\n345",
+        ] {
+            assert_eq!(Session::new().mask(text), text, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn a_percent_encoded_address_is_hidden_and_a_percentage_stays() {
+        let mut s = Session::new();
+        let text = "https://example.org/?posta=ali%40example.com&x=1";
+        let masked = s.mask(text);
+        assert!(!masked.contains("ali%40"), "{masked}");
+        assert_eq!(s.restore(&masked), text);
+        for text in [
+            "KDV %40 olarak, artış%40,5 ve %40.example",
+            "indirim:%40tl. net%40 oldu.",
+        ] {
+            assert_eq!(s.mask(text), text);
+        }
     }
 }
