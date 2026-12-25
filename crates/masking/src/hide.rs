@@ -275,20 +275,20 @@ impl HideList {
             .enumerate()
             .filter(|(_, c)| **c == '\u{2026}')
         {
-            let longest = self
-                .needles
-                .iter()
-                .filter_map(|needle| {
-                    (MIN_CUT..=needle.letters.len().min(cut))
-                        .rev()
-                        .find(|&len| {
-                            same(&letters[cut - len..cut], &needle.letters[..len])
-                                && starts_word(letters, cut - len)
-                        })
-                })
-                .max();
-            if let Some(len) = longest {
-                hit(folded.range(cut - len..cut));
+            // Only where a word starts, the earliest first, so that text full of "…" stays cheap.
+            let start = (cut.saturating_sub(MAX_CHARS)..(cut + 1).saturating_sub(MIN_CUT))
+                .filter(|&start| starts_word(letters, start))
+                .find(|&start| {
+                    let left = &letters[start..cut];
+                    self.needles.iter().any(|needle| {
+                        needle
+                            .letters
+                            .get(..left.len())
+                            .is_some_and(|head| same(left, head))
+                    })
+                });
+            if let Some(start) = start {
+                hit(folded.range(start..cut));
             }
         }
         skeleton.zeroize();
