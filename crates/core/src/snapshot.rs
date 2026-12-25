@@ -78,6 +78,11 @@ impl Snapshots {
         self.changes.is_empty()
     }
 
+    /// The path that [`Snapshots::undo`] would act on.
+    pub fn newest(&self) -> Option<&str> {
+        self.changes.last().map(|change| change.target.relative())
+    }
+
     /// The content of an existing file, or `None` when there is none.
     fn current(&self, target: &ResolvedPath) -> Result<Option<Vec<u8>>, SnapshotError> {
         let file = match self.workspace.open_file(target, FileAccess::Read) {

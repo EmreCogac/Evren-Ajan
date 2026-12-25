@@ -227,6 +227,7 @@ impl<M: ChatModel, A: Approver + Sync> Agent<M, A> {
             observer.on_event(AgentEvent::History(&self.messages[1..]));
             for call in &answer.tool_calls {
                 let content = if turn == self.max_turns {
+                    self.registry.record_refused(&call.name);
                     NOT_RUN.to_owned()
                 } else {
                     self.run_tool(call, observer).await
@@ -241,31 +242,30 @@ impl<M: ChatModel, A: Approver + Sync> Agent<M, A> {
 
     /// Runs one call and returns what the model is told about it.
     async fn run_tool(&self, call: &ToolCall, observer: &mut impl Observer) -> String {
+        let name = call.name.as_str();
         if let Some(reason) = self.model.refusal(call) {
+            self.registry.record_refused(name);
             return format!("Hata: {reason}");
         }
-        let prepared = self
-            .registry
-            .get(&call.name)
-            .and_then(|tool| tool.target(&call.arguments));
-        let (name, target) = match prepared {
-            Ok(target) => (call.name.as_str(), target),
-            Err(error) => return format!("Hata: {error}"),
+        let prepared = self.registry.get(name).and_then(|tool| {
+            let arguments = tool.restore(&call.arguments);
+            Ok((tool.target(&arguments)?, arguments))
+        });
+        let (target, arguments) = match prepared {
+            Ok(prepared) => prepared,
+            Err(error) => {
+                self.registry.record_refused(name);
+                return format!("Hata: {error}");
+            }
         };
         observer.on_event(AgentEvent::ToolStarted {
             name,
             target: &target,
-            arguments: &call.arguments,
+            arguments: &arguments,
         });
         let result = self
             .registry
-            .execute(
-                name,
-                &call.arguments,
-                &target,
-                &self.approver,
-                APPROVAL_TIMEOUT,
-            )
+            .execute(name, &arguments, &target, &self.approver, APPROVAL_TIMEOUT)
             .await;
         observer.on_event(AgentEvent::ToolFinished {
             name,
@@ -550,5 +550,7 @@ mod tests {
         assert_eq!(results.len(), 3);
         assert_eq!(results[0], "Hata: İstenen araç bulunamadı.");
         assert_eq!(results[2], NOT_RUN);
+        // The call that was not run is on record too.
+        assert_eq!(sandbox.audit_text().matches("\"refused\"").count(), 3);
     }
 }

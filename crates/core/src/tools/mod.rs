@@ -1,9 +1,9 @@
-//! Built-in file tools. Each one is confined to a [`Workspace`] and records
-//! what it touches in the audit log before it does anything.
+//! Built-in file tools. Each one is confined to a [`Workspace`]; the registry
+//! records every call in the tool's audit log before anything happens.
 
 use std::sync::Arc;
 
-use evren_policy::audit::{AuditEntry, AuditLog};
+use evren_policy::audit::AuditLog;
 use serde_json::Value;
 
 use crate::{paths::Workspace, tool::ToolError};
@@ -13,8 +13,8 @@ pub mod write;
 
 /// Logged in place of a path that the workspace rules refused, so that nothing
 /// the model made up reaches the log.
-const REFUSED_TARGET: &str = "(reddedilen yol)";
-const AUDIT_FAILED: &str = "İşlem kaydı yazılamadığı için işlem yapılmadı.";
+pub(crate) const REFUSED_TARGET: &str = "(reddedilen yol)";
+pub(crate) const AUDIT_FAILED: &str = "İşlem kaydı yazılamadığı için işlem yapılmadı.";
 
 /// What every file tool shares.
 #[derive(Clone)]
@@ -30,13 +30,6 @@ impl FileContext {
 
     pub fn workspace(&self) -> &Workspace {
         &self.workspace
-    }
-
-    /// Records one action. An action that cannot be recorded must not run.
-    fn record(&self, tool: &str, target: &str) -> Result<(), ToolError> {
-        AuditEntry::new(tool, target)
-            .and_then(|entry| self.audit.append(&entry))
-            .map_err(|_| ToolError::Refused(AUDIT_FAILED))
     }
 }
 
