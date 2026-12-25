@@ -7,8 +7,8 @@
 mod create;
 mod edit;
 
-pub use create::{Align, Block, NewDocument, create};
-pub use edit::{Edit, edit};
+pub use create::{Align, Block, NewDocument, PageNumbers, Table, create};
+pub use edit::{Edit, Edited, edit, edit_described};
 
 use serde::Deserialize;
 
@@ -41,6 +41,12 @@ impl From<&str> for Text {
     }
 }
 
+impl From<String> for Text {
+    fn from(text: String) -> Self {
+        Self::Plain(text)
+    }
+}
+
 impl Text {
     fn pieces(&self) -> Vec<&str> {
         match self {
@@ -49,6 +55,109 @@ impl Text {
         }
     }
 }
+
+/// A table cell: a plain text or runs, or `{"text": ..., "align": ...}`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(from = "CellInput")]
+pub struct Cell {
+    pub text: Text,
+    pub align: Option<Align>,
+}
+
+impl Default for Text {
+    fn default() -> Self {
+        Self::Plain(String::new())
+    }
+}
+
+impl<T: Into<Text>> From<T> for Cell {
+    fn from(text: T) -> Self {
+        Self {
+            text: text.into(),
+            align: None,
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum CellInput {
+    Text(Text),
+    Aligned(AlignedCell),
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AlignedCell {
+    text: Text,
+    #[serde(default)]
+    align: Option<Align>,
+}
+
+impl From<CellInput> for Cell {
+    fn from(input: CellInput) -> Self {
+        match input {
+            CellInput::Text(text) => text.into(),
+            CellInput::Aligned(cell) => Self {
+                text: cell.text,
+                align: cell.align,
+            },
+        }
+    }
+}
+
+/// A number from JSON, kept as a whole count of the unit Word uses.
+macro_rules! measure {
+    ($(#[$doc:meta])* $name:ident, $method:ident, $scale:expr, $range:expr) => {
+        $(#[$doc])*
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+        #[serde(try_from = "f64")]
+        pub struct $name(u32);
+
+        impl $name {
+            pub fn new(value: f64) -> Option<Self> {
+                // Rounded down, so that 1.5 cm is 850 twips as word processors write it.
+                $range
+                    .contains(&value)
+                    .then(|| Self((value * $scale) as u32))
+            }
+
+            pub(super) fn $method(self) -> u32 {
+                self.0
+            }
+        }
+
+        impl TryFrom<f64> for $name {
+            type Error = WordError;
+
+            fn try_from(value: f64) -> Result<Self, WordError> {
+                Self::new(value).ok_or(WordError::BadInput)
+            }
+        }
+    };
+}
+
+measure!(
+    /// A length in centimetres, up to ten.
+    Cm,
+    twips,
+    566.93,
+    (0.0..=10.0)
+);
+measure!(
+    /// A length in points, up to 72.
+    Points,
+    twips,
+    20.0,
+    (0.0..=72.0)
+);
+measure!(
+    /// Line spacing as a multiple of single spacing, from 0.8 to 3.
+    LineSpacing,
+    units,
+    240.0,
+    (0.8..=3.0)
+);
 
 /// Refuses oversized input and characters XML cannot carry.
 fn check_input<'a>(pieces: impl IntoIterator<Item = &'a str>) -> Result<(), WordError> {
