@@ -41,7 +41,7 @@ fn refused(message: &str) -> CommandError {
     CommandError::new("refused", message)
 }
 
-fn path_error(error: PathError) -> CommandError {
+pub(super) fn path_error(error: PathError) -> CommandError {
     let code = match error {
         PathError::NotFound => "not_found",
         _ => "refused",
@@ -50,7 +50,7 @@ fn path_error(error: PathError) -> CommandError {
 }
 
 /// A name that cannot hide what it is.
-fn shown(name: &OsStr) -> String {
+pub(super) fn shown(name: &OsStr) -> String {
     name.to_string_lossy()
         .chars()
         .map(|c| {
@@ -138,7 +138,7 @@ fn open(
 
 /// Refused from the text alone: asking anything of a network path already
 /// sends the user's Windows sign-in to that machine.
-fn is_network(path: &Path) -> bool {
+pub(super) fn is_network(path: &Path) -> bool {
     let text = path.to_string_lossy().replace('/', r"\");
     let verbatim_drive = text
         .strip_prefix(r"\\?\")

@@ -4,7 +4,8 @@ mod bridge;
 mod startup;
 
 use bridge::{
-    Bridge, CommandError, Dropped, Folder, KeyFound, ModelInfo, QuotaInfo, Record, Status, Terms,
+    Bridge, CommandError, Dropped, Folder, KeyFound, ModelInfo, QuotaInfo, Record, SkillList,
+    SkillPreview, Status, Terms,
 };
 use tauri::ipc::Channel;
 use tauri::webview::{DownloadEvent, NewWindowResponse};
@@ -117,6 +118,37 @@ async fn memory_clear(bridge: State<'_, Bridge>) -> Result<(), CommandError> {
 }
 
 #[tauri::command]
+async fn skills(bridge: State<'_, Bridge>) -> Result<SkillList, CommandError> {
+    bridge.skills().await
+}
+
+#[tauri::command]
+async fn skill_pick(
+    window: WebviewWindow,
+    bridge: State<'_, Bridge>,
+) -> Result<Option<SkillPreview>, CommandError> {
+    let picked = rfd::AsyncFileDialog::new()
+        .set_parent(&window)
+        .add_filter("Skill dosyası (SKILL.md)", &["md"])
+        .pick_file()
+        .await;
+    match picked {
+        Some(file) => bridge.skill_preview(file.path().to_owned()).await.map(Some),
+        None => Ok(None),
+    }
+}
+
+#[tauri::command]
+async fn skill_add(bridge: State<'_, Bridge>, name: String) -> Result<(), CommandError> {
+    bridge.skill_add(name).await
+}
+
+#[tauri::command]
+async fn skill_remove(bridge: State<'_, Bridge>, name: String) -> Result<(), CommandError> {
+    bridge.skill_remove(name).await
+}
+
+#[tauri::command]
 async fn key_save(bridge: State<'_, Bridge>, key: String) -> Result<(), CommandError> {
     bridge.key_save(Zeroizing::new(key)).await
 }
@@ -195,6 +227,10 @@ pub fn run() {
             memory_replace,
             memory_delete,
             memory_clear,
+            skills,
+            skill_pick,
+            skill_add,
+            skill_remove,
             key_save,
             key_delete,
             terms,

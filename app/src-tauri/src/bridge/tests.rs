@@ -141,6 +141,7 @@ pub(super) fn app(server: &MockServer) -> App {
         choices: Mutex::new(UserSettings::default()),
         data_dir: Some(folder.0.clone()),
         folders: Default::default(),
+        previewed: Mutex::new(None),
         shown: Mutex::new(None),
     };
     App {

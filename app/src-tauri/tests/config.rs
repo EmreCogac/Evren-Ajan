@@ -10,7 +10,7 @@ const CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self'; \
                    connect-src ipc: http://ipc.localhost; base-uri 'none'; \
                    form-action 'none'; frame-ancestors 'none'";
 
-const COMMANDS: [&str; 21] = [
+const COMMANDS: [&str; 25] = [
     "app_info",
     "status",
     "settings_set",
@@ -26,6 +26,10 @@ const COMMANDS: [&str; 21] = [
     "memory_replace",
     "memory_delete",
     "memory_clear",
+    "skills",
+    "skill_pick",
+    "skill_add",
+    "skill_remove",
     "key_save",
     "key_delete",
     "terms",
@@ -191,6 +195,8 @@ fn no_command_takes_a_path_or_a_host() {
                 // A record's id and its new text, never a location.
                 "id: String",
                 "text: String",
+                // A skill's name, never a location.
+                "name: String",
                 "version: u64",
                 "masking: Option<bool>",
                 "memory: Option<bool>",

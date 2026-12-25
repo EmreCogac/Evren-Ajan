@@ -9,6 +9,7 @@ mod host;
 mod links;
 mod memory;
 mod settings;
+mod skills;
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -31,6 +32,7 @@ pub use host::Keys;
 pub use memory::Record;
 use serde::Serialize;
 pub use settings::Status;
+pub use skills::{SkillList, SkillPreview};
 use zeroize::Zeroizing;
 
 /// The longest text taken for a key; real ones are far shorter.
@@ -146,6 +148,7 @@ pub struct Bridge {
     choices: Mutex<UserSettings>,
     data_dir: Option<PathBuf>,
     folders: folder::Folders,
+    previewed: Mutex<Option<skills::Previewed>>,
     /// The terms text last handed to the interface: the only one that can be accepted.
     shown: Mutex<Option<TermsPrompt>>,
 }
@@ -238,6 +241,7 @@ impl Bridge {
             choices: Mutex::new(settings),
             data_dir,
             folders: folder::Folders::default(),
+            previewed: Mutex::new(None),
             shown: Mutex::new(None),
         }
     }
