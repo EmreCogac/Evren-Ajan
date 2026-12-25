@@ -149,9 +149,10 @@ fn worksheet(
         for (col, column_format) in formats.iter().enumerate() {
             let value = row.get(col).unwrap_or(&Value::Empty);
             let header = index == 1;
+            // A date is a date even in the header or in a number column.
             let format = match value {
+                Value::Date(..) => Some(NumberFormat::Date),
                 _ if header => None,
-                Value::Date(..) => column_format.clone().or(Some(NumberFormat::Date)),
                 _ => column_format.clone(),
             };
             let style = styles.id(header, true, format.as_ref());

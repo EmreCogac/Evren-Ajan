@@ -493,10 +493,12 @@ async fn a_new_table_is_asked_for_in_full_never_replaces_silently_and_is_undone(
             "{denied:?}"
         );
         assert!(!office.sandbox.path(path).exists());
-        let seen = no.seen.lock().unwrap();
-        assert_eq!(seen[0].level, ApprovalLevel::Write);
-        assert!(seen[0].details.contains("05550000000") && seen[0].details.contains("AVERAGE"));
-        drop(seen);
+        {
+            let seen = no.seen.lock().unwrap();
+            assert_eq!(seen[0].level, ApprovalLevel::Write);
+            let details = &seen[0].details;
+            assert!(details.contains("05550000000") && details.contains("AVERAGE"));
+        }
 
         let person = Person::yes();
         office

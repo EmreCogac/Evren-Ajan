@@ -1,5 +1,7 @@
 //! Word documents.
 
+use std::cmp::Reverse;
+
 use serde_json::{Value, json};
 
 use super::{Tool, failure, one_line, optional_bool, optional_number, read_file, text};
@@ -22,6 +24,10 @@ const BAD_EDIT: &str = "Bu action için eksik ya da fazla bilgi var. replace_tex
 const BAD_LAYOUT: &str = "Sayfa ayarı ya da tablo anlaşılamadı. margin_cm 0.5-5, \
      paragraph_spacing_pt 0-72, line_spacing 0.8-3 arası sayı olmalı; tabloda column_widths \
      her sütun için 1-1000 arası bir sayı olmalı.";
+const MAX_CHANGES: usize = 50;
+const BAD_CHANGES: &str = "\"changes\" 1 ile 50 arasında değişiklik listesi olmalı; yanında yalnız \
+     path verilir. Birden çok değişiklikte insert_paragraph \"like\" almaz, aynı tabloya iki \
+     insert_rows varsa \"like\" verilmez.";
 /// The arguments of `word_create` that describe the page.
 const LAYOUT: [&str; 4] = [
     "margin_cm",
@@ -202,9 +208,9 @@ fn create(arguments: &Value, files: &mut dyn OfficeFiles) -> Result<String, Fail
     })
 }
 
-/// The change without `path`, which is not part of it.
-fn edit_of(arguments: &Value) -> Result<Edit, Failure> {
-    let mut change = arguments.clone();
+/// One change, without `path`, which is not part of it.
+fn edit_from(change: &Value) -> Result<Edit, Failure> {
+    let mut change = change.clone();
     if let Some(change) = change.as_object_mut() {
         change.remove("path");
         change.retain(|_, value| !value.is_null());
@@ -218,25 +224,88 @@ fn edit_of(arguments: &Value) -> Result<Edit, Failure> {
     Ok(change)
 }
 
-fn describe_edit(arguments: &Value, exists: bool) -> Result<String, Failure> {
-    if !exists {
-        return Err(NO_FILE.into());
+/// The change in the arguments themselves, or the list in `changes`.
+fn edits_of(arguments: &Value) -> Result<Vec<Edit>, Failure> {
+    if arguments["changes"].is_null() {
+        return Ok(vec![edit_from(arguments)?]);
     }
-    let change = match edit_of(arguments)? {
+    let alone = arguments.as_object().is_some_and(|all| {
+        all.iter()
+            .all(|(name, value)| name == "path" || name == "changes" || value.is_null())
+    });
+    let list = arguments["changes"]
+        .as_array()
+        .filter(|list| alone && (1..=MAX_CHANGES).contains(&list.len()))
+        .ok_or(BAD_CHANGES)?;
+    let changes = (1..)
+        .zip(list)
+        .map(|(number, change)| {
+            edit_from(change)
+                .map_err(|Failure(why)| Failure(format!("{number}. değişiklik: {why}")))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    check_together(&changes)?;
+    Ok(changes)
+}
+
+/// `like` names a place as it was before the call, which another insertion
+/// may already have moved.
+fn check_together(changes: &[Edit]) -> Result<(), Failure> {
+    if changes.len() == 1 {
+        return Ok(());
+    }
+    for change in changes {
+        let moved = match change {
+            Edit::InsertParagraph { like, .. } => like.is_some(),
+            Edit::InsertRows { block, like, .. } => {
+                let same_table = changes
+                    .iter()
+                    .filter(
+                        |other| matches!(other, Edit::InsertRows { block: b, .. } if b == block),
+                    )
+                    .count();
+                like.is_some() && same_table > 1
+            }
+            _ => false,
+        };
+        if moved {
+            return Err(BAD_CHANGES.into());
+        }
+    }
+    Ok(())
+}
+
+/// The order to apply in, so that every number still means what it did when
+/// the document was read: changes that move nothing first, then insertions
+/// from the end of the document towards its start.
+fn in_order(changes: &[Edit]) -> Vec<(usize, &Edit)> {
+    let mut ordered: Vec<(usize, &Edit)> = (1..).zip(changes).collect();
+    ordered.sort_by_key(|&(number, change)| match change {
+        Edit::InsertRows { block, after, .. } => (1, Reverse((*block, *after, number))),
+        Edit::InsertParagraph { after, .. } | Edit::InsertTable { after, .. } => {
+            (2, Reverse((*after, 0, number)))
+        }
+        _ => (0, Reverse((0, 0, usize::MAX - number))),
+    });
+    ordered
+}
+
+fn describe_change(change: &Edit) -> String {
+    match change {
         Edit::ReplaceText { find, replace } if replace.is_empty() => {
-            format!("Silinecek metin: \"{}\"", one_line(&find))
+            format!("Silinecek metin: \"{}\"", one_line(find))
         }
         Edit::ReplaceText { find, replace } => format!(
             "\"{}\" yerine \"{}\" yazılacak.",
-            one_line(&find),
-            one_line(&replace)
+            one_line(find),
+            one_line(replace)
         ),
         Edit::SetParagraph { block, text } => {
-            format!("{block}. paragrafın yeni metni: \"{}\"", plain(&text))
+            format!("{block}. paragrafın yeni metni: \"{}\"", plain(text))
         }
         Edit::InsertParagraph { after, text, .. } => format!(
             "{after}. bloktan sonra yeni paragraf eklenecek: \"{}\"",
-            plain(&text)
+            plain(text)
         ),
         Edit::SetCell {
             block,
@@ -245,7 +314,7 @@ fn describe_edit(arguments: &Value, exists: bool) -> Result<String, Failure> {
             text,
         } => format!(
             "{block}. tabloda {row}. satır {column}. sütun: \"{}\"",
-            plain(&text)
+            plain(text)
         ),
         Edit::InsertRows {
             block,
@@ -253,7 +322,7 @@ fn describe_edit(arguments: &Value, exists: bool) -> Result<String, Failure> {
             rows,
             like,
         } => {
-            let place = match after {
+            let place = match *after {
                 0 => "ilk satırdan önce".to_owned(),
                 after => format!("{after}. satırdan sonra"),
             };
@@ -264,33 +333,66 @@ fn describe_edit(arguments: &Value, exists: bool) -> Result<String, Failure> {
             if let Some(like) = like {
                 lines.push(format!("Biçim {like}. satırdan alınacak."));
             }
-            for row in &rows {
+            for row in rows {
                 let cells: Vec<String> = row.iter().map(plain).collect();
                 lines.push(format!("[Yeni satır] {}", cells.join(" | ")));
             }
             lines.join("\n")
         }
         Edit::InsertTable { after, table } => {
-            let place = match after {
+            let place = match *after {
                 0 => "Belgenin başına".to_owned(),
                 after => format!("{after}. bloktan sonra"),
             };
             let mut lines = vec![format!("{place} yeni tablo eklenecek.")];
-            describe_table(&table, &mut lines);
+            describe_table(table, &mut lines);
             lines.join("\n")
         }
-    };
+    }
+}
+
+fn describe_edit(arguments: &Value, exists: bool) -> Result<String, Failure> {
+    if !exists {
+        return Err(NO_FILE.into());
+    }
+    let changes = edits_of(arguments)?;
     let path = one_line(text(arguments, "path")?);
-    Ok(format!("Var olan belge değiştirilecek: {path}\n{change}"))
+    let mut lines = vec![format!("Var olan belge değiştirilecek: {path}")];
+    if let [change] = changes.as_slice() {
+        lines.push(describe_change(change));
+    } else {
+        lines.push(format!(
+            "{} değişiklik birlikte uygulanacak; biri yapılamazsa hiçbiri yapılmaz. \
+             Numaralar belgenin şimdiki haline göredir.",
+            changes.len()
+        ));
+        for (number, change) in (1..).zip(&changes) {
+            lines.push(format!("Değişiklik {number}: {}", describe_change(change)));
+        }
+    }
+    Ok(lines.join("\n"))
 }
 
 fn edit(arguments: &Value, files: &mut dyn OfficeFiles) -> Result<String, Failure> {
-    let change = edit_of(arguments)?;
-    let bytes = read_file(arguments, files)?;
-    let edited = write::edit_described(&bytes, &change).map_err(failure)?;
-    files.write(text(arguments, "path")?, &edited.bytes)?;
+    let changes = edits_of(arguments)?;
+    let mut bytes = read_file(arguments, files)?;
+    let mut notes: Vec<String> = Vec::new();
+    for (number, change) in in_order(&changes) {
+        let edited = write::edit_described(&bytes, change).map_err(|error| {
+            if changes.len() == 1 {
+                failure(error)
+            } else {
+                Failure(format!(
+                    "{number}. değişiklik yapılamadı, belge aynen kaldı: {error}"
+                ))
+            }
+        })?;
+        bytes = edited.bytes;
+        notes.extend(edited.note.filter(|note| !notes.contains(note)));
+    }
+    files.write(text(arguments, "path")?, &bytes)?;
     let mut done = "Değişiklik kaydedildi; belgenin kalanı aynı kaldı.".to_owned();
-    if let Some(note) = edited.note {
+    for note in notes {
         done.push('\n');
         done.push_str(&note);
     }
@@ -381,7 +483,7 @@ pub(super) fn tools() -> Vec<Box<dyn OfficeTool>> {
         }),
         Box::new(Tool {
             name: "word_edit",
-            description: "Var olan Word belgesinde tek bir değişiklik yapar; kalanı korunur. Numaralar word_read'deki [numara]lardır. Metin değiştirmek için replace_text kullan.",
+            description: "Var olan Word belgesini değiştirir; kalanı korunur. Birden çok değişikliği changes ile tek çağrıda ver. Numaralar word_read'deki [numara]lardır. Metin değiştirmek için replace_text kullan.",
             properties: || {
                 json!({
                     "action": { "enum": ["replace_text", "set_paragraph", "insert_paragraph", "set_cell", "insert_rows", "insert_table"] },
@@ -394,10 +496,11 @@ pub(super) fn tools() -> Vec<Box<dyn OfficeTool>> {
                     "column": { "type": "integer" },
                     "rows": rows(),
                     "like": { "type": "integer", "description": "insert_rows: biçimi alınacak satır." },
-                    "table": { "type": "object", "description": "word_create'teki tablo alanları: rows, header, borders, column_widths, column_align." }
+                    "table": { "type": "object", "description": "word_create'teki tablo alanları: rows, header, borders, column_widths, column_align." },
+                    "changes": { "type": "array", "items": { "type": "object" }, "description": "Her biri action ve alanlarıyla; numaralar belgenin şimdiki haline göre." }
                 })
             },
-            required: &["action"],
+            required: &[],
             summary: describe_edit,
             call: edit,
         }),

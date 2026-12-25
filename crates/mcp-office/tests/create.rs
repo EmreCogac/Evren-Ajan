@@ -254,3 +254,42 @@ fn the_packages_are_the_same_every_time_and_open_with_the_readers() {
     assert!(ods::list_sheets(&ods).unwrap().contains('S'));
     assert_eq!(&ods[30..38], b"mimetype");
 }
+
+#[test]
+fn a_date_is_shown_as_a_date_in_the_header_and_in_a_number_column() {
+    let sheets = [Sheet {
+        name: "S".to_owned(),
+        header: vec![Cell::Date(2026, 9, 14)],
+        rows: vec![vec![Cell::Date(2026, 9, 15)]],
+        formats: vec![Some("0.00".to_owned())],
+        ..Sheet::default()
+    }];
+    for format in [Format::Xlsx, Format::Ods] {
+        let bytes = create::create(format, &sheets).unwrap();
+        let request = |formulas| excel::read::ReadRequest {
+            sheet: Some("S".to_owned()),
+            range: None,
+            formulas,
+        };
+        let read = match format {
+            Format::Xlsx => excel::read::read_range(&bytes, &request(false)).unwrap(),
+            Format::Ods => ods::read_range(
+                &bytes,
+                &ods::ReadRequest {
+                    sheet: Some("S".to_owned()),
+                    range: None,
+                    formulas: false,
+                },
+            )
+            .unwrap(),
+        };
+        assert!(
+            read.contains("14.09.2026") || read.contains("2026-09-14"),
+            "{read}"
+        );
+        assert!(
+            read.contains("15.09.2026") || read.contains("2026-09-15"),
+            "{read}"
+        );
+    }
+}

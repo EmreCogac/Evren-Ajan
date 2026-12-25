@@ -47,7 +47,7 @@ Ayrıca: süreli yazıda sağ üstte `ACELE` veya `GÜNLÜDÜR` (yönetmeliğe g
 Her satır bir `paragraph`; `align` değeri `center`, `right`, `justify`, `left`. Boş satır için boş `paragraph`. Metin paragraflarında `align: "justify"` ve `first_line_indent_cm: 1.25`.
 Sayı-Konu ile Tarih için kenarlıksız tablo: `table` `borders: false`, `column_widths: [3, 1]`, `column_align: ["left", "right"]`, satırlar `["Sayı: ...", "tarih"]` ve `["Konu: ...", ""]`.
 İmza için de kenarlıksız tablo: tek imzada `column_widths: [2, 1]`, `column_align: ["left", "center"]`, satır `["", "Ad SOYAD\nUnvan"]`. Birden çok imzada her imzacıya bir sütun. `heading` kullanma (yazı normal stilde olmalı).
-Aracın yapamadıkları, kullanıcıya söyle: logo, sayfa altı iletişim bilgisi, kırmızı yazı. Yazı tipi Times New Roman 12 punto yönetmeliğe uygundur (m.7). Var olan dosyayı `word_read` ile okuyup `word_edit` ile değiştir.
+Aracın yapamadıkları, kullanıcıya söyle: logo, sayfa altı iletişim bilgisi, kırmızı yazı. Yazı tipi Times New Roman 12 punto yönetmeliğe uygundur (m.7). Var olan dosyayı `word_read` ile okuyup `word_edit` ile değiştir; birden çok düzeltmeyi `changes` listesiyle tek çağrıda ver.
 
 ## Kısa örnek (uydurma veriler)
 ```
