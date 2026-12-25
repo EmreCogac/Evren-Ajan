@@ -29,14 +29,14 @@ Bu dosya projenin faz faz yol haritasıdır. Her faz bitmeden bir sonrakine geç
 **Amaç:** Terminalden çalışan, güvenli, EVREN'e bağlanan bir ajan.
 
 ### 1.1 `policy`
-- [ ] `policy.toml` okuyucu (kullanıcı ayarı + yönetici dosyası; yönetici kilidi her zaman kazanır)
+- [ ] `policy.toml` okuyucu (kullanıcı ayarı + yönetici dosyası; yönetici kilidi her zaman kazanır) — okuyucu hazır, programa T2.25 bağlayacak
   - Windows: `C:\ProgramData\evren-ajan\policy.toml`
   - Linux: `/etc/evren-ajan/policy.toml`
-- [ ] Mod: `secure` (varsayılan) / `open`
+- [ ] Mod: `secure` (varsayılan) / `open` — bugün yalnızca `secure` var; `open` Faz 5
 - [x] Host allowlist'li tek HTTP istemcisi; listede olmayan istek gönderilmeden reddedilir
 - [x] Kurumsal proxy ve özel CA sertifikası desteği
-- [ ] Onay seviyeleri: okuma (otomatik), yazma/silme/komut (kullanıcı onayı)
-- [ ] Denetim kaydı (zaman, araç, hedef; içerik yazılmaz)
+- [x] Onay seviyeleri: okuma (otomatik), yazma/silme/komut (kullanıcı onayı)
+- [x] Denetim kaydı (zaman, araç, hedef; içerik yazılmaz)
 
 ### 1.2 `evren-client`
 - [x] `/v1/models`, `/v1/models/{id}`, `/v1/quota`
@@ -45,17 +45,17 @@ Bu dosya projenin faz faz yol haritasıdır. Her faz bitmeden bir sonrakine geç
 - [x] Araç çağrısı (tool calls) ayrıştırma
 - [x] Hata tipleri `error.code` üzerinden; `Retry-After` desteği; `execution_unknown` için tekrar denememe
 - [x] `keyring` ile anahtar saklama
-- [ ] `wiremock` ile testler
+- [x] `wiremock` ile testler
 
 ### 1.3 `core`
-- [ ] Ajan döngüsü: mesaj → model → araç çağrısı → onay → çalıştırma → sonuç → model
-- [ ] Sabit sistem istemi ve araç tanımları (önbellek için)
-- [ ] Temel araçlar: dosya listele, oku, yaz, düzenle
-- [ ] Oturum geçmişi (yerel, şifreli)
-- [ ] Değişiklikleri geri alma (dosya anlık görüntüsü)
-- [ ] Basit CLI: `evren-ajan login`, `evren-ajan chat`
+- [x] Ajan döngüsü: mesaj → model → araç çağrısı → onay → çalıştırma → sonuç → model
+- [x] Sabit sistem istemi ve araç tanımları (önbellek için)
+- [x] Temel araçlar: dosya listele, oku, yaz, düzenle
+- [x] Oturum geçmişi (yerel, şifreli)
+- [x] Değişiklikleri geri alma (dosya anlık görüntüsü)
+- [x] Basit CLI: `evren-ajan login`, `evren-ajan chat`
 
-**Bitti sayılır:** CLI'dan giriş yapılıyor, şartlar onaylanıyor, ajan bir klasördeki dosyayı okuyup düzenleyebiliyor, allowlist dışı istek engelleniyor, testler geçiyor.
+**Bitti sayılır:** CLI'dan giriş yapılıyor, şartlar onaylanıyor, ajan bir klasördeki dosyayı okuyup düzenleyebiliyor, allowlist dışı istek engelleniyor, testler geçiyor. Kanıtlar: `docs/notes/T1.29.md` (benzetilmiş sunucuyla; gerçek EVREN denemesi kullanıcıda).
 
 ---
 

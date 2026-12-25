@@ -293,12 +293,12 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T1.23, T1.24
   - Bitti sayılır: Windows'ta özel erişim izinleri ve `Zone.Identifier` akışı, Linux'ta izin, grup ve ek öznitelikler düzenlemede ve geri almada korunuyor; korunamıyorsa dosya değiştirilmeden Türkçe uyarı veriliyor. Geçici dosya hiçbir an özgün dosyadan daha açık değil. Kısa ad (8.3) veya farklı büyük/küçük harfle verilen ad dosyayı yeniden adlandırmıyor; testli.
 
-- [~] **T1.38** — Onay önizlemesi ve denetim kaydındaki eksikler (Faz 1 güvenlik incelemesi) — Ajan: claude-code/sonnet-5.6 · 2026-12-25
+- [x] **T1.38** — Onay önizlemesi ve denetim kaydındaki eksikler (Faz 1 güvenlik incelemesi) — Ajan: claude-code/sonnet-5.6 · 2026-12-25 · ec47da1
   - Yer: `crates/cli/src/chat.rs`, `crates/cli/src/console.rs`, `crates/core/src/registry.rs`, `crates/core/src/tools/write.rs`
   - Bağımlı: T1.28
   - Bitti sayılır: Yazılacak metnin tamamı gösterilmeden onay alınmıyor; gizli karakterler görünür; üzerine yazma ile yeni dosya ayırt ediliyor. Reddedilen işlemler, geri alınan dosya, kayıt silme ve şart onayı içeriksiz denetim kaydında. Sohbette şartlar değişirse kullanıcı yönlendiriliyor; Ctrl+C yalnızca yanıtı durduruyor; testli.
 
-- [~] **T1.29** — Faz 1 kapanışı: uçtan uca doğrulama ve belge güncellemesi — Ajan: claude-code/opus-5.6 · 2026-12-25
+- [x] **T1.29** — Faz 1 kapanışı: uçtan uca doğrulama ve belge güncellemesi — Ajan: claude-code/opus-5.6 · 2026-12-25 · 1d0fd9c
   - Yer: `docs/PLAN.md`, `AGENTS.md`, `docs/TASKS.md`
   - Bağımlı: T1.1, T1.2, T1.3, T1.4, T1.5, T1.6, T1.7, T1.8, T1.9, T1.10, T1.11, T1.12, T1.13, T1.14, T1.15, T1.16, T1.17, T1.18, T1.19, T1.20, T1.21, T1.22, T1.23, T1.24, T1.25, T1.26, T1.27, T1.28, T1.30, T1.31, T1.32, T1.33, T1.34, T1.35, T1.36, T1.37, T1.38
   - Bitti sayılır: `PLAN.md`'deki Faz 1 "bitti sayılır" maddeleri tek tek gösterilmiş (gerçek EVREN denemesini kullanıcı kendi anahtarıyla yapar); CI yeşil; faz güvenlik gözden geçirmesi yapılmış; faz tablosu güncel; Faz 2 görevleri gözden geçirilmiş; insan onayı verilmiş.
@@ -428,9 +428,14 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T2.13, T2.21, T2.24
   - Bitti sayılır: Okuma ve arama otomatik; kaydetme, değiştirme, silme onaylı ve yazılacak metin onayda tam gösteriliyor. TC kimlik no, IBAN ve API anahtarı (`evren_llm_` / `evren_plt_` öneki dahil) içeren kayıt reddediliyor. Araçlar yalnızca hafıza deposuna erişiyor. Arama Türkçe büyük/küçük harfi (İ/ı) doğru eşliyor. Denetim kaydında içerik yok; testli.
 
+- [ ] **T2.25** — Politika, maskeleme, hafıza ve ofis araçlarının CLI'ya bağlanması
+  - Yer: `crates/cli/src/`
+  - Bağımlı: T2.15, T2.16, T2.17, T2.19, T2.22, T2.23, T2.24
+  - Bitti sayılır: `PolicyConfig` ve kullanıcı ayarları başlangıçta bir kez okunuyor; maskeleme varsayılan açık, hafıza varsayılan kapalı ve durumları kullanıcıya gösteriliyor. Ofis, OCR ve hafıza araçları onayla çalışıyor; `/yeni` ve `/devam` maskeleme eşlemesini sıfırlıyor. `wiremock` testinde giden gövdede kişisel veri yok; testli.
+
 - [ ] **T2.20** — Faz 2 kapanışı: doğrulama, güvenlik gözden geçirmesi, belge güncellemesi
   - Yer: `docs/PLAN.md`, `AGENTS.md`, `docs/TASKS.md`
-  - Bağımlı: T2.1, T2.2, T2.3, T2.4, T2.5, T2.6, T2.7, T2.8, T2.9, T2.10, T2.11, T2.12, T2.13, T2.14, T2.15, T2.16, T2.17, T2.18, T2.19, T2.21, T2.22, T2.23, T2.24
+  - Bağımlı: T2.1, T2.2, T2.3, T2.4, T2.5, T2.6, T2.7, T2.8, T2.9, T2.10, T2.11, T2.12, T2.13, T2.14, T2.15, T2.16, T2.17, T2.18, T2.19, T2.21, T2.22, T2.23, T2.24, T2.25
   - Bitti sayılır: `PLAN.md` Faz 2 örnek görevi (ortalama hesapla, yeni sütuna yaz) maskeli veriyle uçtan uca gösterilmiş. CI yeşil; yeni ağ çağrısı, araç ve bağımlılıklar gözden geçirilmiş; faz tablosu güncel; Faz 3 görevleri gözden geçirilmiş; insan onayı verilmiş.
 
 ---
