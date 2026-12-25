@@ -19,7 +19,7 @@ use crate::{
 pub const DEFAULT_MAX_TURNS: usize = 25;
 const APPROVAL_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 /// A last bound on every tool result, whatever the tool did itself.
-const RESULT_LIMITS: OutputLimits = OutputLimits {
+pub(crate) const RESULT_LIMITS: OutputLimits = OutputLimits {
     max_lines: 1500,
     max_bytes: 60_000,
 };

@@ -7,6 +7,7 @@
 
 mod discover;
 mod parse;
+mod tool;
 
 pub use discover::{
     LoadedSkill, MAX_FOLDER_ENTRIES, MAX_USER_SKILLS, ProblemReason, SkillOrigin, SkillProblem,
@@ -16,3 +17,4 @@ pub use parse::{
     MAX_DESCRIPTION_CHARS, MAX_NAME_CHARS, MAX_SKILL_BYTES, Skill, SkillError, parse_skill,
     validate_skill_name,
 };
+pub use tool::{MAX_CATALOGUE_BYTES, SkillTool, TOOL_NAME};
