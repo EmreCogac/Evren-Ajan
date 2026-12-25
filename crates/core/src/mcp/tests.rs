@@ -1,6 +1,6 @@
-use std::fs;
+use std::{fs, sync::mpsc, time::Instant};
 
-use evren_mcp_office::server::OfficeTool;
+use evren_mcp_office::{limits::RunError, server::OfficeTool};
 use evren_policy::approval::{ApprovalRequest, ApprovalUnavailable, Approver, UserDecision};
 
 use super::*;
@@ -19,7 +19,38 @@ const TEST_LEVELS: &[(&str, ApprovalLevel)] = &[
 ];
 
 /// The server runs a limited number of calls at a time, and tests share it.
-static ONE_AT_A_TIME: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+/// Shared with the office tests, so that they never take slots from each other.
+pub(super) static ONE_AT_A_TIME: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+/// Holds every document slot until the returned senders are dropped.
+fn hold_document_slots() -> Vec<mpsc::Sender<()>> {
+    let mut holds = Vec::new();
+    loop {
+        let (hold, wait) = mpsc::channel::<()>();
+        let attempt = limits::run_bounded(Duration::from_millis(10), move || {
+            let _ = wait.recv();
+        });
+        match attempt {
+            Err(RunError::TimedOut) => holds.push(hold),
+            Err(RunError::Busy) => return holds,
+            other => panic!("unexpected {other:?}"),
+        }
+        assert!(holds.len() < 16, "the document slots never filled up");
+    }
+}
+
+/// Waits until an attempt to take a slot succeeds, so that the next test starts
+/// with every slot free.
+fn wait_until_free(mut attempt: impl FnMut() -> Result<(), RunError>) {
+    let started = Instant::now();
+    while attempt().is_err() {
+        assert!(
+            started.elapsed() < Duration::from_secs(10),
+            "slots stay taken"
+        );
+        thread::sleep(Duration::from_millis(5));
+    }
+}
 
 /// Does what its `do` argument says.
 struct Fake(&'static str);
@@ -379,6 +410,52 @@ async fn a_tool_without_a_level_of_our_own_is_refused() {
     );
 
     assert!(matches!(result, Err(McpError::UnlistedTool)));
+}
+
+#[tokio::test]
+async fn connecting_works_while_every_document_slot_is_taken() {
+    let _guard = ONE_AT_A_TIME.lock().await;
+    let holds = hold_document_slots();
+
+    let setup = setup();
+    // A document call still needs a slot, so it is refused while they are taken.
+    let busy = setup.call("fake_read", args("read"), &yes()).await;
+    assert_eq!(busy, Err(ToolError::Failed(BUSY)));
+
+    drop(holds);
+    wait_until_free(|| limits::run_bounded(Duration::from_secs(1), || ()));
+    let after = setup.call("fake_read", args("read"), &yes()).await;
+    assert_eq!(after, Ok(XLSX.len().to_string()));
+}
+
+#[tokio::test]
+async fn a_server_that_hangs_or_panics_at_the_handshake_does_not_connect() {
+    let _guard = ONE_AT_A_TIME.lock().await;
+    let sandbox = Sandbox::new();
+    let writes = WriteContext::new(sandbox.context.clone());
+
+    let (release, wait) = mpsc::channel::<()>();
+    let wait = Mutex::new(wait);
+    let hangs: Arc<Transport> = Arc::new(
+        move |_: &[u8], _: &mut dyn OfficeFiles| -> Option<Vec<u8>> {
+            let _ = wait.lock().unwrap().recv();
+            None
+        },
+    );
+    let result = connect(
+        hangs,
+        writes.clone(),
+        TEST_LEVELS,
+        Duration::from_millis(100),
+    );
+    assert!(matches!(result, Err(McpError::Handshake)));
+    drop(release);
+    wait_until_free(|| limits::run_light(Duration::from_secs(1), || ()));
+
+    let panics: Arc<Transport> =
+        Arc::new(|_: &[u8], _: &mut dyn OfficeFiles| -> Option<Vec<u8>> { panic!("gizli-icerik") });
+    let result = connect(panics, writes, TEST_LEVELS, Duration::from_secs(20));
+    assert!(matches!(result, Err(McpError::Handshake)));
 }
 
 #[tokio::test]

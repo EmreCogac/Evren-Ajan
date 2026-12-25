@@ -8,7 +8,7 @@ use evren_policy::approval::{
 };
 use serde_json::{Value, json};
 
-use super::*;
+use super::{tests::ONE_AT_A_TIME, *};
 use crate::{registry::ToolRegistry, tools::testing::Sandbox};
 
 const XLSX: &[u8] = include_bytes!("../../../mcp-office/tests/fixtures/sinif-listesi.xlsx");
@@ -16,8 +16,6 @@ const ODS: &[u8] = include_bytes!("../../../mcp-office/tests/fixtures/sinif-list
 const DOCX: &[u8] = include_bytes!("../../../mcp-office/tests/fixtures/tutanak.docx");
 const SCAN: &[u8] = include_bytes!("../../../mcp-office/tests/fixtures/tarama.pdf");
 const SHEET: &str = "9-A Notları";
-
-static ONE_AT_A_TIME: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 struct Seen {
     level: ApprovalLevel,
