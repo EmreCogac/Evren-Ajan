@@ -73,6 +73,13 @@ export const tr = {
     unknown: "Bugün kalan kullanım hakkı henüz bilinmiyor.",
   },
 
+  status: {
+    label: "Durum",
+    badge: "Güvenli Mod açık",
+    about: "Güvenli Modda yazdıkların ve dosyalarından alınan bilgiler yalnızca EVREN'e gider. Bu bir düğme değildir; buradan kapatılamaz.",
+    remaining: (tokens: number) => `Bugün kalan kullanım hakkın: ${tokens.toLocaleString("tr-TR")} belirteç (kelime parçası)`,
+  },
+
   switches: {
     masking: "Kişisel verileri gizle",
     memory: "Hafıza",
