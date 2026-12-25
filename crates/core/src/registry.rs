@@ -13,6 +13,7 @@ use crate::{
     canonical::canonical_json,
     message::ToolOutput,
     paths::PathError,
+    skills,
     text::is_hidden,
     tool::{Tool, ToolError},
     tools::{AUDIT_FAILED, REFUSED_TARGET},
@@ -196,7 +197,13 @@ impl ToolRegistry {
         }
 
         let description = tool.description();
-        if description.trim().is_empty() || description.len() > MAX_DESCRIPTION_BYTES {
+        // The skill tool carries the list of skills in its description.
+        let limit = if name == skills::TOOL_NAME {
+            skills::MAX_CATALOGUE_BYTES
+        } else {
+            MAX_DESCRIPTION_BYTES
+        };
+        if description.trim().is_empty() || description.len() > limit {
             return Err(RegistryError::InvalidDescription);
         }
 
