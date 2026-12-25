@@ -15,6 +15,12 @@ function at(app, title) {
   assert.equal(app.doc.activeElement, app.root.querySelector("h1"), `focus on ${title}`);
 }
 
+/** Presses a button of the open dialog. */
+async function answer(app, label) {
+  app.doc.body.find("button").find((b) => b.textContent === label).click();
+  await settle();
+}
+
 async function toPaste(app) {
   await app.press(w.welcome.start);
   await app.press(w.getKey.done);
@@ -106,7 +112,7 @@ test("the Tab order follows the page on every step", async () => {
   await app.press(w.welcome.start);
   assert.deepEqual(app.tabOrder(), [tr.back, w.getKey.done, w.stuck]);
   await app.press(w.getKey.done);
-  assert.deepEqual(app.tabOrder(), ["password", w.paste.show, tr.back, w.paste.save, w.stuck]);
+  assert.deepEqual(app.tabOrder(), ["password", w.paste.show, w.paste.clipboard, tr.back, w.paste.save, w.stuck]);
   await save(app);
   assert.deepEqual(app.tabOrder(), [terms.region, "checkbox", tr.back, terms.submit, w.stuck]);
   await accept(app);
@@ -123,17 +129,55 @@ test("welcome says it is unofficial, what leaves the computer and what the polic
   }
 });
 
-test("getting the key never asks for e-Devlet data and shows no guessed address", async () => {
+test("getting the key never asks for e-Devlet data and opens the portal only after a confirmation", async () => {
   const app = await open();
   await app.press(w.welcome.start);
   assert.equal(app.root.find("input").length, 0);
   assert.ok(app.text().includes(w.getKey.never));
   assert.ok(app.text().includes(w.getKey.noAddress));
-  app.bridge.portalAddress = "portal.ornek";
+  app.bridge.portalAddress = "https://portal.ornek";
   await app.press(tr.back);
   await app.press(w.welcome.start);
-  assert.ok(app.text().includes("portal.ornek"));
+  assert.ok(app.text().includes("https://portal.ornek"));
   assert.ok(!app.text().includes(w.getKey.noAddress));
+  await app.press(tr.portal.open);
+  assert.equal(app.called("portalOpen").length, 0);
+  await answer(app, tr.cancel);
+  assert.equal(app.called("portalOpen").length, 0);
+  await app.press(tr.portal.open);
+  await answer(app, tr.link.open);
+  assert.equal(app.called("portalOpen").length, 1);
+});
+
+test("the clipboard is looked at only on a press and saved only after a yes", async () => {
+  const app = await open({ clipboard: true });
+  await toPaste(app);
+  assert.equal(app.called("clipboardKeyFind").length, 0);
+  await app.press(w.paste.clipboard);
+  assert.equal(app.called("clipboardKeyFind").length, 1);
+  assert.equal(app.called("clipboardKeySave").length, 0);
+  await answer(app, tr.cancel);
+  assert.equal(app.called("clipboardKeySave").length, 0);
+  assert.equal(app.heading(), w.paste.title);
+  await app.press(w.paste.clipboard);
+  await answer(app, w.paste.foundSave);
+  assert.equal(app.called("clipboardKeySave").length, 1);
+  assert.equal(app.called("keySave").length, 0);
+  assert.equal(app.heading(), terms.title);
+});
+
+test("an empty clipboard or a refused save is said at the field", async () => {
+  const app = await open();
+  await toPaste(app);
+  await app.press(w.paste.clipboard);
+  assert.ok(app.text().includes(w.paste.notFound));
+  assert.equal(app.doc.body.find("dialog").length, 0);
+  app.fake.clipboard = true;
+  app.fail.clipboardKeySave = "key_store";
+  await app.press(w.paste.clipboard);
+  await answer(app, w.paste.foundSave);
+  assert.equal(app.heading(), w.paste.title);
+  assert.ok(app.text().includes(connection.messages.key_store));
 });
 
 test("the key is hidden, can be shown, and is gone after saving", async () => {
@@ -310,15 +354,15 @@ test("memory is off, never pre-ticked, skippable and only turned on by a tick", 
   const app = await toMemory();
   assert.equal(app.box().checked, false);
   await app.press(w.next);
-  assert.equal(app.called("setMemory").length, 0);
+  assert.equal(app.called("settingsSet").length, 0);
   await app.press(tr.back);
   app.box().checked = true;
   await app.press(w.memory.skip);
-  assert.equal(app.called("setMemory").length, 0, "skip ignores the tick");
+  assert.equal(app.called("settingsSet").length, 0, "skip ignores the tick");
   await app.press(tr.back);
   app.box().checked = true;
   await app.press(w.next);
-  assert.deepEqual(app.called("setMemory"), [["setMemory", true]]);
+  assert.deepEqual(app.called("settingsSet"), [["settingsSet", { memory: true }]]);
   assert.equal(app.heading(), w.finish.title);
 });
 
@@ -329,21 +373,12 @@ test("a locked memory setting offers no choice", async () => {
   assert.ok(app.text().includes(locked.explanation));
   assert.equal(app.button(w.memory.skip), undefined);
   await app.press(w.next);
-  assert.equal(app.called("setMemory").length, 0);
+  assert.equal(app.called("settingsSet").length, 0);
   assert.equal(app.heading(), w.finish.title);
-});
-
-test("without a command to change memory the step is left out", async () => {
-  const app = await open(signedIn, (fake) => delete fake.bridge.setMemory);
-  assert.ok(app.text().includes(w.progress(4, 5)));
-  await accept(app);
-  assert.equal(app.heading(), w.finish.title);
-  await app.press(tr.back);
-  assert.equal(app.heading(), terms.title);
 });
 
 test("a memory choice that cannot be saved stays and says so", async () => {
-  const app = await toMemory({}, (fake) => (fake.fail.setMemory = "unexpected"));
+  const app = await toMemory({}, (fake) => (fake.fail.settingsSet = "unexpected"));
   app.box().checked = true;
   await app.press(w.next);
   assert.equal(app.heading(), w.memory.title);
