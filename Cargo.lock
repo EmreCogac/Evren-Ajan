@@ -1058,6 +1058,7 @@ dependencies = [
  "anyhow",
  "evren-client",
  "evren-core",
+ "evren-mcp-office",
  "evren-policy",
  "rpassword",
  "serde_json",

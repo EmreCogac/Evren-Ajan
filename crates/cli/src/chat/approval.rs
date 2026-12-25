@@ -102,7 +102,7 @@ impl<C: Console, I: Input> Approver for Ask<C, I> {
         let question = format!(
             "Onaylıyor musun? {} → {}{} [e/h]: ",
             action_name(request.tool),
-            printable(request.target),
+            printable(request.target).replace('\n', "<U+000A>"),
             pending.note.unwrap_or_default()
         );
         Ok(self.answer(&question).await.map(|answer| {
