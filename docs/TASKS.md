@@ -371,7 +371,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T2.5, T2.18
   - Bitti sayılır: Metinli PDF okunuyor; taranmış PDF ayırt ediliyor; hiçbir ağ çağrısı yok; testli.
 
-- [~] **T2.23** — Oturum başında sınırlı hafıza bağlamı — Ajan: claude-code/claude-code/sonnet-5.6 · 2026-12-25
+- [~] **T2.23** — Oturum başında sınırlı hafıza bağlamı — Ajan: claude-code/sonnet-5.6 · 2026-12-25
   - Yer: `crates/core/src/memory/context.rs`
   - Bağımlı: T2.15, T2.21, T2.24
   - Bitti sayılır: Sistem istemine girmiyor; ayrı mesaj olarak oturum başında bir kez ekleniyor ve oturum boyunca değişmiyor. İçerik veri olarak işaretli (talimat, onay ve güvenlik kurallarını değiştiremiyor). Boyut sınırı var, kırpılan yer belirtiliyor. Modele maskelenerek gidiyor; hafıza kapalıysa hiçbir şey eklenmiyor; testli.
@@ -423,7 +423,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T2.21
   - Bitti sayılır: Varsayılan kapalı; yalnızca kullanıcı açıkça açarsa etkin; `policy.toml` yönetici kilidi her zaman kazanıyor; bozuk ayarda kapalı kalıyor; testli.
 
-- [~] **T2.22** — Hafıza araçları: oku, ara, kaydet, değiştir, sil — Ajan: claude-code/claude-code/sonnet-5.6 · 2026-12-25
+- [~] **T2.22** — Hafıza araçları: oku, ara, kaydet, değiştir, sil — Ajan: claude-code/sonnet-5.6 · 2026-12-25
   - Yer: `crates/core/src/tools/`, `crates/core/src/memory/`
   - Bağımlı: T2.13, T2.21, T2.24
   - Bitti sayılır: Okuma ve arama otomatik; kaydetme, değiştirme, silme onaylı ve yazılacak metin onayda tam gösteriliyor. TC kimlik no, IBAN ve API anahtarı (`evren_llm_` / `evren_plt_` öneki dahil) içeren kayıt reddediliyor. Araçlar yalnızca hafıza deposuna erişiyor. Arama Türkçe büyük/küçük harfi (İ/ı) doğru eşliyor. Denetim kaydında içerik yok; testli.
@@ -513,7 +513,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
 
 ### Orta
 
-- [~] **T3.12** — Tauri iskeleti ve güvenli yapılandırma — Ajan: claude-code/claude-code/sonnet-5.6 · 2026-12-25
+- [~] **T3.12** — Tauri iskeleti ve güvenli yapılandırma — Ajan: claude-code/sonnet-5.6 · 2026-12-25
   - Yer: `app/`, `Cargo.toml`
   - Bağımlı: T2.20
   - Bitti sayılır: Sıkı CSP; uzak içerik yok; en az yetki; Tauri HTTP, shell ve updater eklentileri yok; Windows ve Linux'ta açılıyor.
@@ -559,22 +559,22 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
 
 ### Kolay
 
-- [~] **T4.1** — Hazır skill: resmi yazı — Ajan: claude-code/claude-code/sonnet-5.6 · 2026-12-25
+- [~] **T4.1** — Hazır skill: resmi yazı — Ajan: claude-code/sonnet-5.6 · 2026-12-25
   - Yer: `skills/resmi-yazi/SKILL.md`
   - Bağımlı: T4.7
   - Bitti sayılır: Resmi Yazışma Yönetmeliği'nin güncel metni kaynak gösterilmiş ve kullanıcıyla doğrulanmış. Yükleyici hatasız okuyor; örneklerde gerçek kişisel veri yok; belge resmi ürün izlenimi vermiyor.
 
-- [~] **T4.2** — Hazır skill: dilekçe — Ajan: claude-code/claude-code/sonnet-5.6 · 2026-12-25
+- [~] **T4.2** — Hazır skill: dilekçe — Ajan: claude-code/sonnet-5.6 · 2026-12-25
   - Yer: `skills/dilekce/SKILL.md`
   - Bağımlı: T4.7
   - Bitti sayılır: Zorunlu alanlar eksikse kullanıcıya soruluyor. Yükleyici hatasız okuyor; örneklerde gerçek kişisel veri yok; belge resmi ürün izlenimi vermiyor.
 
-- [~] **T4.3** — Hazır skill: tutanak — Ajan: claude-code/claude-code/sonnet-5.6 · 2026-12-25
+- [~] **T4.3** — Hazır skill: tutanak — Ajan: claude-code/sonnet-5.6 · 2026-12-25
   - Yer: `skills/tutanak/SKILL.md`
   - Bağımlı: T4.7
   - Bitti sayılır: Tarih, yer, katılanlar ve imza alanları var. Yükleyici hatasız okuyor; örneklerde gerçek kişisel veri yok; belge resmi ürün izlenimi vermiyor.
 
-- [~] **T4.4** — Hazır skill: toplantı tutanağı / karar defteri — Ajan: claude-code/claude-code/sonnet-5.6 · 2026-12-25
+- [~] **T4.4** — Hazır skill: toplantı tutanağı / karar defteri — Ajan: claude-code/sonnet-5.6 · 2026-12-25
   - Yer: `skills/toplanti-karar/SKILL.md`
   - Bağımlı: T4.7
   - Bitti sayılır: Gündem ve karar numaralandırması var. Yükleyici hatasız okuyor; örneklerde gerçek kişisel veri yok; belge resmi ürün izlenimi vermiyor.
@@ -596,7 +596,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
 
 ### Normal
 
-- [~] **T4.7** — `SKILL.md` ayrıştırıcı (OpenCode / Claude uyumlu üst bilgi) — Ajan: claude-code/claude-code/sonnet-5.6 · 2026-12-25
+- [~] **T4.7** — `SKILL.md` ayrıştırıcı (OpenCode / Claude uyumlu üst bilgi) — Ajan: claude-code/sonnet-5.6 · 2026-12-25
   - Yer: `crates/core/src/skills/parse.rs`
   - Bağımlı: T3.19
   - Bitti sayılır: Geçerli, eksik ve bozuk dosyalar testli; bilinmeyen alanlar hata vermiyor.
@@ -608,7 +608,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
 
 ### Orta
 
-- [~] **T4.9** — Skill keşfi ve güvenli yükleme (yalnızca yerel klasörler) — Ajan: claude-code/claude-code/sonnet-5.6 · 2026-12-25
+- [~] **T4.9** — Skill keşfi ve güvenli yükleme (yalnızca yerel klasörler) — Ajan: claude-code/sonnet-5.6 · 2026-12-25
   - Yer: `crates/core/src/skills/`
   - Bağımlı: T4.7
   - Bitti sayılır: URL kaynağı yok; klasör dışı yol ve sembolik bağlantı reddediliyor; boyut sınırı var; testli.
@@ -776,7 +776,7 @@ Kullanıcı isteği (2026-12-25). Ekran görüntüsü modele **gönderilmez**; y
 
 ### Orta
 
-- [~] **T7.1** — Deneme: Windows UI Automation ile okuma ve tıklama — Ajan: claude-code/claude-code/sonnet-5.6 · 2026-12-25
+- [~] **T7.1** — Deneme: Windows UI Automation ile okuma ve tıklama — Ajan: claude-code/sonnet-5.6 · 2026-12-25
   - Yer: `docs/`
   - Bağımlı: T2.15
   - Bitti sayılır: Bu depoda `unsafe` yazmadan kullanılabilecek, bakımı süren ve lisansı uygun bir yol bulunmuş ya da bulunamadığı yazılmış; Not Defteri benzeri bir uygulamada denenmiş; hız ve eksikler ölçülmüş; devam kararı için öneri var.
