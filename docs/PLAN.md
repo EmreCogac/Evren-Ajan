@@ -64,21 +64,21 @@ Bu dosya projenin faz faz yol haritasıdır. Her faz bitmeden bir sonrakine geç
 **Amaç:** Memur ve öğretmenin günlük dosyalarıyla çalışabilmek.
 
 ### 2.1 `masking`
-- [ ] TC kimlik no (sağlama algoritmasıyla doğrulanmış)
-- [ ] IBAN (mod-97 doğrulaması), telefon, e-posta
-- [ ] Maskele → modele gönder → yanıtta geri çöz
+- [x] TC kimlik no (sağlama algoritmasıyla doğrulanmış)
+- [x] IBAN (mod-97 doğrulaması), telefon, e-posta
+- [x] Maskele → modele gönder → yanıtta geri çöz
 - [ ] Yönetici politikasıyla açılıp kapatılabilir
 
 ### 2.2 `mcp-office` (yerleşik MCP sunucusu)
-- [ ] Excel oku/yaz: `umya-spreadsheet`, hızlı okuma için `calamine`
-- [ ] Formül, biçim ve sayfa işlemleri
-- [ ] `.ods` desteği (Pardus / LibreOffice)
-- [ ] Word oku/yaz: `docx-rs`
+- [x] Excel oku/yaz (dosyanın kalanını koruyan kendi düzenleyicimiz)
+- [x] Formül, biçim ve sayfa işlemleri
+- [x] `.ods` desteği (Pardus / LibreOffice)
+- [x] Word oku/yaz: `docx-rs`
 - [ ] PDF metin çıkarma; taranmış PDF için EVREN `/v1/ocr`
 - [ ] Ajan bu araçları MCP üzerinden kullanıyor
 
 ### 2.3 Hafıza (yerel, şifreli)
-- [ ] Şifreli hafıza deposu: hakkımda, kurallar, son oturum, açık işler, notlar (düz dosya yok)
+- [x] Şifreli hafıza deposu: hakkımda, kurallar, son oturum, açık işler, notlar (düz dosya yok)
 - [ ] Onaylı hafıza araçları; TC kimlik no, IBAN ve anahtarlar kaydedilmez
 - [ ] Oturum başında sınırlı ve maskeli hafıza bağlamı (sistem istemine girmez)
 - [ ] Varsayılan kapalı; yönetici politikasıyla kilitlenebilir
@@ -114,15 +114,15 @@ Bu dosya projenin faz faz yol haritasıdır. Her faz bitmeden bir sonrakine geç
 
 **Amaç:** Hazır iş kalıpları ve kullanıcının kendi skill'lerini ekleyebilmesi.
 
-- [ ] SKILL.md formatında skill yükleyici (OpenCode / Claude ile uyumlu)
+- [x] SKILL.md formatında skill yükleyici (OpenCode / Claude ile uyumlu)
 - [ ] Skill ekleme / kaldırma arayüzü
 - [ ] Hazır skiller:
-  - [ ] Resmi yazı (Resmi Yazışma Yönetmeliği'ne uygun)
-  - [ ] Dilekçe
-  - [ ] Tutanak
-  - [ ] Toplantı tutanağı / karar defteri
-  - [ ] Not çizelgesi ve sınıf listeleri
-  - [ ] BEP hazırlama
+  - [x] Resmi yazı (Resmi Yazışma Yönetmeliği'ne uygun)
+  - [x] Dilekçe
+  - [x] Tutanak
+  - [x] Toplantı tutanağı / karar defteri
+  - [x] Not çizelgesi ve sınıf listeleri
+  - [x] BEP hazırlama
   - [ ] Beni tanı (hafızayı ilk doldurma)
 - [ ] Skill'ler ağ erişimi isteyemez (policy kontrolü)
 
