@@ -1,5 +1,6 @@
 //! The `/` commands of the chat.
 
+use evren_client::keystore::KeyStoreError;
 use evren_core::{
     history::HistoryError,
     masked::HideStatus,
@@ -7,7 +8,6 @@ use evren_core::{
     session::{AgentSession, Applied, SessionError},
     skills::SkillOrigin,
 };
-use evren_client::keystore::KeyStoreError;
 use evren_policy::approval::Approver;
 
 use super::{HELP, Input, approval::quoted, is_yes};
@@ -198,9 +198,7 @@ fn unhide<A: Approver + Sync>(console: &impl Console, session: &AgentSession<A>,
     if entry.is_empty() {
         console.say("Hangi sözcük çıkarılsın? Örnek: /çıkar Ad Soyad");
     } else if session.unhide(entry) {
-        console.say(
-            "Listeden çıkarıldı. Bundan sonra bu sözcük modele olduğu gibi gider.",
-        );
+        console.say("Listeden çıkarıldı. Bundan sonra bu sözcük modele olduğu gibi gider.");
     } else {
         console.say("Listede böyle bir sözcük yok. Listeyi görmek için: /gizle");
     }

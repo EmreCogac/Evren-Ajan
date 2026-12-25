@@ -11,9 +11,11 @@ fn pages_hold_all_of_the_text() {
     let shown = pages(&text);
     assert!(shown.len() > 3);
     assert_eq!(shown.concat(), text);
-    assert!(shown.iter().all(|page| {
-        page.lines().count() <= PAGE_LINES && page.chars().count() <= PAGE_CHARS
-    }));
+    assert!(
+        shown.iter().all(|page| {
+            page.lines().count() <= PAGE_LINES && page.chars().count() <= PAGE_CHARS
+        })
+    );
 }
 
 async fn ask(text: &str, typed: &[&str]) -> (Option<UserDecision>, String) {

@@ -236,6 +236,6 @@ pub fn run_native(folder: Option<&Path>) -> anyhow::Result<()> {
 }
 
 #[cfg(test)]
-pub(super) mod tests;
-#[cfg(test)]
 mod e2e;
+#[cfg(test)]
+pub(super) mod tests;

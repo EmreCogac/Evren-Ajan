@@ -215,7 +215,8 @@ fn open_folder(data_dir: &Path, folder: &Path) -> Result<Workspace, SessionError
     // Both in the same spelling, links resolved.
     let canonical = |path: &Path| -> io::Result<PathBuf> { fs::canonicalize(path) };
     let data = canonical(data_dir).map_err(|_| SessionError::DataDir)?;
-    let root = canonical(workspace.root()).map_err(|_| SessionError::Folder(PathError::NotFound))?;
+    let root =
+        canonical(workspace.root()).map_err(|_| SessionError::Folder(PathError::NotFound))?;
     if data.starts_with(&root) || root.starts_with(&data) {
         return Err(SessionError::Overlap);
     }
@@ -306,14 +307,8 @@ impl<A: Approver + Sync> AgentSession<A> {
         Ok(())
     }
 
-    fn registry(
-        &self,
-        memory: Option<&Arc<MemoryStore>>,
-    ) -> Result<ToolRegistry, SessionError> {
-        let files = FileContext::new(
-            self.writes.workspace().clone(),
-            Arc::clone(&self.audit),
-        );
+    fn registry(&self, memory: Option<&Arc<MemoryStore>>) -> Result<ToolRegistry, SessionError> {
+        let files = FileContext::new(self.writes.workspace().clone(), Arc::clone(&self.audit));
         let mut registry = ToolRegistry::new();
         registry.register(Box::new(ListFiles(files.clone())))?;
         registry.register(Box::new(ReadFile(files.clone())))?;
@@ -620,9 +615,7 @@ impl<A: Approver + Sync> HistoryDeletion<'_, A> {
     pub fn confirm(mut self) -> Result<(), SessionError> {
         self.answered = true;
         let session = &mut *self.session;
-        let result = session
-            .history_store()
-            .and_then(|store| Ok(store.reset()?));
+        let result = session.history_store().and_then(|store| Ok(store.reset()?));
         let outcome = if result.is_ok() {
             Outcome::Done
         } else {
@@ -642,11 +635,10 @@ impl<A: Approver + Sync> HistoryDeletion<'_, A> {
 impl<A: Approver + Sync> Drop for HistoryDeletion<'_, A> {
     fn drop(&mut self) {
         if !self.answered {
-            let _ = self.session.audit.record(
-                "delete_history",
-                HISTORY_TARGET,
-                Outcome::Denied,
-            );
+            let _ = self
+                .session
+                .audit
+                .record("delete_history", HISTORY_TARGET, Outcome::Denied);
         }
     }
 }
@@ -676,3 +668,6 @@ fn audited_as<T>(
     let _ = audit.record(tool, target, outcome);
     result
 }
+
+#[cfg(test)]
+mod tests;

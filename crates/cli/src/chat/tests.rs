@@ -4,6 +4,7 @@ use std::{
     sync::atomic::{AtomicU32, AtomicU64, Ordering},
 };
 
+use super::input::read_lines;
 use evren_client::{
     auth::ApiKey,
     keystore::{HistoryKey, KeyStoreError},
@@ -12,7 +13,6 @@ use evren_core::{
     history::{HistoryError, KeyVault},
     session::SessionError,
 };
-use super::input::read_lines;
 use serde_json::{Value, json};
 use wiremock::{
     Mock, MockServer, ResponseTemplate,
@@ -38,11 +38,20 @@ pub(super) struct MemoryVault(Mutex<HashMap<String, [u8; 32]>>);
 
 impl KeyVault for MemoryVault {
     fn load(&self, id: &str) -> Result<Option<HistoryKey>, KeyStoreError> {
-        Ok(self.0.lock().unwrap().get(id).copied().map(HistoryKey::from_bytes))
+        Ok(self
+            .0
+            .lock()
+            .unwrap()
+            .get(id)
+            .copied()
+            .map(HistoryKey::from_bytes))
     }
 
     fn save(&self, id: &str, key: &HistoryKey) -> Result<(), KeyStoreError> {
-        self.0.lock().unwrap().insert(id.to_owned(), *key.expose_bytes());
+        self.0
+            .lock()
+            .unwrap()
+            .insert(id.to_owned(), *key.expose_bytes());
         Ok(())
     }
 
@@ -261,7 +270,6 @@ async fn the_question_says_whether_a_file_is_replaced() {
         shown.contains("not.txt (var olan dosyanın üzerine"),
         "{shown}"
     );
-
 }
 
 #[tokio::test]
