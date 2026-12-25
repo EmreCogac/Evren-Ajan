@@ -10,7 +10,7 @@ use evren_client::{
     keystore::{KeyStore, KeyStoreError},
     terms::{ConsentUnavailable, TermsConsent, TermsDecision, TermsOutcome, TermsPrompt},
 };
-use evren_policy::audit::{AuditLog, Outcome};
+use evren_policy::audit::{ACCEPT_TERMS_TOOL, AuditLog, Outcome, terms_target};
 
 use crate::{
     chat::data_dir,
@@ -19,8 +19,6 @@ use crate::{
 
 /// What the user types to accept. Anything else is a refusal.
 pub const ACCEPT_WORD: &str = "ONAYLIYORUM";
-
-const ACCEPT_TOOL: &str = "accept_terms";
 
 /// Where the accepted key is kept.
 pub trait SecretStore {
@@ -45,8 +43,8 @@ impl<C: Console> TermsConsent for Consent<'_, C> {
         &self,
         prompt: &TermsPrompt,
     ) -> Result<Option<TermsDecision>, ConsentUnavailable> {
-        let target = format!("sürüm {}", prompt.version());
-        let record = |outcome| self.audit.record(ACCEPT_TOOL, &target, outcome);
+        let target = terms_target(prompt.version());
+        let record = |outcome| self.audit.record(ACCEPT_TERMS_TOOL, &target, outcome);
         self.console.say("\n--- EVREN kullanım şartları ---\n");
         self.console.say(&printable(prompt.text()));
         self.console.say("\n--- Şartların sonu ---\n");
@@ -116,7 +114,7 @@ pub async fn login(
         } else {
             Outcome::Failed
         };
-        let _ = audit.record(ACCEPT_TOOL, &target, result);
+        let _ = audit.record(ACCEPT_TERMS_TOOL, &target, result);
     }
     let outcome = outcome?;
     if matches!(outcome, TermsOutcome::Accepted { .. }) {

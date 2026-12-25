@@ -108,7 +108,7 @@ impl KeyStore {
     /// Reads the saved key, or `None` when none has been saved.
     pub fn load(&self) -> Result<Option<ApiKey>, KeyStoreError> {
         match self.entry()?.get_password() {
-            Ok(value) => ApiKey::new(value)
+            Ok(value) => ApiKey::new(Zeroizing::new(value).as_str())
                 .map(Some)
                 .map_err(|_| KeyStoreError::CorruptEntry),
             Err(KeyringError::NoEntry) => Ok(None),

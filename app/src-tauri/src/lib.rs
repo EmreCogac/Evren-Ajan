@@ -1,7 +1,13 @@
 #![forbid(unsafe_code)]
 
+mod bridge;
+mod startup;
+
+use bridge::{Bridge, CommandError, ModelInfo, QuotaInfo, Status, Terms};
+use tauri::State;
 use tauri::webview::{DownloadEvent, NewWindowResponse};
-use tauri::{Url, WebviewWindowBuilder};
+use tauri::{App, Url, WebviewWindowBuilder};
+use zeroize::Zeroizing;
 
 #[derive(serde::Serialize)]
 struct AppInfo {
@@ -13,6 +19,41 @@ fn app_info() -> AppInfo {
     AppInfo {
         version: env!("CARGO_PKG_VERSION"),
     }
+}
+
+#[tauri::command]
+async fn status(bridge: State<'_, Bridge>) -> Result<Status, CommandError> {
+    bridge.status().await
+}
+
+#[tauri::command]
+async fn key_save(bridge: State<'_, Bridge>, key: String) -> Result<(), CommandError> {
+    bridge.key_save(Zeroizing::new(key)).await
+}
+
+#[tauri::command]
+async fn key_delete(bridge: State<'_, Bridge>) -> Result<(), CommandError> {
+    bridge.key_delete().await
+}
+
+#[tauri::command]
+async fn terms(bridge: State<'_, Bridge>) -> Result<Terms, CommandError> {
+    bridge.terms().await
+}
+
+#[tauri::command]
+async fn terms_accept(bridge: State<'_, Bridge>, version: u64) -> Result<(), CommandError> {
+    bridge.terms_accept(version).await
+}
+
+#[tauri::command]
+async fn models(bridge: State<'_, Bridge>) -> Result<Vec<ModelInfo>, CommandError> {
+    bridge.models().await
+}
+
+#[tauri::command]
+async fn quota(bridge: State<'_, Bridge>) -> Result<QuotaInfo, CommandError> {
+    bridge.quota().await
 }
 
 /// The window may only ever show the bundled start page.
@@ -30,21 +71,46 @@ fn is_app_page(url: &Url) -> bool {
         && matches!(url.path(), "" | "/" | "/index.html")
 }
 
-pub fn run() -> tauri::Result<()> {
-    tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![app_info])
+fn open_windows(app: &App) -> tauri::Result<()> {
+    for window in &app.config().app.windows {
+        WebviewWindowBuilder::from_config(app, window)?
+            .on_navigation(is_app_page)
+            .on_new_window(|_, _| NewWindowResponse::Deny)
+            .on_download(|_, event| !matches!(event, DownloadEvent::Requested { .. }))
+            .general_autofill_enabled(false)
+            .build()?;
+    }
+    Ok(())
+}
+
+pub fn run() {
+    // Fails when the WebView2 runtime is not installed.
+    if tauri::webview_version().is_err() {
+        startup::fail();
+    }
+    let result = tauri::Builder::default()
+        .invoke_handler(tauri::generate_handler![
+            app_info,
+            status,
+            key_save,
+            key_delete,
+            terms,
+            terms_accept,
+            models,
+            quota
+        ])
         .setup(|app| {
-            for window in &app.config().app.windows {
-                WebviewWindowBuilder::from_config(app, window)?
-                    .on_navigation(is_app_page)
-                    .on_new_window(|_, _| NewWindowResponse::Deny)
-                    .on_download(|_, event| !matches!(event, DownloadEvent::Requested { .. }))
-                    .general_autofill_enabled(false)
-                    .build()?;
+            tauri::Manager::manage(app, Bridge::native());
+            // An error returned from here would panic without a word.
+            if open_windows(app).is_err() {
+                startup::fail();
             }
             Ok(())
         })
-        .run(tauri::generate_context!())
+        .run(tauri::generate_context!());
+    if result.is_err() {
+        startup::fail();
+    }
 }
 
 #[cfg(test)]

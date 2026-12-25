@@ -644,19 +644,7 @@ where
 
 /// The folder for the program's records, per user.
 pub(crate) fn data_dir() -> anyhow::Result<PathBuf> {
-    let var = |name: &str| {
-        std::env::var_os(name)
-            .map(PathBuf::from)
-            .filter(|path| path.is_absolute())
-    };
-    let base = if cfg!(windows) {
-        var("LOCALAPPDATA")
-    } else {
-        var("XDG_DATA_HOME").or_else(|| var("HOME").map(|home| home.join(".local").join("share")))
-    };
-    Ok(base
-        .ok_or_else(|| anyhow!("Kullanıcı veri klasörü bulunamadı."))?
-        .join("evren-ajan"))
+    evren_policy::settings::data_dir().ok_or_else(|| anyhow!("Kullanıcı veri klasörü bulunamadı."))
 }
 
 pub fn run_native(folder: Option<&Path>) -> anyhow::Result<()> {
