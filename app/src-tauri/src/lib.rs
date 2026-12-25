@@ -4,7 +4,7 @@ mod bridge;
 mod startup;
 
 use bridge::{
-    Bridge, CommandError, Dropped, Folder, KeyFound, ModelInfo, QuotaInfo, Status, Terms,
+    Bridge, CommandError, Dropped, Folder, KeyFound, ModelInfo, QuotaInfo, Record, Status, Terms,
 };
 use tauri::ipc::Channel;
 use tauri::webview::{DownloadEvent, NewWindowResponse};
@@ -93,6 +93,30 @@ async fn drop_accept(bridge: State<'_, Bridge>) -> Result<Folder, CommandError> 
 }
 
 #[tauri::command]
+async fn memory_list(bridge: State<'_, Bridge>) -> Result<Vec<Record>, CommandError> {
+    bridge.memory_list().await
+}
+
+#[tauri::command]
+async fn memory_replace(
+    bridge: State<'_, Bridge>,
+    id: String,
+    text: String,
+) -> Result<(), CommandError> {
+    bridge.memory_replace(id, Zeroizing::new(text)).await
+}
+
+#[tauri::command]
+async fn memory_delete(bridge: State<'_, Bridge>, id: String) -> Result<(), CommandError> {
+    bridge.memory_delete(id).await
+}
+
+#[tauri::command]
+async fn memory_clear(bridge: State<'_, Bridge>) -> Result<(), CommandError> {
+    bridge.memory_clear().await
+}
+
+#[tauri::command]
 async fn key_save(bridge: State<'_, Bridge>, key: String) -> Result<(), CommandError> {
     bridge.key_save(Zeroizing::new(key)).await
 }
@@ -167,6 +191,10 @@ pub fn run() {
             folder_pick,
             drops,
             drop_accept,
+            memory_list,
+            memory_replace,
+            memory_delete,
+            memory_clear,
             key_save,
             key_delete,
             terms,

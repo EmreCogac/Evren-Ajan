@@ -63,7 +63,7 @@ impl Folder {
         Self(PathBuf::from(temp).join(name))
     }
 
-    fn audit(&self) -> String {
+    pub(super) fn audit(&self) -> String {
         std::fs::read_to_string(self.0.join("audit.jsonl")).unwrap_or_default()
     }
 }
@@ -104,6 +104,7 @@ fn host(opened: &Arc<Mutex<Vec<String>>>) -> Host {
     Host {
         clipboard: Arc::new(|| None),
         home: None,
+        vault: Arc::new(|| Err(KeyStoreError::Failed)),
         open: Arc::new(move |address| {
             lock(&opened).push(address.to_owned());
             Ok(())

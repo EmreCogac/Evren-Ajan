@@ -10,7 +10,7 @@ const CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self'; \
                    connect-src ipc: http://ipc.localhost; base-uri 'none'; \
                    form-action 'none'; frame-ancestors 'none'";
 
-const COMMANDS: [&str; 17] = [
+const COMMANDS: [&str; 21] = [
     "app_info",
     "status",
     "settings_set",
@@ -22,6 +22,10 @@ const COMMANDS: [&str; 17] = [
     "folder_pick",
     "drops",
     "drop_accept",
+    "memory_list",
+    "memory_replace",
+    "memory_delete",
+    "memory_clear",
     "key_save",
     "key_delete",
     "terms",
@@ -184,6 +188,9 @@ fn no_command_takes_a_path_or_a_host() {
             let allowed = [
                 "",
                 "key: String",
+                // A record's id and its new text, never a location.
+                "id: String",
+                "text: String",
                 "version: u64",
                 "masking: Option<bool>",
                 "memory: Option<bool>",

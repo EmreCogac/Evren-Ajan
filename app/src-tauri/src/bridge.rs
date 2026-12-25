@@ -7,6 +7,7 @@ mod clipboard;
 mod folder;
 mod host;
 mod links;
+mod memory;
 mod settings;
 
 use std::path::PathBuf;
@@ -27,6 +28,7 @@ pub use clipboard::KeyFound;
 pub use folder::{Dropped, Folder};
 use host::Host;
 pub use host::Keys;
+pub use memory::Record;
 use serde::Serialize;
 pub use settings::Status;
 use zeroize::Zeroizing;
