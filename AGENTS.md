@@ -85,6 +85,7 @@ Her seferinde **yalnızca aktif faz** üzerinde çalış. Sonraki fazın işine 
 | 4 | Skill sistemi ve hazır skiller | Bekliyor |
 | 5 | Açık Mod (OpenCode sağlayıcıları, varsayılan kapalı) | Bekliyor |
 | 6 | Dağıtım: imzalı sürümler, MSI, Pardus deb, güncelleme, `policy.toml` | Bekliyor |
+| 7 | Ekran yardımcısı: seçilen uygulamada onaylı tıklama ve yazma (varsayılan kapalı) | Bekliyor |
 
 Bir faz bittiğinde bu tabloyu ve `docs/PLAN.md` dosyasını güncelle.
 
