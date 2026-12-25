@@ -623,7 +623,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T3.19
   - Bitti sayılır: Geçerli, eksik ve bozuk dosyalar testli; bilinmeyen alanlar hata vermiyor.
 
-- [ ] **T4.8** — `skill` aracı: gerektiğinde tam içeriği yükleme
+- [~] **T4.8** — `skill` aracı: gerektiğinde tam içeriği yükleme — Ajan: claude-code/sonnet-5.6 · 2026-12-25
   - Yer: `crates/core/src/skills/`
   - Bağımlı: T4.9
   - Bitti sayılır: Bağlama yalnızca ad ve açıklama giriyor; sıra sabit (önbellek); yükleme denetim kaydına yazılıyor; testli.
@@ -635,7 +635,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T4.7
   - Bitti sayılır: URL kaynağı yok; klasör dışı yol ve sembolik bağlantı reddediliyor; boyut sınırı var; testli.
 
-- [ ] **T4.10** — Skill'lerin ağ erişimi ve ek yetki alamaması
+- [~] **T4.10** — Skill'lerin ağ erişimi ve ek yetki alamaması — Ajan: claude-code/sonnet-5.6 · 2026-12-25
   - Yer: `crates/policy`, `crates/core`
   - Bağımlı: T4.8
   - Bitti sayılır: Skill içeriği allowlist'i, onay seviyesini ve modu değiştiremiyor; betik çalıştırılmıyor; kötü niyetli örnekle testli.
