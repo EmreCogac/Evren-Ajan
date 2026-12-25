@@ -242,12 +242,11 @@ impl<M: ChatModel, A: Approver + Sync> Agent<M, A> {
 
     /// Runs one call and returns what the model is told about it.
     async fn run_tool(&self, call: &ToolCall, observer: &mut impl Observer) -> String {
-        let name = call.name.as_str();
         if let Some(reason) = self.model.refusal(call) {
-            self.registry.record_refused(name);
+            self.registry.record_refused(&call.name);
             return format!("Hata: {reason}");
         }
-        let prepared = self.registry.get(name).and_then(|tool| {
+        let prepared = self.registry.get(&call.name).and_then(|tool| {
             let arguments = tool.restore(&call.arguments);
             Ok((tool.target(&arguments)?, arguments))
         });

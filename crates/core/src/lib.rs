@@ -12,6 +12,7 @@ pub mod paths;
 pub mod prompt;
 pub mod registry;
 mod sealed;
+pub mod skills;
 pub mod snapshot;
 pub mod text;
 pub mod tool;

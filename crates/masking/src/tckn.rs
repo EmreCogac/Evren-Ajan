@@ -1,7 +1,9 @@
 //! Turkish identity numbers (TC kimlik no).
 //!
 //! A number has 11 digits. The first digit is not 0 and the last two are
-//! checksums. Digits may be grouped by single spaces ("123 4567 8901").
+//! checksums. Digits may be grouped by single spaces ("123 4567 8901"), and grouped
+//! 3-3-3-2 also by dots ("123.456.789.50", "123.456.789 50"). Amounts group their digits
+//! from the right, so they never look like that.
 //! Letters and punctuation next to a number do not block it, so "TCKN:123..."
 //! and "123...'in" are masked. That includes `,` and `.` before another digit:
 //! in comma separated tables the next cell is often a grade. A digit run longer
@@ -19,7 +21,7 @@ pub fn find(text: &str) -> Vec<Range<usize>> {
     let mut found = Vec::new();
     let mut first = 0;
     while first < groups.len() {
-        match match_from(bytes, &groups, first) {
+        match match_from(bytes, &groups, first).or_else(|| match_dotted(bytes, &groups, first)) {
             Some(last) => {
                 found.push(groups[first].start..groups[last].end);
                 first = last + 1;
@@ -72,6 +74,28 @@ fn match_from(bytes: &[u8], groups: &[Range<usize>], first: usize) -> Option<usi
         }
     }
     None
+}
+
+/// Like `match_from`, for the 3-3-3-2 grouping with a dot or a space between the groups.
+fn match_dotted(bytes: &[u8], groups: &[Range<usize>], first: usize) -> Option<usize> {
+    let four = groups.get(first..first + 4)?;
+    let shaped = four.iter().map(ExactSizeIterator::len).eq([3, 3, 3, 2])
+        && four.windows(2).all(|pair| {
+            pair[1].start == pair[0].end + 1 && matches!(bytes[pair[0].end], b'.' | b' ')
+        });
+    // More dotted digits on either side make it a longer code.
+    let (start, end) = (four.first()?.start, four.last()?.end);
+    let longer = (start >= 2 && bytes[start - 1] == b'.' && bytes[start - 2].is_ascii_digit())
+        || (bytes.get(end) == Some(&b'.') && bytes.get(end + 1).is_some_and(u8::is_ascii_digit));
+    if !shaped || longer {
+        return None;
+    }
+    let mut digits = [0u8; LEN];
+    let all = four.iter().flat_map(|group| &bytes[group.clone()]);
+    for (digit, &byte) in digits.iter_mut().zip(all) {
+        *digit = byte - b'0';
+    }
+    is_valid(&digits).then_some(first + 3)
 }
 
 /// True when `next` follows `prev` after exactly one space.
@@ -212,6 +236,46 @@ mod tests {
             matches(&format!("Kimlik {grouped}.")),
             vec![grouped.as_str()]
         );
+    }
+
+    #[test]
+    fn finds_number_grouped_3_3_3_2_by_dots_or_spaces() {
+        let n = sample();
+        let (a, b, c, d) = (&n[..3], &n[3..6], &n[6..9], &n[9..]);
+        for grouped in [
+            format!("{a}.{b}.{c} {d}"),
+            format!("{a}.{b}.{c}.{d}"),
+            format!("{a} {b} {c} {d}"),
+        ] {
+            for text in [
+                format!("No: {grouped}."),
+                format!("Ali,{grouped},85"),
+                format!("3) {grouped}"),
+            ] {
+                assert_eq!(matches(&text), vec![grouped.as_str()], "{text}");
+            }
+        }
+    }
+
+    #[test]
+    fn dotted_amounts_dates_and_codes_are_not_numbers() {
+        let n = sample();
+        let (a, b, c, d) = (&n[..3], &n[3..6], &n[6..9], &n[9..]);
+        for text in [
+            // Thousands separators count from the right.
+            format!("{}.{}.{}.{} TL", &n[..2], &n[2..5], &n[5..8], &n[8..]),
+            // Cents, not two more digits.
+            format!("{a}.{b}.{c},{d} TL"),
+            format!("{a}.{b}.{c}.{d}.7"),
+            format!("7.{a}.{b}.{c}.{d}"),
+            format!("{a}-{b}-{c}-{d}"),
+            format!("{a}.{b}.{c}  {d}"),
+            format!("{a}.{b}.{c}.{}", with_wrong_digit(&n, 10).split_off(9)),
+            "25.12.2026 14.30".to_owned(),
+            "E-12345678-903.07.01".to_owned(),
+        ] {
+            assert!(matches(&text).is_empty(), "{text}");
+        }
     }
 
     #[test]

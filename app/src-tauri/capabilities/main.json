@@ -1,0 +1,6 @@
+{
+  "identifier": "main",
+  "description": "The only window may ask for the application version and nothing else.",
+  "windows": ["main"],
+  "permissions": ["allow-app-info"]
+}
