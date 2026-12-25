@@ -1,9 +1,11 @@
 //! Replaces personal data with placeholders and restores it in replies.
 //!
-//! A placeholder looks like `[[TCKN_1_9f3a]]`. The last part is random for each [`Session`], so
-//! text written before the session cannot name one of its values. Text that does carry it is
-//! itself replaced by a `METIN` placeholder, so it comes back unchanged instead of turning into
-//! somebody's data.
+//! A placeholder looks like `[[TCKN_1_c3fa]]`. The last part differs between conversations, and
+//! text that already carries it is itself replaced by a `METIN` placeholder, so it comes back
+//! unchanged instead of turning into somebody's data.
+//!
+//! The finders see the text as written and also as a reader would understand it: full-width
+//! digits, unusual spaces, invisible characters, JSON escapes and underscores folded away.
 
 use std::borrow::Borrow;
 use std::collections::{BTreeMap, HashMap};
@@ -29,6 +31,10 @@ const MAX_DIGITS: usize = 10;
 const MAX_SEPARATORS: usize = 3;
 /// Shorter numbers are only matched exactly as written.
 const MIN_KEY: usize = 10;
+/// What shortened text ends in; a value may have been cut in half right before it.
+const CUT: char = '\u{2026}';
+/// Fewest digits before a cut that are hidden as part of a value.
+const MIN_CUT_DIGITS: usize = 5;
 
 fn label(kind: Kind) -> &'static str {
     match kind {
@@ -93,14 +99,24 @@ impl Session {
         Self::with_finders(&FINDERS)
     }
 
+    /// A session whose placeholders depend only on `seed`, so that a conversation loaded again
+    /// is sent as the same bytes. The seed must not hold personal data.
+    pub fn seeded(seed: &str) -> Self {
+        // FNV-1a: unlike the standard hasher, the same in every build.
+        let hash = seed.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
+            (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+        });
+        let mut session = Self::new();
+        session.nonce = nonce(hash);
+        session
+    }
+
     pub(crate) fn with_finders(finders: &'static [(Kind, Finder)]) -> Self {
         // `RandomState` is seeded by the operating system.
         let random = RandomState::new().build_hasher().finish();
-        let mut nonce = String::new();
-        let _ = write!(nonce, "{:04x}", random & 0xffff);
         Self {
             finders,
-            nonce,
+            nonce: nonce(random),
             by_value: HashMap::new(),
             by_placeholder: HashMap::new(),
             counts: BTreeMap::new(),
@@ -118,12 +134,17 @@ impl Session {
                 add(&mut found, text, start..start + len, LITERAL);
             }
         }
-        for &(kind, find) in self.finders {
-            for range in find(text) {
-                add(&mut found, text, range, label(kind));
+        self.detect(text, &mut |range, label| {
+            add(&mut found, text, range, label)
+        });
+        for underscores in [false, true] {
+            let view = View::new(text, underscores);
+            if view.text != text {
+                self.detect(&view.text, &mut |range, label| {
+                    add(&mut found, text, view.original(range), label)
+                });
             }
         }
-        self.find_known(text, &mut found);
 
         let mut out = String::with_capacity(text.len());
         let mut done = 0;
@@ -136,9 +157,24 @@ impl Session {
         out
     }
 
+    /// How many different values have been hidden so far.
+    pub fn value_count(&self) -> usize {
+        self.by_value.len()
+    }
+
+    fn detect(&self, text: &str, hit: &mut impl FnMut(Range<usize>, &'static str)) {
+        for &(kind, find) in self.finders {
+            for range in find(text) {
+                hit(range, label(kind));
+            }
+        }
+        self.find_known(text, hit);
+        find_cut(text, hit);
+    }
+
     /// Finds values that were masked before, also where no finder sees them: glued to other
     /// text, in another letter case, or with a number split differently.
-    fn find_known(&self, text: &str, found: &mut BTreeMap<usize, (usize, &'static str)>) {
+    fn find_known(&self, text: &str, hit: &mut impl FnMut(Range<usize>, &'static str)) {
         if self.by_value.is_empty() {
             return;
         }
@@ -159,11 +195,13 @@ impl Session {
             else {
                 continue;
             };
-            let needle = value.to_ascii_lowercase();
+            let mut folded = View::new(value, false).text.clone();
+            let mut needle = folded.to_ascii_lowercase();
             for (at, _) in lower.match_indices(&needle) {
-                add(found, text, at..at + needle.len(), label);
+                hit(at..at + needle.len(), label);
             }
-            let mut key: String = value
+            needle.zeroize();
+            let mut key: String = folded
                 .chars()
                 .filter(char::is_ascii_alphanumeric)
                 .map(|c| c.to_ascii_uppercase())
@@ -175,10 +213,11 @@ impl Session {
             if label != EMAIL && key.len() >= MIN_KEY {
                 for (at, _) in compact.text.match_indices(&key) {
                     let range = compact.starts[at]..compact.starts[at + key.len() - 1] + 1;
-                    add(found, text, range, label);
+                    hit(range, label);
                 }
             }
             key.zeroize();
+            folded.zeroize();
         }
     }
 
@@ -186,12 +225,13 @@ impl Session {
     /// restored. `raw` is the reply as received, `sent` the text the model was given; a look-alike
     /// copied from there is the user's own text.
     pub fn has_damaged_placeholder(&self, raw: &str, sent: &str) -> bool {
-        // The session's random part never appears in restored text.
-        if self.restore(raw).contains(&format!("_{}", self.nonce)) {
+        let fold = |text: &str| View::new(text, false).text.to_ascii_uppercase();
+        // The session's own part never appears in restored text.
+        if fold(&self.restore(raw)).contains(&format!("_{}", self.nonce.to_ascii_uppercase())) {
             return true;
         }
-        let sent = self.without_placeholders(sent).to_ascii_uppercase();
-        let raw = self.without_placeholders(raw).to_ascii_uppercase();
+        let sent = fold(&self.without_placeholders(sent));
+        let raw = fold(&self.without_placeholders(raw));
         LABELS.iter().chain(&["\u{130}BAN"]).any(|label| {
             raw.match_indices(label).any(|(at, _)| {
                 let before = raw[..at].trim_end_matches(' ');
@@ -201,11 +241,17 @@ impl Session {
                     after.len() - after.trim_start_matches(|c: char| c.is_ascii_digit()).len();
                 let underscore = tail[..tail.len() - after.len()].contains('_');
                 let opened = before.ends_with("[[") || before.ends_with("{{");
-                if digits == 0 || !(underscore || opened) {
+                // `[[TCKN]]`: the number was dropped.
+                let bare = before.ends_with("[[") && tail.trim_start().starts_with("]]");
+                if !bare && (digits == 0 || !(underscore || opened)) {
                     return false;
                 }
                 let start = if opened { before.len() - 2 } else { at };
-                let end = raw.len() - after.len() + digits;
+                let end = if bare {
+                    raw.len() - tail.trim_start().len() + 2
+                } else {
+                    raw.len() - after.len() + digits
+                };
                 !sent.contains(&raw[start..end])
             })
         })
@@ -348,6 +394,128 @@ impl Session {
             Token::Partial
         } else {
             Token::No
+        }
+    }
+}
+
+/// Four characters starting with a letter, so no date or number in a file name looks like one.
+fn nonce(seed: u64) -> String {
+    let mut out = String::new();
+    let letter = b'a' + (seed >> 12) as u8 % 6;
+    let _ = write!(out, "{}{:03x}", char::from(letter), seed & 0xfff);
+    out
+}
+
+/// A text as a reader would understand it, with the way back to the original.
+struct View {
+    text: String,
+    /// The original range behind every byte of `text`.
+    from: Vec<Range<usize>>,
+}
+
+impl View {
+    fn new(original: &str, underscores: bool) -> Self {
+        let mut text = String::with_capacity(original.len());
+        let mut from = Vec::with_capacity(original.len());
+        let mut at = 0;
+        while let Some(first) = original[at..].chars().next() {
+            let (c, len) = match first {
+                '\\' => unescape(&original[at..]),
+                c => (c, c.len_utf8()),
+            };
+            let c = match c {
+                // Full-width forms of ASCII.
+                '\u{ff01}'..='\u{ff5e}' => shifted(c, 0xff01, '!'),
+                // Arabic-Indic digits.
+                '\u{660}'..='\u{669}' => shifted(c, 0x660, '0'),
+                '\u{6f0}'..='\u{6f9}' => shifted(c, 0x6f0, '0'),
+                '\u{a0}' | '\u{2000}'..='\u{200a}' | '\u{202f}' | '\u{205f}' | '\u{3000}' => ' ',
+                '\u{2010}'..='\u{2015}' | '\u{2212}' => '-',
+                // Invisible characters disappear.
+                '\u{ad}' | '\u{200b}'..='\u{200f}' | '\u{2060}'..='\u{2064}' | '\u{feff}' => {
+                    at += len;
+                    continue;
+                }
+                c => c,
+            };
+            let c = if underscores && c == '_' { ' ' } else { c };
+            text.push(c);
+            from.extend(std::iter::repeat_n(at..at + len, c.len_utf8()));
+            at += len;
+        }
+        Self { text, from }
+    }
+
+    fn original(&self, range: Range<usize>) -> Range<usize> {
+        match (
+            self.from.get(range.start),
+            range
+                .end
+                .checked_sub(1)
+                .and_then(|last| self.from.get(last)),
+        ) {
+            (Some(first), Some(last)) => first.start..last.end,
+            _ => 0..0,
+        }
+    }
+}
+
+impl Drop for View {
+    fn drop(&mut self) {
+        self.text.zeroize();
+    }
+}
+
+fn shifted(c: char, from: u32, to: char) -> char {
+    char::from_u32(u32::from(c) - from + u32::from(to)).unwrap_or(c)
+}
+
+/// Reads the JSON escape at the start of `text`, also one that was escaped again. Returns the
+/// character it stands for and its length; anything else is just a backslash.
+fn unescape(text: &str) -> (char, usize) {
+    let slashes = text.len() - text.trim_start_matches('\\').len();
+    let rest = &text[slashes..];
+    match rest.as_bytes().first() {
+        Some(b'u') => {
+            let code = rest
+                .get(1..5)
+                .filter(|hex| hex.bytes().all(|b| b.is_ascii_hexdigit()))
+                .and_then(|hex| u32::from_str_radix(hex, 16).ok())
+                .and_then(char::from_u32);
+            match code {
+                Some(c) => (c, slashes + 5),
+                None => ('\\', 1),
+            }
+        }
+        Some(b'/') => ('/', slashes + 1),
+        Some(b'n' | b'r') => ('\n', slashes + 1),
+        Some(b't') => ('\t', slashes + 1),
+        _ => ('\\', 1),
+    }
+}
+
+/// Hides what is left of a value that shortening cut in half: enough of an identity number
+/// gives away the rest, because its last digits are checksums.
+fn find_cut(text: &str, hit: &mut impl FnMut(Range<usize>, &'static str)) {
+    for (end, _) in text.match_indices(CUT) {
+        let head = &text[..end];
+        let run = head.len()
+            - head
+                .trim_end_matches(|c: char| c.is_ascii_digit() || " -./()+".contains(c))
+                .len();
+        let tail = &head[head.len() - run..];
+        if tail.bytes().filter(u8::is_ascii_digit).count() >= MIN_CUT_DIGITS {
+            let trimmed = tail.trim_start_matches([' ', '-', '.', '/', ')']);
+            let mut start = end - trimmed.len();
+            let country = start.checked_sub(2).and_then(|at| head.get(at..start));
+            if country.is_some_and(|code| code.eq_ignore_ascii_case("TR")) {
+                start -= 2;
+            }
+            hit(start..end, LITERAL);
+        }
+        let word = head.rsplit(char::is_whitespace).next().unwrap_or("");
+        if word.contains('@') {
+            hit(end - word.len()..end, LITERAL);
         }
     }
 }
@@ -736,6 +904,11 @@ mod tests {
             "[[ tckn 1 ]]".to_owned(),
             "{{TELEFON_3}}".to_owned(),
             "TCKN\\_1".to_owned(),
+            "[[TCKN]]".to_owned(),
+            "[[ iban ]]".to_owned(),
+            "［［TCKN_1］］".to_owned(),
+            r"\u005b\u005bTCKN_1\u005d\u005d".to_owned(),
+            format!("TCKN_1_{}", nonce.to_ascii_uppercase()),
             "\u{130}BAN_1".to_owned(),
             format!("{good} {{{{EPOSTA-1}}}}"),
         ] {
@@ -751,6 +924,97 @@ mod tests {
         // A look-alike the user wrote is theirs to copy.
         let theirs = "şablon: [[TCKN_1]] ve TELEFON_2";
         assert!(!s.has_damaged_placeholder(theirs, theirs));
+    }
+
+    /// The text as a reader would see it, without the placeholders.
+    fn readable(masked: &str) -> String {
+        let text: String = masked
+            .split("[[")
+            .map(|part| part.split_once("]]").map_or(part, |(_, rest)| rest))
+            .collect();
+        View::new(&text, true)
+            .text
+            .chars()
+            .filter(char::is_ascii_alphanumeric)
+            .collect::<String>()
+            .to_ascii_lowercase()
+    }
+
+    #[test]
+    fn disguised_values_are_hidden_and_come_back_as_written() {
+        for text in [
+            // Full-width and Arabic-Indic digits.
+            "１０００００００１４６",
+            "١٠٠٠٠٠٠٠١٤٦",
+            // Spaces that are not the space bar, and invisible characters.
+            "100\u{a0}000\u{202f}001\u{2009}46",
+            "1000\u{200b}0000\u{ad}146",
+            // JSON escapes, once and twice.
+            r#"{"no":"\u0031\u0030000000146"}"#,
+            r#"{\"no\":\"\\u0031\\u0030000000146\"}"#,
+            r#"{"iban":"TR33\u00200006 1005 1978 6457 8413 26"}"#,
+            r#"{"posta":"ali\u0040example.com"}"#,
+            "ali＠example．com",
+            // File names.
+            "ali_0532_555_12_34.pdf",
+            "0532\u{2011}555\u{2013}12 34",
+        ] {
+            let mut s = Session::new();
+            let masked = s.mask(text);
+            let shown = readable(&masked);
+            for secret in ["10000000146", "5321234", "5555", "example", "0006100519"] {
+                assert!(!shown.contains(secret), "{text} -> {masked}");
+            }
+            assert!(masked.contains("[["), "{text}");
+            assert_eq!(s.restore(&masked), text);
+        }
+    }
+
+    #[test]
+    fn a_known_value_is_found_when_disguised() {
+        let mut s = Session::new();
+        s.mask("10000000146 ve ali@example.com");
+        for text in [
+            "x１０００００００１４６x",
+            "no\\u003110000000146x",
+            "x1000\u{200b}0000146y",
+            "xxali\\u0040EXAMPLE.comyy",
+        ] {
+            let masked = s.mask(text);
+            assert!(!readable(&masked).contains("0000000146"), "{masked}");
+            assert!(!readable(&masked).contains("example"), "{masked}");
+            assert_eq!(s.restore(&masked), text);
+        }
+    }
+
+    #[test]
+    fn what_is_left_of_a_shortened_value_is_hidden() {
+        let mut s = Session::new();
+        for (text, rest) in [
+            ("Ali 1000000014…", "1000000014"),
+            ("IBAN TR33 0006 1005 19…\n[kısaltıldı]", "0006"),
+            ("Tel: 0532 555 1…", "555"),
+            ("Adres: ali.kaya@exam…", "kaya"),
+        ] {
+            let masked = s.mask(text);
+            assert!(!masked.contains(rest), "{masked}");
+            assert_eq!(s.restore(&masked), text);
+        }
+        for text in ["Sayfa 12…", "bekliyoruz… 2026 yılında"] {
+            assert_eq!(s.mask(text), text);
+        }
+    }
+
+    #[test]
+    fn placeholders_follow_the_seed_and_never_look_like_a_number() {
+        let text = "10000000146, ali@example.com";
+        let masked = Session::seeded("merhaba").mask(text);
+        assert_eq!(Session::seeded("merhaba").mask(text), masked);
+        assert_ne!(Session::seeded("başka").mask(text), masked);
+        for number in 0..200 {
+            let s = Session::seeded(&number.to_string());
+            assert!(s.nonce.len() == 4 && s.nonce.starts_with(|c| ('a'..='f').contains(&c)));
+        }
     }
 
     #[test]
