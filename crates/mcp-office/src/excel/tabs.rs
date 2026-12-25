@@ -19,7 +19,7 @@ const MAX_SHEETS: usize = 200;
 const CONTENT_TYPES: &str = "[Content_Types].xml";
 
 /// Elements whose text is a formula or a reference.
-const FORMULAS: [&str; 7] = [
+const FORMULAS: [&str; 11] = [
     "f",
     "formula",
     "formula1",
@@ -27,10 +27,27 @@ const FORMULAS: [&str; 7] = [
     "definedName",
     "calculatedColumnFormula",
     "totalsRowFormula",
+    // Form controls in legacy drawings.
+    "FmlaLink",
+    "FmlaRange",
+    "FmlaGroup",
+    "FmlaTxbx",
+];
+/// Attributes that hold a reference: shapes and form controls.
+const REFERENCES: [&str; 7] = [
+    "textlink",
+    "fmlaLink",
+    "fmlaRange",
+    "fmlaGroup",
+    "fmlaTxbx",
+    "linkedCell",
+    "listFillRange",
 ];
 
 const SPANNING: &str = "Birkaç sayfayı birden kapsayan bir formül bu sayfayı kullanıyor. \
                         Önce onu Excel'de düzelt.";
+const USED: &str = "Başka sayfalardaki formül, grafik veya adlar bu sayfayı kullanıyor. \
+                    Önce onları kaldır.";
 const INDIRECT: &str = "Dosyada INDIRECT ile metinden başvuru kuran formül var; sayfa adı \
                         değişince bozulabilir. Bu işlemi Excel'de yap.";
 
@@ -66,12 +83,23 @@ fn for_each_reference(
             changed = true;
         }
     }
-    if element.is("hyperlink")
-        && let Some(location) = element.attr("location")
-        && let Some(new) = edit(&location)?
-    {
-        element.set("location", new);
-        changed = true;
+    let attributes: Vec<String> = element
+        .attrs
+        .iter()
+        .map(|(key, _)| key.clone())
+        .filter(|key| {
+            REFERENCES.contains(&local(key))
+                || (element.is("hyperlink") && key == "location")
+                || (element.is("cfvo") && key == "val")
+        })
+        .collect();
+    for key in attributes {
+        if let Some(value) = element.attr(&key)
+            && let Some(new) = edit(&value)?
+        {
+            element.set(&key, new);
+            changed = true;
+        }
     }
     for child in element.elements_mut() {
         changed |= for_each_reference(child, edit)?;
@@ -79,12 +107,38 @@ fn for_each_reference(
     Ok(changed)
 }
 
-/// The sheet a pivot table reads from.
-fn pivot_source(element: &mut Element) -> Option<&mut Element> {
-    if element.is("worksheetSource") {
-        return Some(element);
+/// Applies `visit` to every place a pivot table names its source.
+fn for_each_source(element: &mut Element, visit: &mut impl FnMut(&mut Element)) {
+    if element.is("worksheetSource") || element.is("rangeSet") {
+        visit(element);
     }
-    element.elements_mut().find_map(pivot_source)
+    for child in element.elements_mut() {
+        for_each_source(child, visit);
+    }
+}
+
+/// Reads a part that may hold references. A legacy drawing that is not
+/// well-formed XML is skipped, unless it mentions `name`.
+fn referencing_part(
+    package: &mut Package,
+    part: &str,
+    name: &str,
+) -> Result<Option<Document>, ExcelError> {
+    let data = package.read(part)?;
+    match Document::parse(&data) {
+        Ok(doc) => Ok(Some(doc)),
+        Err(_) if part.to_ascii_lowercase().ends_with(".vml") => {
+            let text = String::from_utf8_lossy(&data).to_lowercase();
+            if text.contains(&name.to_lowercase()) {
+                return Err(Refused(
+                    "Dosyadaki eski tür bir çizim bu sayfaya başvuruyor olabilir. \
+                     Bu işlemi Excel'de yap.",
+                ));
+            }
+            Ok(None)
+        }
+        Err(error) => Err(error),
+    }
 }
 
 /// Every part that can be reached through relationships, not going into
@@ -219,7 +273,8 @@ impl Editor {
             is_worksheet: true,
             hidden: false,
         });
-        self.recalculate = true;
+        self.workbook_changed = true;
+        self.drop_calc_chain()?;
         self.notes.push("Yeni sayfa eklendi.".to_owned());
         Ok(())
     }
@@ -233,7 +288,9 @@ impl Editor {
             .into_iter()
             .filter(|name| {
                 let lower = name.to_lowercase();
-                lower.ends_with(".xml") && lower.starts_with("xl/") && lower != workbook
+                (lower.ends_with(".xml") || lower.ends_with(".vml"))
+                    && lower.starts_with("xl/")
+                    && lower != workbook
             })
             .collect()
     }
@@ -259,14 +316,19 @@ impl Editor {
             }
         };
         for part in self.referencing_parts() {
-            let mut doc = self.book.package.xml(&part)?;
+            let Some(mut doc) = referencing_part(&mut self.book.package, &part, &old)? else {
+                continue;
+            };
             let mut changed = for_each_reference(&mut doc.root, &mut edit)?;
-            if let Some(source) = pivot_source(&mut doc.root)
-                && source.attr("sheet").is_some_and(|s| s == old)
-            {
-                source.set("sheet", name);
-                changed = true;
-            }
+            for_each_source(&mut doc.root, &mut |source| {
+                if source
+                    .attr("sheet")
+                    .is_some_and(|s| s.to_lowercase() == old.to_lowercase())
+                {
+                    source.set("sheet", name);
+                    changed = true;
+                }
+            });
             if changed {
                 self.book.package.write(&part, doc.bytes());
             }
@@ -279,7 +341,8 @@ impl Editor {
             .ok_or(Corrupt)?
             .set("name", name);
         self.book.sheets[index].name = name.to_owned();
-        self.recalculate = true;
+        self.workbook_changed = true;
+        self.drop_calc_chain()?;
         self.notes
             .push("Sayfa adı değişti; ona başvuran formüller güncellendi.".to_owned());
         Ok(())
@@ -308,27 +371,75 @@ impl Editor {
         gone.insert(part.to_lowercase());
         gone.retain(|p| !kept.contains(p));
 
+        // Tables that disappear with the sheet, by the names formulas use.
+        let mut tables = Vec::new();
+        let mut has_views = false;
+        for part in self.book.package.names() {
+            if !gone.contains(&part.to_lowercase()) || !part.ends_with(".xml") {
+                continue;
+            }
+            let root = self.book.package.xml(&part)?.root;
+            if root.is("table") {
+                tables.extend(root.attr("name"));
+                tables.extend(root.attr("displayName"));
+            }
+            has_views |= root.is("table") || root.is("pivotTableDefinition");
+        }
+        let filtered = self.book.package.names().iter().any(|n| {
+            let n = n.to_ascii_lowercase();
+            n.starts_with("xl/slicercaches/") || n.starts_with("xl/timelinecaches/")
+        });
+        if has_views && filtered {
+            return Err(Refused(
+                "Bu sayfadaki tabloya bağlı bir dilimleyici olabilir. Sayfayı Excel'de sil.",
+            ));
+        }
+
+        let order: Vec<String> = self
+            .book
+            .sheets
+            .iter()
+            .map(|s| s.name.to_lowercase())
+            .collect();
+        let position = |sheet: &str| order.iter().position(|s| *s == sheet.to_lowercase());
         let mut edit = |text: &str| {
             if formula::builds_references(text) {
                 return Err(Refused(INDIRECT));
             }
-            match formula::rename(text, &name, &name) {
-                Renamed::Unchanged => Ok(None),
-                _ => Err(Refused(
-                    "Başka sayfalardaki formül, grafik veya adlar bu sayfayı kullanıyor. \
-                     Önce onları kaldır.",
-                )),
+            let spanned = formula::spans(text).iter().any(|(first, last)| {
+                match (position(first), position(last)) {
+                    (Some(a), Some(b)) => (a.min(b)..=a.max(b)).contains(&index),
+                    _ => false,
+                }
+            });
+            if spanned {
+                return Err(Refused(SPANNING));
             }
+            if formula::uses_name(text, &tables)
+                || !matches!(formula::rename(text, &name, &name), Renamed::Unchanged)
+            {
+                return Err(Refused(USED));
+            }
+            Ok(None)
         };
         for other in self.referencing_parts() {
             if gone.contains(&other.to_lowercase()) {
                 continue;
             }
-            let mut doc = self.book.package.xml(&other)?;
+            let Some(mut doc) = referencing_part(&mut self.book.package, &other, &name)? else {
+                continue;
+            };
             for_each_reference(&mut doc.root, &mut edit)?;
-            if pivot_source(&mut doc.root)
-                .is_some_and(|s| s.attr("sheet").is_some_and(|s| s == name))
-            {
+            let mut feeds = false;
+            for_each_source(&mut doc.root, &mut |source| {
+                feeds |= source
+                    .attr("sheet")
+                    .is_some_and(|s| s.to_lowercase() == name.to_lowercase())
+                    || source
+                        .attr("name")
+                        .is_some_and(|n| formula::uses_name(&n, &tables));
+            });
+            if feeds {
                 return Err(Refused(
                     "Bir özet tablo bu sayfadan veri alıyor. Önce onu kaldır.",
                 ));
@@ -392,7 +503,9 @@ impl Editor {
             }
         }
         self.book.rels = relationships(&mut self.book.package, &self.book.part)?;
-        self.recalculate = true;
+        // No formula may still depend on the sheet, so the stored results hold.
+        self.workbook_changed = true;
+        self.drop_calc_chain()?;
         self.notes
             .push("Sayfa, üzerindeki grafik, resim ve açıklamalarla birlikte silindi.".to_owned());
         Ok(())

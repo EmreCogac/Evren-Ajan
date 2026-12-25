@@ -135,8 +135,26 @@ impl SheetDoc {
         self.rows.get(&at.row)?.cells.get(&at.col)
     }
 
+    /// The style of a cell; one that does not exist yet takes the default of
+    /// its row or column, as in Excel.
     pub fn style(&self, at: CellRef) -> u32 {
-        self.cell(at).and_then(|c| c.number("s")).unwrap_or(0)
+        if let Some(cell) = self.cell(at) {
+            return cell.number("s").unwrap_or(0);
+        }
+        let row = self.rows.get(&at.row).map(|r| &r.element);
+        if let Some(row) = row.filter(|r| r.flag("customFormat")) {
+            return row.number("s").unwrap_or(0);
+        }
+        self.doc
+            .root
+            .child("cols")
+            .into_iter()
+            .flat_map(Element::elements)
+            .find(|e| {
+                (e.number("min").unwrap_or(0)..=e.number("max").unwrap_or(0)).contains(&at.col)
+            })
+            .and_then(|e| e.number("style"))
+            .unwrap_or(0)
     }
 
     /// The cell at `at`, created when missing.

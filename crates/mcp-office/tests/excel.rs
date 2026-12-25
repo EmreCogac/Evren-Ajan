@@ -434,3 +434,301 @@ fn writing_to_a_far_cell_stays_small() {
     let after = read(&written.bytes, "Yoklama", Some("XFD1048576"), false);
     assert_eq!(row(&after, 1_048_576), ["son"]);
 }
+
+const CHART: &str = "<c:chartSpace xmlns:c=\"urn:chart\"><c:f>'9-A Notları'!$C$3:$C$7</c:f><c:v>80</c:v></c:chartSpace>";
+/// What follows the cells of the first sheet of the rich workbook.
+const EXTRAS: &str = "<conditionalFormatting sqref=\"E3:E7\"><cfRule type=\"colorScale\" priority=\"1\"><colorScale><cfvo type=\"num\" val=\"Yoklama!$B$1\"/><cfvo type=\"max\"/></colorScale></cfRule></conditionalFormatting>\
+<dataValidations count=\"1\"><dataValidation type=\"whole\" sqref=\"C3:D7\"><formula1>0</formula1><formula2>100</formula2></dataValidation></dataValidations>\
+<drawing xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\" r:id=\"rId1\"/>\
+<legacyDrawing xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\" r:id=\"rId3\"/>\
+<extLst><ext uri=\"x\"><x14:sparklines xmlns:x14=\"urn:x14\" xmlns:xm=\"urn:xm\"><xm:f>'Yoklama'!A2:D2</xm:f></x14:sparklines></ext></extLst>";
+
+fn rels(entries: &[(&str, &str, &str)]) -> String {
+    let entries: String = entries
+        .iter()
+        .map(|(id, kind, target)| {
+            format!("<Relationship Id=\"{id}\" Type=\"{RELS}/{kind}\" Target=\"{target}\"/>")
+        })
+        .collect();
+    format!("<Relationships>{entries}</Relationships>")
+}
+
+/// The fixture with a chart, a picture, comments, validation, conditional
+/// formats, names, a table, a pivot table and a part nobody knows.
+fn rich() -> Vec<u8> {
+    let base = |name: &str| part(&fixture(), name);
+    let sheet1 =
+        base("xl/worksheets/sheet1.xml").replace("</worksheet>", &format!("{EXTRAS}</worksheet>"));
+    let sheet3 = base("xl/worksheets/sheet3.xml").replace(
+        "</worksheet>",
+        &format!("<tableParts xmlns:r=\"{RELS}\" count=\"1\"><tablePart r:id=\"rId1\"/></tableParts></worksheet>"),
+    );
+    let workbook = base("xl/workbook.xml").replace(
+        "</sheets>",
+        "</sheets><definedNames><definedName name=\"Puanlar\">'9-A Notları'!$C$3:$D$7</definedName>\
+         <definedName name=\"_xlnm.Print_Area\" localSheetId=\"2\">Yoklama!$A$1:$D$4</definedName></definedNames>\
+         <pivotCaches><pivotCache cacheId=\"1\" r:id=\"rId9\"/></pivotCaches>",
+    );
+    let book_rels = base("xl/_rels/workbook.xml.rels").replace(
+        "</Relationships>",
+        &format!("<Relationship Id=\"rId9\" Type=\"{RELS}/pivotCacheDefinition\" Target=\"pivotCache/pivotCacheDefinition1.xml\"/></Relationships>"),
+    );
+    let sheet1_rels = rels(&[
+        ("rId1", "drawing", "../drawings/drawing1.xml"),
+        ("rId2", "comments", "../comments1.xml"),
+        ("rId3", "vmlDrawing", "../drawings/vmlDrawing1.vml"),
+    ]);
+    let sheet2_rels = rels(&[("rId1", "pivotTable", "../pivotTables/pivotTable1.xml")]);
+    let sheet3_rels = rels(&[("rId1", "table", "../tables/table1.xml")]);
+    let drawing_rels = rels(&[
+        ("rId1", "chart", "../charts/chart1.xml"),
+        ("rId2", "image", "../media/image1.png"),
+    ]);
+    fixture_with(&[
+        ("xl/workbook.xml", &workbook),
+        ("xl/_rels/workbook.xml.rels", &book_rels),
+        ("xl/worksheets/sheet1.xml", &sheet1),
+        ("xl/worksheets/sheet3.xml", &sheet3),
+        ("xl/worksheets/_rels/sheet1.xml.rels", &sheet1_rels),
+        ("xl/worksheets/_rels/sheet2.xml.rels", &sheet2_rels),
+        ("xl/worksheets/_rels/sheet3.xml.rels", &sheet3_rels),
+        (
+            "xl/drawings/drawing1.xml",
+            "<wsDr><sp textlink=\"'9-A Notları'!$B$8\"/></wsDr>",
+        ),
+        ("xl/drawings/_rels/drawing1.xml.rels", &drawing_rels),
+        (
+            "xl/drawings/vmlDrawing1.vml",
+            "<xml><shape><FmlaLink>Yoklama!$A$2</FmlaLink></shape></xml>",
+        ),
+        ("xl/charts/chart1.xml", CHART),
+        ("xl/media/image1.png", "not really an image"),
+        (
+            "xl/comments1.xml",
+            "<comments><t>Yoklama!A1 notu</t></comments>",
+        ),
+        (
+            "xl/tables/table1.xml",
+            "<table id=\"1\" name=\"Nobet\" displayName=\"Nobet\" ref=\"A1:D4\"/>",
+        ),
+        (
+            "xl/pivotTables/pivotTable1.xml",
+            "<pivotTableDefinition><location ref=\"F1:G3\"/></pivotTableDefinition>",
+        ),
+        (
+            "xl/pivotCache/pivotCacheDefinition1.xml",
+            "<pivotCacheDefinition><cacheSource type=\"worksheet\"><worksheetSource ref=\"A1:D4\" sheet=\"Yoklama\"/></cacheSource></pivotCacheDefinition>",
+        ),
+        ("custom/unknown.bin", "keep me"),
+    ])
+}
+
+/// The names of the parts that differ, including added and removed ones.
+fn differing(before: &[u8], after: &[u8]) -> Vec<String> {
+    let (before, after) = (parts(before), parts(after));
+    let mut names: Vec<String> = before
+        .keys()
+        .chain(after.keys())
+        .filter(|name| before.get(*name) != after.get(*name))
+        .cloned()
+        .collect();
+    names.sort();
+    names.dedup();
+    names
+}
+
+fn rename(sheet: &str, name: &str) -> Change {
+    Change::RenameSheet {
+        sheet: sheet.to_owned(),
+        name: name.to_owned(),
+    }
+}
+
+fn delete(sheet: &str) -> Change {
+    Change::DeleteSheet {
+        sheet: sheet.to_owned(),
+    }
+}
+
+#[test]
+fn changing_cells_of_a_rich_workbook_keeps_everything_else() {
+    let original = rich();
+    let averages = (3..=7)
+        .map(|r| CellValue::Formula(format!("=AVERAGE(C{r}:D{r})")))
+        .collect();
+    let written = write(
+        &original,
+        &[
+            Change::AddColumn {
+                sheet: "9-A Notları".to_owned(),
+                header_row: 2,
+                header: "Yeni Ortalama".to_owned(),
+                values: averages,
+                number_format: Some("0.00".to_owned()),
+            },
+            Change::SetFormat {
+                sheet: "9-A Notları".to_owned(),
+                range: "A3:A7".to_owned(),
+                bold: Some(true),
+                number_format: None,
+            },
+            Change::SetColumnWidth {
+                sheet: "9-A Notları".to_owned(),
+                column: "B".to_owned(),
+                width: 30.0,
+            },
+        ],
+    )
+    .unwrap();
+    // The second sheet loses its stored SUM result; nothing else is touched.
+    assert_eq!(
+        differing(&original, &written.bytes),
+        [
+            "xl/workbook.xml",
+            "xl/worksheets/sheet1.xml",
+            "xl/worksheets/sheet2.xml",
+        ]
+    );
+    let sheet = part(&written.bytes, "xl/worksheets/sheet1.xml");
+    let before = part(&original, "xl/worksheets/sheet1.xml");
+    let tail = |xml: &str| xml.split_once("</sheetData>").unwrap().1.to_owned();
+    assert_eq!(tail(&sheet), tail(&before));
+    assert!(part(&written.bytes, "xl/workbook.xml").contains("Puanlar"));
+    let after = read(&written.bytes, "9-A Notları", Some("I3"), true);
+    assert_eq!(row(&after, 3), ["=AVERAGE(C3:D3) (hesaplanmadı)"]);
+}
+
+#[test]
+fn adding_a_sheet_keeps_stored_results() {
+    let original = rich();
+    let add = Change::AddSheet {
+        name: "Özet".to_owned(),
+    };
+    let written = write(&original, &[add]).unwrap();
+    assert_eq!(
+        differing(&original, &written.bytes),
+        [
+            "[Content_Types].xml",
+            "xl/_rels/workbook.xml.rels",
+            "xl/workbook.xml",
+            "xl/worksheets/sheet4.xml",
+        ]
+    );
+    assert!(list(&written.bytes).contains("4. Özet: boş"));
+    let after = read(&written.bytes, "9-A Notları", None, false);
+    assert_eq!(row(&after, 8)[4], "69,50");
+}
+
+#[test]
+fn renaming_a_sheet_updates_every_reference() {
+    let original = rich();
+    let written = write(&original, &[rename("9-A Notları", "Not Çizelgesi")]).unwrap();
+    assert_eq!(
+        differing(&original, &written.bytes),
+        [
+            "xl/charts/chart1.xml",
+            "xl/drawings/drawing1.xml",
+            "xl/workbook.xml",
+        ]
+    );
+    for name in [
+        "xl/charts/chart1.xml",
+        "xl/drawings/drawing1.xml",
+        "xl/workbook.xml",
+    ] {
+        let xml = part(&written.bytes, name);
+        assert!(!xml.contains("9-A Notları"), "{name}: {xml}");
+        assert!(xml.contains("Not Çizelgesi"), "{name}: {xml}");
+    }
+
+    let written = write(&original, &[rename("Yoklama", "Nöbet")]).unwrap();
+    assert_eq!(
+        differing(&original, &written.bytes),
+        [
+            "xl/drawings/vmlDrawing1.vml",
+            "xl/pivotCache/pivotCacheDefinition1.xml",
+            "xl/workbook.xml",
+            "xl/worksheets/sheet1.xml",
+        ]
+    );
+    for name in differing(&original, &written.bytes) {
+        let xml = part(&written.bytes, &name);
+        assert!(!xml.contains("Yoklama"), "{name}: {xml}");
+    }
+    // Text that only looks like a reference stays.
+    assert!(part(&written.bytes, "xl/comments1.xml").contains("Yoklama!A1 notu"));
+}
+
+#[test]
+fn deleting_a_sheet_removes_only_what_belongs_to_it() {
+    let original = rich();
+    let written = write(&original, &[delete("Devamsızlık")]).unwrap();
+    assert_eq!(
+        differing(&original, &written.bytes),
+        [
+            "[Content_Types].xml",
+            "xl/_rels/workbook.xml.rels",
+            "xl/pivotTables/pivotTable1.xml",
+            "xl/workbook.xml",
+            "xl/worksheets/_rels/sheet2.xml.rels",
+            "xl/worksheets/sheet2.xml",
+        ]
+    );
+    let after = read(&written.bytes, "9-A Notları", None, false);
+    assert_eq!(row(&after, 8)[4], "69,50");
+    // The print area of the third sheet now counts from its new position.
+    assert!(part(&written.bytes, "xl/workbook.xml").contains("localSheetId=\"1\""));
+}
+
+#[test]
+fn refuses_to_delete_a_sheet_others_depend_on() {
+    let refused = |bytes: &[u8], sheet: &str| {
+        let error = write(bytes, &[delete(sheet)]).unwrap_err();
+        assert!(matches!(error, ExcelError::Refused(_)), "{error:?}");
+    };
+    // A defined name points at it; a pivot table reads from it.
+    refused(&rich(), "9-A Notları");
+    refused(&rich(), "Yoklama");
+    // Another sheet uses its table by name.
+    let sum =
+        |formula: &str| part(&fixture(), "xl/worksheets/sheet2.xml").replace("SUM(B2:B4)", formula);
+    let table = [
+        (
+            "xl/worksheets/_rels/sheet3.xml.rels",
+            rels(&[("rId1", "table", "../tables/table1.xml")]),
+        ),
+        (
+            "xl/tables/table1.xml",
+            "<table name=\"Nobet\" displayName=\"Nobet\" ref=\"A1:D4\"/>".to_owned(),
+        ),
+        ("xl/worksheets/sheet2.xml", sum("SUM(nobet[Pazartesi])")),
+    ];
+    let table: Vec<(&str, &str)> = table.iter().map(|(n, d)| (*n, d.as_str())).collect();
+    refused(&fixture_with(&table), "Yoklama");
+    // The deleted sheet is an end, or lies between the ends, of a 3-D reference.
+    let ends = sum("SUM(Devamsızlık:Yoklama!Z1)");
+    refused(
+        &fixture_with(&[("xl/worksheets/sheet2.xml", &ends)]),
+        "Yoklama",
+    );
+    let sheet = part(&fixture(), "xl/worksheets/sheet3.xml").replace(
+        "</row></sheetData>",
+        "<c r=\"E4\"><f>SUM('9-A Notları:Yoklama'!Z1)</f></c></row></sheetData>",
+    );
+    refused(
+        &fixture_with(&[("xl/worksheets/sheet3.xml", &sheet)]),
+        "Devamsızlık",
+    );
+}
+
+#[test]
+fn a_new_cell_takes_the_format_of_its_column() {
+    let sheet = part(&fixture(), "xl/worksheets/sheet3.xml").replace(
+        "<col min=\"2\" max=\"2\"",
+        "<col style=\"4\" min=\"2\" max=\"2\"",
+    );
+    let bytes = fixture_with(&[("xl/worksheets/sheet3.xml", &sheet)]);
+    let written = write(&bytes, &[set("Yoklama", "B9", CellValue::Number(0.5))]).unwrap();
+    let after = read(&written.bytes, "Yoklama", Some("B9"), false);
+    assert_eq!(row(&after, 9), ["%50"]);
+}

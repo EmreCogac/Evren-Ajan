@@ -40,6 +40,8 @@ pub(super) fn shape_of_id(id: u32, custom: Option<&str>) -> Shape {
             date: true,
             time: true,
         },
+        5 | 6 | 37 | 38 | 41 | 42 => Shape::Fixed(0),
+        7 | 8 | 39 | 40 | 43 | 44 => Shape::Fixed(2),
         _ => BUILTIN
             .iter()
             .find(|(known, _)| *known == id)

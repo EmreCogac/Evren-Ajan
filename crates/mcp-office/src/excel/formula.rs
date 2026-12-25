@@ -269,6 +269,8 @@ pub(super) fn check(formula: &str, sheets: &[String]) -> Result<String, &'static
                     out.push_str(error);
                     continue;
                 }
+                // `(SUM)(A1)` would call a function without naming it before `(`.
+                "(" if out.trim_end().ends_with(')') => return Err(SYNTAX),
                 "(" => open.push(")"),
                 "{" => open.push("}"),
                 ")" | "}" => {
@@ -300,6 +302,45 @@ pub(super) fn builds_references(formula: &str) -> bool {
         tokens.iter().enumerate().any(|(at, t)| {
             t.text.eq_ignore_ascii_case("INDIRECT")
                 && after(&tokens, at).map(|t| t.text) == Some("(")
+        })
+    })
+}
+
+/// The first and last sheet of every reference across several sheets.
+pub(super) fn spans(formula: &str) -> Vec<(String, String)> {
+    let Some(tokens) = tokens(formula) else {
+        return Vec::new();
+    };
+    let tokens: Vec<Token> = tokens
+        .into_iter()
+        .filter(|t| t.kind != Kind::Space)
+        .collect();
+    let mut found = Vec::new();
+    for (at, token) in tokens.iter().enumerate() {
+        if !matches!(token.kind, Kind::Word | Kind::Quoted)
+            || tokens.get(at + 1).map(|t| t.text) != Some("!")
+        {
+            continue;
+        }
+        let mut names = qualifier_names(*token);
+        if names.len() == 1 && at >= 2 && tokens[at - 1].text == ":" {
+            names.splice(0..0, qualifier_names(tokens[at - 2]));
+        }
+        if let [first, .., last] = names.as_slice() {
+            found.push((first.clone(), last.clone()));
+        }
+    }
+    found
+}
+
+/// Whether a formula uses one of `names`, such as a table, ignoring case.
+pub(super) fn uses_name(formula: &str, names: &[String]) -> bool {
+    tokens(formula).is_some_and(|tokens| {
+        tokens.iter().any(|t| {
+            t.kind == Kind::Word
+                && names
+                    .iter()
+                    .any(|n| n.to_lowercase() == t.text.to_lowercase())
         })
     })
 }
@@ -419,6 +460,7 @@ mod tests {
             "=",
             "@SUM(A1)",
             "SUM(A1)#",
+            "(WEBSERVICE)(\"http://x.invalid/\")",
         ] {
             assert!(check(f, &sheets).is_err(), "{f}");
         }

@@ -182,6 +182,8 @@ pub(super) struct Editor {
     styles: Option<Styles>,
     /// Some value changed, so stored formula results are stale.
     pub recalculate: bool,
+    /// The sheet list or names changed.
+    pub workbook_changed: bool,
     pub notes: Vec<String>,
     cells_written: usize,
 }
@@ -201,6 +203,7 @@ impl Editor {
             sheets: BTreeMap::new(),
             styles,
             recalculate: false,
+            workbook_changed: false,
             notes: Vec::new(),
             cells_written: 0,
         })
@@ -535,7 +538,7 @@ impl Editor {
         }
         let part = self.book.part.clone();
         let workbook = self.book.doc.bytes();
-        if self.recalculate {
+        if self.recalculate || self.workbook_changed {
             self.book.package.write(&part, workbook);
         }
         let mut summary = format!("{} hücre yazıldı.\n", self.cells_written);
@@ -597,7 +600,7 @@ impl Editor {
 
     /// The calculation order cache goes stale with the formulas; Excel
     /// rebuilds it.
-    fn drop_calc_chain(&mut self) -> Result<(), ExcelError> {
+    pub(super) fn drop_calc_chain(&mut self) -> Result<(), ExcelError> {
         let Some(chain) = self.book.related_part("calcChain") else {
             return Ok(());
         };
