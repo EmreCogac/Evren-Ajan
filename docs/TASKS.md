@@ -559,22 +559,22 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
 
 ### Kolay
 
-- [ ] **T4.1** — Hazır skill: resmi yazı
+- [~] **T4.1** — Hazır skill: resmi yazı — Ajan: claude-code/claude-code/sonnet-5.6 · 2026-12-25
   - Yer: `skills/resmi-yazi/SKILL.md`
   - Bağımlı: T4.7
   - Bitti sayılır: Resmi Yazışma Yönetmeliği'nin güncel metni kaynak gösterilmiş ve kullanıcıyla doğrulanmış. Yükleyici hatasız okuyor; örneklerde gerçek kişisel veri yok; belge resmi ürün izlenimi vermiyor.
 
-- [ ] **T4.2** — Hazır skill: dilekçe
+- [~] **T4.2** — Hazır skill: dilekçe — Ajan: claude-code/claude-code/sonnet-5.6 · 2026-12-25
   - Yer: `skills/dilekce/SKILL.md`
   - Bağımlı: T4.7
   - Bitti sayılır: Zorunlu alanlar eksikse kullanıcıya soruluyor. Yükleyici hatasız okuyor; örneklerde gerçek kişisel veri yok; belge resmi ürün izlenimi vermiyor.
 
-- [ ] **T4.3** — Hazır skill: tutanak
+- [~] **T4.3** — Hazır skill: tutanak — Ajan: claude-code/claude-code/sonnet-5.6 · 2026-12-25
   - Yer: `skills/tutanak/SKILL.md`
   - Bağımlı: T4.7
   - Bitti sayılır: Tarih, yer, katılanlar ve imza alanları var. Yükleyici hatasız okuyor; örneklerde gerçek kişisel veri yok; belge resmi ürün izlenimi vermiyor.
 
-- [ ] **T4.4** — Hazır skill: toplantı tutanağı / karar defteri
+- [~] **T4.4** — Hazır skill: toplantı tutanağı / karar defteri — Ajan: claude-code/claude-code/sonnet-5.6 · 2026-12-25
   - Yer: `skills/toplanti-karar/SKILL.md`
   - Bağımlı: T4.7
   - Bitti sayılır: Gündem ve karar numaralandırması var. Yükleyici hatasız okuyor; örneklerde gerçek kişisel veri yok; belge resmi ürün izlenimi vermiyor.
