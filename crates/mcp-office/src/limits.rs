@@ -50,6 +50,8 @@ const MAX_PDF_STREAMS: usize = 100_000;
 const PARSER_THREAD: &str = "evren-parser";
 const PARSER_STACK: usize = 16 * 1024 * 1024;
 const MAX_PARSERS: usize = 4;
+/// Work that reads no document has its own slots, so it never waits for them.
+const MAX_LIGHT: usize = 4;
 
 /// The container format found in the content.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -741,7 +743,18 @@ pub fn run_bounded<T: Send + 'static>(
     parse: impl FnOnce() -> T + Send + 'static,
 ) -> Result<T, RunError> {
     static RUNNING: AtomicUsize = AtomicUsize::new(0);
-    run_in(&RUNNING, timeout, parse)
+    run_in(&RUNNING, MAX_PARSERS, timeout, parse)
+}
+
+/// [`run_bounded`] for work that reads no document: the server's handshake and
+/// its approval summaries. It has its own slots, so such work never waits for
+/// document parsers, and a hung call of this kind cannot take their slots.
+pub fn run_light<T: Send + 'static>(
+    timeout: Duration,
+    work: impl FnOnce() -> T + Send + 'static,
+) -> Result<T, RunError> {
+    static RUNNING: AtomicUsize = AtomicUsize::new(0);
+    run_in(&RUNNING, MAX_LIGHT, timeout, work)
 }
 
 struct Slot(&'static AtomicUsize);
@@ -754,6 +767,7 @@ impl Drop for Slot {
 
 fn run_in<T: Send + 'static>(
     running: &'static AtomicUsize,
+    max: usize,
     timeout: Duration,
     parse: impl FnOnce() -> T + Send + 'static,
 ) -> Result<T, RunError> {
@@ -767,7 +781,7 @@ fn run_in<T: Send + 'static>(
         }));
     });
 
-    if running.fetch_add(1, Ordering::SeqCst) >= MAX_PARSERS {
+    if running.fetch_add(1, Ordering::SeqCst) >= max {
         running.fetch_sub(1, Ordering::SeqCst);
         return Err(RunError::Busy);
     }
@@ -1190,20 +1204,28 @@ mod tests {
     fn run_bounded_reports_results_panics_and_timeouts() {
         static RUNNING: AtomicUsize = AtomicUsize::new(0);
         let second = Duration::from_secs(5);
-        assert_eq!(run_in(&RUNNING, second, || 7), Ok(7));
-        let panics = run_in(&RUNNING, second, || -> u8 { panic!("boom") });
+        assert_eq!(run_in(&RUNNING, MAX_PARSERS, second, || 7), Ok(7));
+        let panics = run_in(&RUNNING, MAX_PARSERS, second, || -> u8 { panic!("boom") });
         assert_eq!(panics, Err(RunError::Failed));
 
         let mut releases = Vec::new();
         for _ in 0..MAX_PARSERS {
             let (release, wait) = mpsc::channel::<()>();
             releases.push(release);
-            let hung = run_in(&RUNNING, Duration::from_millis(10), move || {
-                let _ = wait.recv();
-            });
+            let hung = run_in(
+                &RUNNING,
+                MAX_PARSERS,
+                Duration::from_millis(10),
+                move || {
+                    let _ = wait.recv();
+                },
+            );
             assert_eq!(hung, Err(RunError::TimedOut));
         }
-        assert_eq!(run_in(&RUNNING, second, || 1), Err(RunError::Busy));
+        assert_eq!(
+            run_in(&RUNNING, MAX_PARSERS, second, || 1),
+            Err(RunError::Busy)
+        );
 
         drop(releases);
         let started = Instant::now();
@@ -1211,6 +1233,46 @@ mod tests {
             assert!(started.elapsed() < second);
             thread::yield_now();
         }
-        assert_eq!(run_bounded(second, || 2), Ok(2));
+        assert_eq!(run_in(&RUNNING, MAX_PARSERS, second, || 2), Ok(2));
+    }
+
+    #[test]
+    fn light_work_has_slots_of_its_own() {
+        static PARSERS: AtomicUsize = AtomicUsize::new(0);
+        static LIGHT: AtomicUsize = AtomicUsize::new(0);
+        let second = Duration::from_secs(5);
+        let mut releases = Vec::new();
+        for _ in 0..MAX_PARSERS {
+            let (release, wait) = mpsc::channel::<()>();
+            releases.push(release);
+            let hung = run_in(
+                &PARSERS,
+                MAX_PARSERS,
+                Duration::from_millis(10),
+                move || {
+                    let _ = wait.recv();
+                },
+            );
+            assert_eq!(hung, Err(RunError::TimedOut));
+        }
+        assert_eq!(
+            run_in(&PARSERS, MAX_PARSERS, second, || 1),
+            Err(RunError::Busy)
+        );
+        // Full parser slots leave the light ones free, and the light ones stop
+        // at their own limit.
+        assert_eq!(run_in(&LIGHT, MAX_LIGHT, second, || 2), Ok(2));
+        let mut light_holds = Vec::new();
+        for _ in 0..MAX_LIGHT {
+            let (release, wait) = mpsc::channel::<()>();
+            light_holds.push(release);
+            let hung = run_in(&LIGHT, MAX_LIGHT, Duration::from_millis(10), move || {
+                let _ = wait.recv();
+            });
+            assert_eq!(hung, Err(RunError::TimedOut));
+        }
+        assert_eq!(run_in(&LIGHT, MAX_LIGHT, second, || 3), Err(RunError::Busy));
+        drop(light_holds);
+        drop(releases);
     }
 }
