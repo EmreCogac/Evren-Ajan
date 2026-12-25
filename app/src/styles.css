@@ -324,6 +324,6 @@ details.help {
   margin-top: var(--space-2);
 }
 
-.quota {
-  line-height: 2.75rem;
+.status-bar .quota {
+  padding-block: 0.6rem;
 }

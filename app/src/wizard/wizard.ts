@@ -210,19 +210,16 @@ export function createWizard(
         error,
         progress,
       );
-      let sending = false;
       const submit = button(
         doc,
         text.submit,
         () => {
-          if (sending) return;
           if (!box.checked) {
             error.textContent = text.needed;
             box.setAttribute("aria-describedby", error.id);
             box.focus();
             return;
           }
-          sending = true;
           error.textContent = "";
           progress.textContent = text.sending;
           return bridge.termsAccept(current.version).then(
@@ -230,7 +227,6 @@ export function createWizard(
               if (mine === screen) afterTerms();
             },
             (failure) => {
-              sending = false;
               if (mine !== screen) return;
               progress.textContent = "";
               if (code(failure) === "terms_required") go("terms", undefined, true);
