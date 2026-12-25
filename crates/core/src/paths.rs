@@ -780,7 +780,7 @@ fn is_forbidden_char(c: char) -> bool {
 /// Windows treats `NUL.txt` and `nul .tar.gz` as the NUL device, so only the
 /// part before the first dot counts. Full Unicode uppercasing may refuse a
 /// few more exotic spellings than Windows would; that is the safe direction.
-fn is_reserved_device_name(name: &str) -> bool {
+pub(crate) fn is_reserved_device_name(name: &str) -> bool {
     let stem = name
         .split('.')
         .next()
