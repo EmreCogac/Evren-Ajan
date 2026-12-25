@@ -309,64 +309,64 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
 
 ### Kolay
 
-- [~] **T2.1** — TC kimlik no bulucu (sağlama algoritmasıyla) — Ajan: claude-code/haiku-5.5 · 2026-12-25
+- [x] **T2.1** — TC kimlik no bulucu (sağlama algoritmasıyla) — Ajan: claude-code/haiku-5.5 · 2026-12-25 · 6435490
   - Yer: `crates/masking/src/tckn.rs`
   - Bağımlı: T1.29
   - Bitti sayılır: Geçerli numaralar bulunuyor, sağlaması tutmayanlar atlanıyor; yalnızca üretilmiş sahte veriyle testli.
 
-- [~] **T2.2** — IBAN bulucu (mod-97) — Ajan: claude-code/haiku-5.5 · 2026-12-25
+- [x] **T2.2** — IBAN bulucu (mod-97) — Ajan: claude-code/haiku-5.5 · 2026-12-25 · d381b15
   - Yer: `crates/masking/src/iban.rs`
   - Bağımlı: T1.29
   - Bitti sayılır: Boşluklu ve bitişik yazım testli; mod-97 tutmayan dizi eşleşmiyor.
 
-- [~] **T2.3** — Telefon numarası bulucu — Ajan: claude-code/haiku-5.5 · 2026-12-25
+- [x] **T2.3** — Telefon numarası bulucu — Ajan: claude-code/haiku-5.5 · 2026-12-25 · 4f4ff05
   - Yer: `crates/masking/src/phone.rs`
   - Bağımlı: T1.29
   - Bitti sayılır: Yaygın Türkiye yazımları testli; TC kimlik no ve tutarlar telefon sanılmıyor.
 
-- [~] **T2.4** — E-posta bulucu — Ajan: claude-code/haiku-5.5 · 2026-12-25
+- [x] **T2.4** — E-posta bulucu — Ajan: claude-code/haiku-5.5 · 2026-12-25 · cf12707
   - Yer: `crates/masking/src/email.rs`
   - Bağımlı: T1.29
   - Bitti sayılır: Türkçe metin içinde noktalama ile biten adresler testli.
 
 ### Normal
 
-- [~] **T2.5** — Sahte verili örnek ofis dosyaları (xlsx, ods, docx, pdf) — Ajan: claude-code/sonnet-5.6 · 2026-12-25
+- [x] **T2.5** — Sahte verili örnek ofis dosyaları (xlsx, ods, docx, pdf) — Ajan: claude-code/sonnet-5.6 · 2026-12-25 · 5e776b7
   - Yer: `crates/mcp-office/tests/fixtures/`
   - Bağımlı: T1.29
   - Bitti sayılır: Dosyalarda gerçek kişisel veri yok; Türkçe karakter, formül ve çok sayfa örnekleri var; bir test hepsini buluyor.
 
-- [~] **T2.6** — Excel okuma (`calamine`) — Ajan: claude-code/sonnet-5.6 · 2026-12-25
+- [x] **T2.6** — Excel okuma (`calamine`) — Ajan: claude-code/sonnet-5.6 · 2026-12-25 · 577d03c
   - Yer: `crates/mcp-office/src/excel/read.rs`
   - Bağımlı: T2.5, T2.18
   - Bitti sayılır: Sayfa listesi ve hücre aralığı okunuyor; büyük dosya sınırlı çıktı veriyor; testli.
 
-- [~] **T2.7** — Excel yazma: hücre ve yeni sütun (`umya-spreadsheet`) — Ajan: claude-code/sonnet-5.6 · 2026-12-25
+- [x] **T2.7** — Excel yazma: hücre ve yeni sütun (`umya-spreadsheet`) — Ajan: claude-code/sonnet-5.6 · 2026-12-25 · 577d03c
   - Yer: `crates/mcp-office/src/excel/write.rs`
   - Bağımlı: T2.6
   - Bitti sayılır: Onay seviyesi "yazma"; yazmadan önce anlık görüntü; dokunulmayan hücre, biçim ve sayfalar korunuyor; testli.
 
-- [~] **T2.8** — Excel formül, biçim ve sayfa işlemleri — Ajan: claude-code/sonnet-5.6 · 2026-12-25
+- [x] **T2.8** — Excel formül, biçim ve sayfa işlemleri — Ajan: claude-code/sonnet-5.6 · 2026-12-25 · 577d03c
   - Yer: `crates/mcp-office/src/excel/`
   - Bağımlı: T2.7
   - Bitti sayılır: Formül yazma, temel biçim, sayfa ekleme / adlandırma / silme onaylı çalışıyor; testli.
 
-- [~] **T2.9** — `.ods` okuma ve yazma — Ajan: claude-code/sonnet-5.6 · 2026-12-25
+- [x] **T2.9** — `.ods` okuma ve yazma — Ajan: claude-code/sonnet-5.6 · 2026-12-25 · c816821
   - Yer: `crates/mcp-office/src/ods.rs`
   - Bağımlı: T2.5, T2.18
   - Bitti sayılır: LibreOffice örneği okunup yazılıyor; kaybolabilecek özellik varsa kullanıcı uyarılıyor; testli.
 
-- [~] **T2.10** — Word okuma (`docx-rs`) — Ajan: claude-code/sonnet-5.6 · 2026-12-25
+- [x] **T2.10** — Word okuma (`docx-rs`) — Ajan: claude-code/sonnet-5.6 · 2026-12-25 · c6fb3b2
   - Yer: `crates/mcp-office/src/word/read.rs`
   - Bağımlı: T2.5, T2.18
   - Bitti sayılır: Paragraf, başlık ve tablo metni okunuyor; testli.
 
-- [~] **T2.11** — Word oluşturma ve düzenleme — Ajan: claude-code/sonnet-5.6 · 2026-12-25
+- [x] **T2.11** — Word oluşturma ve düzenleme — Ajan: claude-code/sonnet-5.6 · 2026-12-25 · c6fb3b2
   - Yer: `crates/mcp-office/src/word/write.rs`
   - Bağımlı: T2.10
   - Bitti sayılır: Onay ve anlık görüntü var; Türkçe karakter ve tablo testli; korunamayan içerik varsa özgün dosyanın üzerine yazılmıyor.
 
-- [~] **T2.12** — PDF metin çıkarma — Ajan: claude-code/sonnet-5.6 · 2026-12-25
+- [x] **T2.12** — PDF metin çıkarma — Ajan: claude-code/sonnet-5.6 · 2026-12-25 · 14dd977
   - Yer: `crates/mcp-office/src/pdf.rs`
   - Bağımlı: T2.5, T2.18
   - Bitti sayılır: Metinli PDF okunuyor; taranmış PDF ayırt ediliyor; hiçbir ağ çağrısı yok; testli.
@@ -378,17 +378,17 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
 
 ### Orta
 
-- [~] **T2.13** — Maskeleme motoru: maskele ve yanıtta geri çöz — Ajan: claude-code/sonnet-5.6 · 2026-12-25
+- [x] **T2.13** — Maskeleme motoru: maskele ve yanıtta geri çöz — Ajan: claude-code/sonnet-5.6 · 2026-12-25 · c4099ab
   - Yer: `crates/masking/src/engine.rs`
   - Bağımlı: T2.1, T2.2, T2.3, T2.4
   - Bitti sayılır: Aynı değer aynı yer tutucuyu alıyor; akışta bölünmüş yer tutucu çözülüyor; eşleme tablosu loglanmıyor ve düz metin saklanmıyor; testli.
 
-- [~] **T2.14** — Maskelemenin yönetici politikasıyla açılıp kapatılması — Ajan: claude-code/sonnet-5.6 · 2026-12-25
+- [x] **T2.14** — Maskelemenin yönetici politikasıyla açılıp kapatılması — Ajan: claude-code/sonnet-5.6 · 2026-12-25 · e4bdd00
   - Yer: `crates/policy/src/config.rs`, `crates/masking`
   - Bağımlı: T2.13
   - Bitti sayılır: Varsayılan açık; yönetici kilidi kazanıyor; bozuk ayarda açık kalıyor; testli.
 
-- [~] **T2.15** — Modele giden tüm metinleri maskeleme katmanından geçirme — Ajan: claude-code/sonnet-5.6 · 2026-12-25
+- [x] **T2.15** — Modele giden tüm metinleri maskeleme katmanından geçirme — Ajan: claude-code/sonnet-5.6 · 2026-12-25 · 9b01f74
   - Yer: `crates/core`, `crates/masking`
   - Bağımlı: T2.13, T2.14
   - Bitti sayılır: Kullanıcı mesajı, araç sonucu ve geçmiş maskeli gidiyor; araç argümanları dosyaya yazılmadan çözülüyor; giden istek gövdesi `wiremock` ile denetleniyor.
@@ -403,7 +403,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T2.15, T2.16
   - Bitti sayılır: Dış MCP sunucusu eklenemiyor; onay ve denetim kaydı uygulanıyor; sunucu hatası ajanı çökertmiyor; testli.
 
-- [~] **T2.18** — Güvenilmeyen dosyalara karşı sınırlar — Ajan: claude-code/sonnet-5.6 · 2026-12-25
+- [x] **T2.18** — Güvenilmeyen dosyalara karşı sınırlar — Ajan: claude-code/sonnet-5.6 · 2026-12-25 · 93745c1
   - Yer: `crates/mcp-office/src/limits.rs`
   - Bağımlı: T1.29
   - Bitti sayılır: Boyut ve açılmış boyut sınırı (zip bombası), XML dış varlıkları kapalı, makrolar asla çalıştırılmıyor; kötü örneklerle testli.
@@ -413,12 +413,12 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T2.12, T2.15
   - Bitti sayılır: Görüntü maskelenemediği için her gönderimde açık uyarı ve onay; yalnızca base64 data URI; `policy` istemcisi; `wiremock` ile testli.
 
-- [~] **T2.21** — Şifreli hafıza deposu — Ajan: claude-code/sonnet-5.6 · 2026-12-25
+- [x] **T2.21** — Şifreli hafıza deposu — Ajan: claude-code/sonnet-5.6 · 2026-12-25 · 73e7d36
   - Yer: `crates/core/src/memory/`
   - Bağımlı: T1.26, T1.29
   - Bitti sayılır: Hafıza çalışma klasörünün dışında, uygulama veri klasöründe; bölümler: hakkımda, kurallar, son oturum, açık işler, serbest notlar. Şifreleme T1.26 ile aynı yöntem, anahtar anahtar zincirinde ve geçmiş anahtarından ayrı (T1.36); eski dosya geri konursa silinen kayıt geri gelebileceği belgelenmiş; diskte düz metin yok (testle doğrulanmış); anahtar zinciri yoksa düz dosyaya düşülmüyor. Kurcalanmış kayıt reddediliyor; boyut sınırı var; tümü silinebiliyor; testli.
 
-- [~] **T2.24** — Hafızayı açma/kapama ve yönetici kilidi — Ajan: claude-code/sonnet-5.6 · 2026-12-25
+- [x] **T2.24** — Hafızayı açma/kapama ve yönetici kilidi — Ajan: claude-code/sonnet-5.6 · 2026-12-25 · e4bdd00
   - Yer: `crates/policy/src/config.rs`
   - Bağımlı: T2.21
   - Bitti sayılır: Varsayılan kapalı; yalnızca kullanıcı açıkça açarsa etkin; `policy.toml` yönetici kilidi her zaman kazanıyor; bozuk ayarda kapalı kalıyor; testli.
@@ -428,11 +428,11 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T2.13, T2.21, T2.24
   - Bitti sayılır: Okuma ve arama otomatik; kaydetme, değiştirme, silme onaylı ve yazılacak metin onayda tam gösteriliyor. TC kimlik no, IBAN ve API anahtarı (`evren_llm_` / `evren_plt_` öneki dahil) içeren kayıt reddediliyor. Araçlar yalnızca hafıza deposuna erişiyor. Arama Türkçe büyük/küçük harfi (İ/ı) doğru eşliyor. Denetim kaydında içerik yok; testli.
 
-- [ ] **T2.26** — Resmi yazı için Word aracının eksikleri
+- [~] **T2.26** — Resmi yazı için Word aracının eksikleri — Ajan: claude-code/sonnet-5.6 · 2026-12-25
   - Yer: `crates/mcp-office/src/word/`
   - Bağımlı: T2.11
   - Not: T4.1–T4.4 yazılırken bulundu.
-  - Bitti sayılır: Kenar boşluğu seçilebiliyor (yönetmelik 1,5 cm); paragraf arası boşluk kapatılabiliyor; sayfa numarası ve kenarlıksız imza tablosu var; var olan tabloya satır, belgeye tablo eklenebiliyor. Belgenin kalanı korunuyor; testli.
+  - Bitti sayılır: Kenar boşluğu seçilebiliyor (yönetmelik 1,5 cm); paragraf arası boşluk kapatılabiliyor; sayfa numarası ve kenarlıksız imza tablosu var; var olan tabloya satır, belgeye tablo eklenebiliyor. LibreOffice'in iki parçada sakladığı aynı üst bilgi birlikte değişiyor. Belgenin kalanı korunuyor; testli.
 
 - [~] **T2.27** — Kullanıcının kendi gizleme listesi (ad, okul adı gibi) — Ajan: claude-code/sonnet-5.6 · 2026-12-25
   - Yer: `crates/masking/`, `crates/core/src/masked.rs`
@@ -461,7 +461,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T3.12
   - Bitti sayılır: Görünen tüm metinler tek dosyadan geliyor; sade, suçlamayan dil; resmiyet izlenimi yok.
 
-- [ ] **T3.2** — Güvenli Mod rozeti bileşeni
+- [~] **T3.2** — Güvenli Mod rozeti bileşeni — Ajan: claude-code/sonnet-5.6 · 2026-12-25
   - Yer: `app/src/components/`
   - Bağımlı: T3.13
   - Bitti sayılır: Rozet gerçek çekirdek modunu gösteriyor; kapatılamıyor; testli.
@@ -508,7 +508,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T3.13, T3.16
   - Bitti sayılır: Yanıt akarak görünüyor; durdurma çalışıyor; testli.
 
-- [ ] **T3.10** — Durum çubuğu: kalan kota, kredi, yoğun saat uyarısı
+- [~] **T3.10** — Durum çubuğu: kalan kota, kredi, yoğun saat uyarısı — Ajan: claude-code/sonnet-5.6 · 2026-12-25
   - Yer: `app/src/status/`
   - Bağımlı: T3.2, T3.13
   - Bitti sayılır: Kota başlıktan güncelleniyor; veri kaynağı belli olmayan bilgi gösterilmiyor (bkz. Ö7); testli.
@@ -530,7 +530,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
 
 ### Orta
 
-- [~] **T3.12** — Tauri iskeleti ve güvenli yapılandırma — Ajan: claude-code/sonnet-5.6 · 2026-12-25
+- [x] **T3.12** — Tauri iskeleti ve güvenli yapılandırma — Ajan: claude-code/sonnet-5.6 · 2026-12-25 · 2d8cff5
   - Yer: `app/`, `Cargo.toml`
   - Bağımlı: T2.20
   - Bitti sayılır: Sıkı CSP; uzak içerik yok; en az yetki; Tauri HTTP, shell ve updater eklentileri yok; Windows ve Linux'ta açılıyor.
@@ -581,32 +581,32 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
 
 ### Kolay
 
-- [~] **T4.1** — Hazır skill: resmi yazı — Ajan: claude-code/sonnet-5.6 · 2026-12-25
+- [x] **T4.1** — Hazır skill: resmi yazı — Ajan: claude-code/sonnet-5.6 · 2026-12-25 · 48e11a5
   - Yer: `skills/resmi-yazi/SKILL.md`
   - Bağımlı: T4.7
   - Bitti sayılır: Resmi Yazışma Yönetmeliği'nin güncel metni kaynak gösterilmiş ve kullanıcıyla doğrulanmış. Yükleyici hatasız okuyor; örneklerde gerçek kişisel veri yok; belge resmi ürün izlenimi vermiyor.
 
-- [~] **T4.2** — Hazır skill: dilekçe — Ajan: claude-code/sonnet-5.6 · 2026-12-25
+- [x] **T4.2** — Hazır skill: dilekçe — Ajan: claude-code/sonnet-5.6 · 2026-12-25 · 48e11a5
   - Yer: `skills/dilekce/SKILL.md`
   - Bağımlı: T4.7
   - Bitti sayılır: Zorunlu alanlar eksikse kullanıcıya soruluyor. Yükleyici hatasız okuyor; örneklerde gerçek kişisel veri yok; belge resmi ürün izlenimi vermiyor.
 
-- [~] **T4.3** — Hazır skill: tutanak — Ajan: claude-code/sonnet-5.6 · 2026-12-25
+- [x] **T4.3** — Hazır skill: tutanak — Ajan: claude-code/sonnet-5.6 · 2026-12-25 · 48e11a5
   - Yer: `skills/tutanak/SKILL.md`
   - Bağımlı: T4.7
   - Bitti sayılır: Tarih, yer, katılanlar ve imza alanları var. Yükleyici hatasız okuyor; örneklerde gerçek kişisel veri yok; belge resmi ürün izlenimi vermiyor.
 
-- [~] **T4.4** — Hazır skill: toplantı tutanağı / karar defteri — Ajan: claude-code/sonnet-5.6 · 2026-12-25
+- [x] **T4.4** — Hazır skill: toplantı tutanağı / karar defteri — Ajan: claude-code/sonnet-5.6 · 2026-12-25 · 48e11a5
   - Yer: `skills/toplanti-karar/SKILL.md`
   - Bağımlı: T4.7
   - Bitti sayılır: Gündem ve karar numaralandırması var. Yükleyici hatasız okuyor; örneklerde gerçek kişisel veri yok; belge resmi ürün izlenimi vermiyor.
 
-- [~] **T4.5** — Hazır skill: not çizelgesi ve sınıf listeleri — Ajan: claude-code/sonnet-5.6 · 2026-12-25
+- [x] **T4.5** — Hazır skill: not çizelgesi ve sınıf listeleri — Ajan: claude-code/sonnet-5.6 · 2026-12-25 · c394240
   - Yer: `skills/not-cizelgesi/SKILL.md`
   - Bağımlı: T4.7
   - Bitti sayılır: Ofis araçlarıyla örnek çizelge üretilebiliyor. Yükleyici hatasız okuyor; örneklerde gerçek kişisel veri yok; belge resmi ürün izlenimi vermiyor.
 
-- [~] **T4.6** — Hazır skill: BEP hazırlama — Ajan: claude-code/sonnet-5.6 · 2026-12-25
+- [x] **T4.6** — Hazır skill: BEP hazırlama — Ajan: claude-code/sonnet-5.6 · 2026-12-25 · c394240
   - Yer: `skills/bep/SKILL.md`
   - Bağımlı: T4.7
   - Bitti sayılır: Özel nitelikli veri uyarısı var (bkz. Ö9). Yükleyici hatasız okuyor; örneklerde gerçek kişisel veri yok; belge resmi ürün izlenimi vermiyor.
@@ -618,7 +618,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
 
 ### Normal
 
-- [~] **T4.7** — `SKILL.md` ayrıştırıcı (OpenCode / Claude uyumlu üst bilgi) — Ajan: claude-code/sonnet-5.6 · 2026-12-25
+- [x] **T4.7** — `SKILL.md` ayrıştırıcı (OpenCode / Claude uyumlu üst bilgi) — Ajan: claude-code/sonnet-5.6 · 2026-12-25 · e55bfa8
   - Yer: `crates/core/src/skills/parse.rs`
   - Bağımlı: T3.19
   - Bitti sayılır: Geçerli, eksik ve bozuk dosyalar testli; bilinmeyen alanlar hata vermiyor.
@@ -630,7 +630,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
 
 ### Orta
 
-- [~] **T4.9** — Skill keşfi ve güvenli yükleme (yalnızca yerel klasörler) — Ajan: claude-code/sonnet-5.6 · 2026-12-25
+- [x] **T4.9** — Skill keşfi ve güvenli yükleme (yalnızca yerel klasörler) — Ajan: claude-code/sonnet-5.6 · 2026-12-25 · e55bfa8
   - Yer: `crates/core/src/skills/`
   - Bağımlı: T4.7
   - Bitti sayılır: URL kaynağı yok; klasör dışı yol ve sembolik bağlantı reddediliyor; boyut sınırı var; testli.
