@@ -147,6 +147,7 @@ fn an_official_letter_has_the_chosen_layout() {
         r#"<w:pPr><w:ind w:firstLine="708"/><w:jc w:val="both"/></w:pPr>"#,
         r#"<w:top w:val="nil"/>"#,
         r#"<w:insideV w:val="nil"/>"#,
+        r#"<w:tblCellMar><w:left w:w="0" w:type="dxa"/>"#,
         // 10206 twips of text width, split three to one.
         r#"<w:gridCol w:w="7654"/><w:gridCol w:w="2551"/>"#,
         r#"<w:jc w:val="center"/></w:pPr><w:r><w:t xml:space="preserve">Ali ÖRNEK</w:t><w:br/>"#,

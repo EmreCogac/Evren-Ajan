@@ -242,7 +242,14 @@ pub(super) fn table(out: &mut String, table: &Table, width: usize) {
     for side in ["top", "left", "bottom", "right", "insideH", "insideV"] {
         let _ = write!(out, "<w:{side} {line}/>");
     }
-    out.push_str("</w:tblBorders></w:tblPr><w:tblGrid>");
+    out.push_str("</w:tblBorders>");
+    if !table.borders {
+        // Without lines the text lines up with the paragraphs around it.
+        out.push_str(
+            r#"<w:tblCellMar><w:left w:w="0" w:type="dxa"/><w:right w:w="0" w:type="dxa"/></w:tblCellMar>"#,
+        );
+    }
+    out.push_str("</w:tblPr><w:tblGrid>");
     for width in &widths {
         let _ = write!(out, r#"<w:gridCol w:w="{width}"/>"#);
     }
