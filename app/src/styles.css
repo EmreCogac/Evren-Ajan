@@ -401,3 +401,8 @@ textarea[aria-invalid="true"] {
 [tabindex="-1"]:focus {
   outline: none;
 }
+
+.switch,
+.preview {
+  margin-bottom: var(--space-3);
+}

@@ -26,7 +26,7 @@ export function privacySection({ doc, bridge, status, setStatus }: Section): [st
       remove.setAttribute("aria-label", text.removeNamed(spell(entry)));
       return el(doc, "li", { class: "row" }, el(doc, "span", {}, spell(entry)), remove);
     });
-    list.replaceChildren(el(doc, "p", { class: "hint" }, text.count(entries.length)), el(doc, "ul", {}, ...items));
+    list.replaceChildren(el(doc, "p", { class: "hint" }, text.count(entries.length)), el(doc, "ul", { class: "records" }, ...items));
   };
   const refresh = () => load(doc, list, () => bridge.hideList(), render);
 
