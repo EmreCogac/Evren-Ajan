@@ -181,7 +181,12 @@ impl ToolRegistry {
         response_timeout: Duration,
     ) -> Result<ToolOutput, ToolError> {
         let registered = self.get(name)?;
-        let target = clean_target(target).ok_or(ToolError::InvalidArguments)?;
+        let mut target = clean_target(target).ok_or(ToolError::InvalidArguments)?;
+        if registered.approval_level != ApprovalLevel::Read
+            && let Some(summary) = registered.tool.change_summary(arguments)?
+        {
+            target = format!("{target} — {summary}");
+        }
 
         check_approval(
             ApprovalRequest {

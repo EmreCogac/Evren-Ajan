@@ -57,5 +57,12 @@ pub trait Tool: Send + Sync {
         Ok(self.name().to_owned())
     }
 
+    /// What a call would change, added to the target in the approval question
+    /// only, never to the audit log. It may quote the values to be written, so
+    /// it must be complete and already safe to show. An error stops the call.
+    fn change_summary(&self, _arguments: &Value) -> Result<Option<String>, ToolError> {
+        Ok(None)
+    }
+
     fn execute<'a>(&'a self, arguments: &'a Value) -> ToolFuture<'a>;
 }

@@ -8,13 +8,14 @@ use serde_json::Value;
 
 use crate::{paths::Workspace, tool::ToolError};
 
+pub mod memory;
 pub mod read;
 pub mod write;
 
 /// Logged in place of a path that the workspace rules refused, so that nothing
 /// the model made up reaches the log.
 const REFUSED_TARGET: &str = "(reddedilen yol)";
-const AUDIT_FAILED: &str = "İşlem kaydı yazılamadığı için işlem yapılmadı.";
+pub(crate) const AUDIT_FAILED: &str = "İşlem kaydı yazılamadığı için işlem yapılmadı.";
 
 /// What every file tool shares.
 #[derive(Clone)]
