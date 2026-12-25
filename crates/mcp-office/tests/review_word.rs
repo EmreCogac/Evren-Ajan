@@ -129,6 +129,18 @@ fn list_numbers_are_the_ones_word_shows() {
 }
 
 #[test]
+fn an_absurd_list_pattern_is_cut() {
+    let pattern = "x".repeat(100_000);
+    let xml = format!(
+        "<w:numbering {NS}><w:abstractNum w:abstractNumId=\"0\"><w:lvl w:ilvl=\"0\">\
+         <w:numFmt w:val=\"decimal\"/><w:lvlText w:val=\"{pattern}\"/></w:lvl></w:abstractNum>\
+         <w:num w:numId=\"1\"><w:abstractNumId w:val=\"0\"/></w:num></w:numbering>"
+    );
+    let bytes = document(&item(1, 0, "bir"), &[("numbering", "numbering.xml", xml)]);
+    assert!(text_of(&bytes).chars().count() < 200);
+}
+
+#[test]
 fn footnotes_marked_as_normal_are_read() {
     let notes = format!(
         "<w:footnotes {NS}><w:footnote w:type=\"separator\" w:id=\"0\"><w:p/></w:footnote>\

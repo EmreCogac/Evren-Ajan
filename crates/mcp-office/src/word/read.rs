@@ -270,7 +270,12 @@ fn level(e: &Element) -> Option<(usize, Level)> {
     let index: usize = e.attr("w:ilvl")?.parse().ok()?;
     let value = |name| e.child(name).and_then(Element::val);
     let format = value("w:numFmt").unwrap_or("decimal").to_owned();
-    let text = value("w:lvlText").map_or_else(|| format!("%{}.", index + 1), str::to_owned);
+    // Real patterns are a few characters; a huge one would be repeated on
+    // every item.
+    let text = value("w:lvlText").map_or_else(
+        || format!("%{}.", index + 1),
+        |text| text.chars().take(64).collect(),
+    );
     let start = number(e.child("w:start")).unwrap_or(1);
     let level = Level {
         format,
@@ -475,11 +480,11 @@ impl Context {
             _ => definition.start,
         });
         let mut text = definition.text.clone();
-        for index in 0..=level {
+        for (index, counter) in counters.iter().enumerate() {
             let Some(shown) = list.levels.get(&index) else {
                 continue;
             };
-            let value = counters[index].unwrap_or(shown.start);
+            let value = counter.unwrap_or(shown.start);
             text = text.replace(&format!("%{}", index + 1), &numeral(value, &shown.format));
         }
         if !text.is_empty() {

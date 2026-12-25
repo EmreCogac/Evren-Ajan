@@ -148,7 +148,7 @@ fn unfinished_formulas_are_refused() {
         let result = change(&bytes, set("B1", CellValue::Formula(formula.into())));
         assert!(result.is_err(), "{formula}");
     }
-    for formula in ["-A1", "+A1", "A1%", "SUM(A1,)"] {
+    for formula in ["-A1", "+A1", "A1%", "SUM(A1,)", "#REF!", "IF(A1,1,#DIV/0!)"] {
         change(&bytes, set("B1", CellValue::Formula(formula.into()))).unwrap();
     }
 }

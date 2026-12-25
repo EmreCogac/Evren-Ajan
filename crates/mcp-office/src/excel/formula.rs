@@ -229,6 +229,8 @@ pub(super) fn check(formula: &str, sheets: &[String]) -> Result<String, &'static
         || meaningful
             .next_back()
             .is_some_and(|t| binary(t) || matches!(t.text, "+" | "-" | ":" | "!"))
+            // Error values such as `#REF!` end in an operator character.
+            && !ERRORS.iter().any(|e| formula.trim_end().ends_with(e))
     {
         return Err(SYNTAX);
     }
