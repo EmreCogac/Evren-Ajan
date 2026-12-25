@@ -1,0 +1,197 @@
+//! Guards over the real configuration. A failure here means the change widens
+//! what the app can do: that needs a security review, not a quick test update.
+
+use std::fs;
+use std::path::PathBuf;
+
+use serde_json::{Value, json};
+
+const CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self'; \
+                   connect-src ipc: http://ipc.localhost; base-uri 'none'; \
+                   form-action 'none'; frame-ancestors 'none'";
+
+fn read(path: &str) -> String {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(path);
+    fs::read_to_string(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()))
+}
+
+fn read_json(path: &str) -> Value {
+    serde_json::from_str(&read(path)).unwrap()
+}
+
+fn keys(value: &Value) -> Vec<&str> {
+    let mut keys: Vec<_> = value
+        .as_object()
+        .expect("an object")
+        .keys()
+        .map(String::as_str)
+        .collect();
+    keys.sort_unstable();
+    keys
+}
+
+fn names_in(folder: &str) -> Vec<String> {
+    let folder = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(folder);
+    let mut names: Vec<_> = fs::read_dir(folder)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .collect();
+    names.sort_unstable();
+    names
+}
+
+#[test]
+fn there_is_only_one_configuration_file() {
+    // Platform files such as `tauri.linux.conf.json` are merged into the main one.
+    let configs: Vec<_> = names_in(".")
+        .into_iter()
+        .filter(|name| name.to_lowercase().starts_with("tauri"))
+        .collect();
+    assert_eq!(configs, ["tauri.conf.json"]);
+}
+
+#[test]
+fn security_settings_are_strict() {
+    let config = read_json("tauri.conf.json");
+    assert_eq!(
+        keys(&config),
+        [
+            "app",
+            "build",
+            "bundle",
+            "identifier",
+            "productName",
+            "version"
+        ],
+        "a `plugins` section is not allowed"
+    );
+    assert_eq!(config["build"], json!({ "frontendDist": "../dist" }));
+    assert_eq!(
+        keys(&config["app"]),
+        ["security", "windows", "withGlobalTauri"]
+    );
+    assert_eq!(config["app"]["withGlobalTauri"], false);
+    assert_eq!(
+        config["app"]["security"],
+        json!({
+            "csp": CSP,
+            "freezePrototype": true,
+            "assetProtocol": { "enable": false },
+            "capabilities": ["main"],
+        })
+    );
+}
+
+#[test]
+fn the_single_window_is_created_by_the_guarded_code() {
+    let config = read_json("tauri.conf.json");
+    let windows = config["app"]["windows"].as_array().unwrap();
+    assert_eq!(windows.len(), 1);
+    assert_eq!(
+        keys(&windows[0]),
+        [
+            "create",
+            "height",
+            "incognito",
+            "label",
+            "minHeight",
+            "minWidth",
+            "title",
+            "width"
+        ],
+        "no remote `url`, proxy, browser arguments or devtools"
+    );
+    assert_eq!(windows[0]["label"], "main");
+    assert_eq!(windows[0]["create"], false);
+    assert_eq!(windows[0]["incognito"], true);
+
+    let source = read("src/lib.rs");
+    for guard in [
+        ".on_navigation(is_app_page)",
+        "NewWindowResponse::Deny",
+        ".on_download(",
+    ] {
+        assert!(source.contains(guard), "{guard}");
+    }
+    assert!(!source.contains(".plugin("));
+}
+
+#[test]
+fn the_window_may_only_ask_for_app_info() {
+    assert_eq!(names_in("capabilities"), ["main.json"]);
+    let capability = read_json("capabilities/main.json");
+    assert_eq!(
+        keys(&capability),
+        ["description", "identifier", "permissions", "windows"],
+        "no `remote` or `webviews`"
+    );
+    assert_eq!(capability["windows"], json!(["main"]));
+    assert_eq!(capability["permissions"], json!(["allow-app-info"]));
+    assert!(read("build.rs").contains(r#"commands(&["app_info"])"#));
+}
+
+#[test]
+fn the_installer_never_downloads_webview2() {
+    let config = read_json("tauri.conf.json");
+    let mode = config["bundle"]["windows"]["webviewInstallMode"]["type"]
+        .as_str()
+        .expect("the default mode downloads at install time, so it must be set");
+    assert!(["skip", "offlineInstaller", "fixedRuntime"].contains(&mode));
+}
+
+#[test]
+fn rust_dependencies_are_the_expected_ones() {
+    let manifest = read("Cargo.toml");
+    let mut section = "";
+    let mut dependencies = Vec::new();
+    for line in manifest.lines() {
+        if line.starts_with('[') {
+            section = line;
+            assert!(
+                !line.contains("target.") && !line.contains("dependencies."),
+                "{line}"
+            );
+        } else if section.ends_with("dependencies]")
+            && !line.starts_with([' ', '#', ']'])
+            && let Some((name, _)) = line.split_once('=')
+        {
+            dependencies.push(name.trim());
+        }
+    }
+    assert_eq!(
+        dependencies,
+        ["serde", "tauri", "tauri-build", "serde_json"]
+    );
+    // No `devtools` feature, no `dynamic-acl`, no tray, no protocol extras.
+    let features = r#"tauri = { version = "2.13", default-features = false, features = [
+    "common-controls-v6",
+    "custom-protocol",
+    "wry",
+    "x11",
+] }"#;
+    assert!(manifest.replace('\r', "").contains(features));
+    assert!(!manifest.contains("[features]"));
+}
+
+#[test]
+fn no_tauri_plugin_is_locked() {
+    for lock in ["../../Cargo.lock", "../package-lock.json"] {
+        let text = read(lock);
+        assert!(!text.contains("tauri-plugin-"), "{lock}");
+        assert!(!text.contains("@tauri-apps/plugin-"), "{lock}");
+    }
+}
+
+#[test]
+fn npm_packages_are_few_and_exact() {
+    let package = read_json("../package.json");
+    assert_eq!(
+        package["dependencies"],
+        json!({ "@tauri-apps/api": "2.13.0" })
+    );
+    assert_eq!(
+        package["devDependencies"],
+        json!({ "esbuild": "0.28.2", "typescript": "7.1.2" })
+    );
+    assert!(read("../.npmrc").contains("ignore-scripts=true"));
+}

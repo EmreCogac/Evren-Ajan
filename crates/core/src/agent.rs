@@ -57,6 +57,11 @@ pub trait ChatModel: Send + Sync {
         tools_json: &'a [u8],
         on_delta: &'a mut (dyn FnMut(Delta<'_>) + Send),
     ) -> impl Future<Output = Result<ModelTurn, ModelError>> + Send + 'a;
+
+    /// Why a call from the latest answer must not run, told to the model.
+    fn refusal(&self, _call: &ToolCall) -> Option<&'static str> {
+        None
+    }
 }
 
 /// What the interface can show while the agent works.
@@ -237,6 +242,10 @@ impl<M: ChatModel, A: Approver + Sync> Agent<M, A> {
 
     /// Runs one call and returns what the model is told about it.
     async fn run_tool(&self, call: &ToolCall, observer: &mut impl Observer) -> String {
+        if let Some(reason) = self.model.refusal(call) {
+            self.registry.record_refused(&call.name);
+            return format!("Hata: {reason}");
+        }
         let prepared = self.registry.get(&call.name).and_then(|tool| {
             let arguments = tool.restore(&call.arguments);
             Ok((tool.target(&arguments)?, arguments))

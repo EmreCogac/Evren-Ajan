@@ -1,6 +1,8 @@
 ﻿[workspace]
 resolver = "3"
-members = ["crates/*"]
+members = ["crates/*", "app/src-tauri"]
+# The desktop app needs WebView libraries, so plain cargo commands leave it out.
+default-members = ["crates/*"]
 
 [workspace.package]
 edition = "2024"
