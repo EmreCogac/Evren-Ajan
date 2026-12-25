@@ -8,7 +8,7 @@ use evren_mcp_office::{
     word::{
         WordError,
         read::{ReadOptions, read},
-        write::{Align, Block, Edit, NewDocument, Run, Table, Text, create, edit},
+        write::{Align, Block, Edit, NewDocument, Run, Text, create, edit},
     },
 };
 use zip::{ZipArchive, ZipWriter, write::SimpleFileOptions};
@@ -127,7 +127,6 @@ fn creates_an_official_document() {
                     },
                 ]),
                 align: Align::Justify,
-                first_line_indent_cm: None,
             },
             Block::List {
                 numbered: false,
@@ -141,19 +140,16 @@ fn creates_an_official_document() {
                 numbered: true,
                 items: vec!["yeniden bir".into()],
             },
-            Block::Table(Table {
+            Block::Table {
                 rows: vec![vec!["Ad".into(), "İmza".into()], vec!["Işık".into()]],
                 header: true,
-                ..Table::default()
-            }),
+            },
             Block::PageBreak,
             Block::Paragraph {
                 text: "Ek".into(),
                 align: Align::Right,
-                first_line_indent_cm: None,
             },
         ],
-        ..NewDocument::default()
     };
     let bytes = create(&document).unwrap();
     assert_eq!(inspect(&bytes).unwrap().kind, Kind::Docx);
@@ -186,7 +182,6 @@ fn rejects_bad_input_for_new_and_edited_documents() {
     let one = |block| {
         create(&NewDocument {
             blocks: vec![block],
-            ..NewDocument::default()
         })
     };
     for block in [
@@ -198,18 +193,19 @@ fn rejects_bad_input_for_new_and_edited_documents() {
         Block::Paragraph {
             text: "a\u{0}".into(),
             align: Align::Left,
-            first_line_indent_cm: None,
         },
         Block::Paragraph {
             text: "a".repeat(600_000).as_str().into(),
             align: Align::Left,
-            first_line_indent_cm: None,
         },
-        Block::Table(Table::default()),
-        Block::Table(Table {
+        Block::Table {
+            rows: vec![],
+            header: false,
+        },
+        Block::Table {
             rows: vec![vec!["a".into(); 64]],
-            ..Table::default()
-        }),
+            header: false,
+        },
     ] {
         assert_eq!(one(block), Err(WordError::BadInput));
     }
@@ -273,6 +269,7 @@ fn refuses_to_replace_across_content_it_would_disturb() {
     let cases = [
         inside(r#"<w:r><w:footnoteReference w:id="1"/></w:r>"#),
         inside("<w:r><w:drawing/></w:r>"),
+        inside(r#"<w:commentRangeStart w:id="1"/>"#),
         inside("<w:del><w:r><w:delText>z</w:delText></w:r></w:del>"),
         inside(r#"<w:r><w:br w:type="page"/></w:r>"#),
     ];
@@ -283,21 +280,6 @@ fn refuses_to_replace_across_content_it_would_disturb() {
             Err(WordError::NotFound),
             "{body}"
         );
-    }
-    for marker in [
-        r#"<w:commentRangeStart w:id="1"/>"#,
-        r#"<w:commentRangeEnd w:id="1"/>"#,
-        r#"<w:r><w:commentReference w:id="1"/></w:r>"#,
-    ] {
-        let bytes = rich(&inside(marker), &[]);
-        assert_eq!(
-            change(&bytes, &replace("abcd", "x")),
-            Err(WordError::AcrossComment),
-            "{marker}"
-        );
-        // A match on one side of the edge is fine and keeps the marker.
-        let (_, xml) = changed_only(&bytes, "word/document.xml", &replace("cd", "x"));
-        assert!(xml.contains(marker), "{xml}");
     }
     let locked = [
         format!("<w:p>{a}<w:hyperlink>{b}</w:hyperlink></w:p>"),
@@ -434,11 +416,10 @@ fn damaged_input_never_panics() {
 #[test]
 fn large_empty_tables_can_still_be_created() {
     let document = NewDocument {
-        blocks: vec![Block::Table(Table {
+        blocks: vec![Block::Table {
             rows: vec![vec!["".into(); 20]; 1000],
-            ..Table::default()
-        })],
-        ..NewDocument::default()
+            header: false,
+        }],
     };
     assert_eq!(
         inspect(&create(&document).unwrap()).unwrap().kind,
