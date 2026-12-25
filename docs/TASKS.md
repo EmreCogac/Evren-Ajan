@@ -471,7 +471,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T3.12
   - Bitti sayılır: Metin `AGENTS.md` §6 ile uyumlu; "tekrar dene" düğmesi var; testli.
 
-- [ ] **T3.4** — Yanlış anahtar türü uyarısı (`evren_plt_`)
+- [~] **T3.4** — Yanlış anahtar türü uyarısı (`evren_plt_`) — Ajan: claude-code/sonnet-5.6 · 2026-12-25
   - Yer: `app/src/components/`
   - Bağımlı: T3.13
   - Bitti sayılır: Doğrulama çekirdekteki anahtar tipinden geliyor; Türkçe uyarı; anahtar loglanmıyor.
@@ -486,19 +486,19 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T3.16
   - Bitti sayılır: Teknik olmayan dil; kurulumdan ilk Excel işine kadar adım adım; kişisel veri uyarıları var; hafızanın ne sakladığı, nasıl kapatılıp silineceği anlatılmış.
 
-- [ ] **T3.21** — Kurulum sihirbazında hafızayı açma adımı
+- [~] **T3.21** — Kurulum sihirbazında hafızayı açma adımı — Ajan: claude-code/sonnet-5.6 · 2026-12-25
   - Yer: `app/src/wizard/`
   - Bağımlı: T3.7, T2.24
   - Bitti sayılır: Ne saklanacağı sade dille anlatılıyor; kutu önceden işaretli değil; atlanabiliyor; yönetici kilidi varsa adım seçenek sunmuyor; testli.
 
 ### Normal
 
-- [ ] **T3.7** — Kurulum sihirbazı: portalı açma, e-Devlet girişini anlatma, bağlantı testi
+- [~] **T3.7** — Kurulum sihirbazı: portalı açma, e-Devlet girişini anlatma, bağlantı testi — Ajan: claude-code/sonnet-5.6 · 2026-12-25
   - Yer: `app/src/wizard/`
   - Bağımlı: T3.13
   - Bitti sayılır: e-Devlet bilgisi veya çerez istenmiyor; portal kullanıcının tarayıcısında açılıyor; bağlantı testi Türkçe sonuç veriyor.
 
-- [ ] **T3.8** — Sihirbaz görselleri ve "Takıldım" yardımı
+- [~] **T3.8** — Sihirbaz görselleri ve "Takıldım" yardımı — Ajan: claude-code/sonnet-5.6 · 2026-12-25
   - Yer: `app/src/wizard/`
   - Bağımlı: T3.7
   - Bitti sayılır: Her adımda görsel ve yardım var; görseller uygulama içinde, ağdan yüklenmiyor.
@@ -550,7 +550,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T3.13
   - Bitti sayılır: Dosya yolu ve değişiklik gösteriliyor; kapatmak "ret" sayılıyor; onaysız işlem çalışmıyor; testli.
 
-- [ ] **T3.16** — Kullanım şartları ekranı ve sihirbazın tamamlanması
+- [~] **T3.16** — Kullanım şartları ekranı ve sihirbazın tamamlanması — Ajan: claude-code/sonnet-5.6 · 2026-12-25
   - Yer: `app/src/wizard/`
   - Bağımlı: T3.7, T3.13, T3.14
   - Bitti sayılır: Şart metni tam gösteriliyor; kutu önceden işaretli değil; onaysız ilerlenemiyor; testli.
