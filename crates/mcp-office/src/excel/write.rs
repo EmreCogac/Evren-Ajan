@@ -16,6 +16,7 @@ use super::{
     formula,
     sheet::SheetDoc,
     styles::Styles,
+    unwritable,
     xml::{Element, local},
 };
 use crate::limits;
@@ -149,9 +150,7 @@ fn check_text(text: &str) -> Result<String, ExcelError> {
     if text.encode_utf16().count() > MAX_TEXT {
         return Err(Refused("Metin bir hücreye sığmayacak kadar uzun."));
     }
-    let illegal =
-        |c: char| (c < ' ' && c != '\t' && c != '\n') || c == '\u{FFFE}' || c == '\u{FFFF}';
-    if text.contains(illegal) {
+    if text.contains(|c| c == '\r' || unwritable(c)) {
         return Err(Refused("Metinde yazılamayan görünmez karakterler var."));
     }
     // `_x0041_` in a file means the letter A, so a literal one is escaped.
@@ -169,7 +168,7 @@ fn check_text(text: &str) -> Result<String, ExcelError> {
 fn check_format(code: &str) -> Result<(), ExcelError> {
     let valid = !code.is_empty()
         && code.chars().count() <= 100
-        && !code.contains(char::is_control)
+        && !code.contains(|c: char| c.is_control() || unwritable(c))
         && code.matches('"').count().is_multiple_of(2);
     valid.then_some(()).ok_or(Refused(
         "Sayı biçimi geçersiz. Örnekler: 0, 0.00, 0%, #,##0.00, dd.mm.yyyy",
@@ -580,6 +579,18 @@ impl Editor {
             self.notes.push(
                 "Formüllerin eski sonuçları silindi; dosya Excel veya LibreOffice'te açılınca \
                  yeniden hesaplanır. O zamana kadar bu sonuçlar okunamaz."
+                    .to_owned(),
+            );
+        }
+
+        let pivots = self.book.package.names().iter().any(|n| {
+            n.to_ascii_lowercase()
+                .starts_with("xl/pivotcache/pivotcachedefinition")
+        });
+        if pivots {
+            self.notes.push(
+                "Dosyadaki özet tablolar kendiliğinden güncellenmez; Excel'de 'Tümünü Yenile' \
+                 demelisin."
                     .to_owned(),
             );
         }

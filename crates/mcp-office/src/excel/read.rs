@@ -180,13 +180,17 @@ impl Reader {
             return cell.child("is").map(rich_text);
         }
         let raw = cell.child("v")?.text();
+        // Some writers leave an empty `v` behind a formula they did not run.
+        if raw.is_empty() && kind.as_deref() != Some("str") {
+            return None;
+        }
         Some(match kind.as_deref() {
             Some("s") => raw
                 .trim()
                 .parse::<usize>()
                 .ok()
                 .and_then(|i| self.shared.get(i).cloned())
-                .unwrap_or_default(),
+                .unwrap_or_else(|| "(okunamadı)".to_owned()),
             Some("b") => if raw.trim() == "1" {
                 "DOĞRU"
             } else {
