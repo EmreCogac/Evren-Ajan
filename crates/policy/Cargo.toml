@@ -4,6 +4,10 @@ version = "0.1.0"
 edition.workspace = true
 license.workspace = true
 
+[features]
+# Lets other crates test what happens when the log cannot be written.
+test-util = []
+
 [dependencies]
 bytes = "1"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }

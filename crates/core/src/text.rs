@@ -171,9 +171,38 @@ impl LineEndings {
     }
 }
 
-fn has_disallowed_controls(text: &str) -> bool {
+pub(crate) fn has_disallowed_controls(text: &str) -> bool {
     text.chars()
         .any(|c| c.is_control() && !matches!(c, '\t' | '\n' | '\r'))
+}
+
+/// Characters a screen does not show, or that reorder what it does show.
+/// Tabs and newlines are ordinary text.
+pub fn is_hidden(c: char) -> bool {
+    (c.is_control() && !matches!(c, '\t' | '\n'))
+        || matches!(
+            c,
+            '\u{00AD}'
+                | '\u{034F}'
+                | '\u{061C}'
+                | '\u{115F}'
+                | '\u{1160}'
+                | '\u{17B4}'
+                | '\u{17B5}'
+                | '\u{180B}'..='\u{180F}'
+                | '\u{200B}'..='\u{200F}'
+                | '\u{2028}'..='\u{202E}'
+                | '\u{2060}'..='\u{206F}'
+                | '\u{3164}'
+                | '\u{FE00}'..='\u{FE0F}'
+                | '\u{FEFF}'
+                | '\u{FFA0}'
+                | '\u{FFF0}'..='\u{FFFB}'
+                | '\u{1BCA0}'..='\u{1BCA3}'
+                | '\u{1D173}'..='\u{1D17A}'
+                // Tags and more variation selectors, which can carry hidden text.
+                | '\u{E0000}'..='\u{E0FFF}'
+        )
 }
 
 fn has_unsupported_bom(bytes: &[u8]) -> bool {

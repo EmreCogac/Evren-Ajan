@@ -3,7 +3,10 @@
 use std::{
     future::Future,
     path::{Path, PathBuf},
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex, PoisonError,
+        atomic::{AtomicU64, Ordering},
+    },
     time::Duration,
 };
 
@@ -28,14 +31,19 @@ use evren_core::{
 };
 use evren_policy::{
     approval::{ApprovalRequest, ApprovalUnavailable, Approver, UserDecision},
-    audit::AuditLog,
+    audit::{AuditLog, Outcome},
 };
 use serde_json::Value;
 
 use crate::console::{Console, Terminal, printable};
 
-const PREVIEW_LINES: usize = 30;
-const PREVIEW_CHARS: usize = 2000;
+const PAGE_LINES: usize = 30;
+const PAGE_CHARS: usize = 2000;
+/// Columns of file content per preview line, so an 80 column terminal never
+/// wraps one onto a line that lacks its mark.
+const FOLD_COLUMNS: usize = 76;
+/// What the audit log names when saved conversations are touched.
+const HISTORY_TARGET: &str = "kayıtlı sohbetler";
 const HELP: &str = "\
 /geri    ajanın son dosya değişikliğini geri alır
 /yeni    yeni bir sohbet başlatır
@@ -62,24 +70,54 @@ pub struct StdinLines {
 }
 
 impl StdinLines {
+    /// Needs a Tokio runtime, to hear about Ctrl+C.
     pub fn start() -> Self {
+        let interrupts = Arc::new(AtomicU64::new(0));
+        let heard = Arc::clone(&interrupts);
+        tokio::spawn(async move {
+            while tokio::signal::ctrl_c().await.is_ok() {
+                heard.fetch_add(1, Ordering::SeqCst);
+            }
+        });
         let (sender, lines) = tokio::sync::mpsc::unbounded_channel();
         std::thread::spawn(move || {
-            let mut line = String::new();
-            loop {
-                line.clear();
-                match std::io::stdin().read_line(&mut line) {
-                    Ok(0) | Err(_) => break,
-                    Ok(_) => {
-                        if sender.send(line.trim().to_owned()).is_err() {
-                            break;
-                        }
-                    }
-                }
-            }
+            read_lines(
+                |line| std::io::stdin().read_line(line),
+                &interrupts,
+                |line| sender.send(line).is_ok(),
+            );
         });
         Self {
             lines: tokio::sync::Mutex::new(lines),
+        }
+    }
+}
+
+/// Passes on lines until the input ends. On Windows, Ctrl+C can make a read
+/// return nothing, which looks like the end of the input but is not.
+fn read_lines(
+    mut read: impl FnMut(&mut String) -> std::io::Result<usize>,
+    interrupts: &AtomicU64,
+    mut send: impl FnMut(String) -> bool,
+) {
+    let mut line = String::new();
+    loop {
+        line.clear();
+        let before = interrupts.load(Ordering::SeqCst);
+        match read(&mut line) {
+            Ok(0) => {
+                // The signal may arrive just after the read returns.
+                std::thread::sleep(Duration::from_millis(100));
+                if interrupts.load(Ordering::SeqCst) == before {
+                    break;
+                }
+            }
+            Err(_) => break,
+            Ok(_) => {
+                if !send(line.trim().to_owned()) {
+                    break;
+                }
+            }
         }
     }
 }
@@ -96,10 +134,68 @@ impl Input for StdinLines {
     }
 }
 
+/// What the next approval question is about, set when the tool starts.
+#[derive(Default)]
+struct Pending {
+    /// Whether an existing file is replaced, for the question itself.
+    note: Option<&'static str>,
+    text: String,
+}
+
 /// Asks in the terminal before anything is changed.
 struct Ask<C, I> {
     console: Arc<C>,
     input: Arc<I>,
+    pending: Arc<Mutex<Pending>>,
+}
+
+impl<C: Console, I: Input> Ask<C, I> {
+    async fn answer(&self, prompt: &str) -> Option<String> {
+        self.input.discard_pending();
+        self.console.show(prompt);
+        self.input.line().await
+    }
+
+    /// Shows all of `text`, a page at a time, and waits for Enter even after
+    /// the last one. That Enter also takes whatever was half typed before the
+    /// question appeared, so it cannot end up as a yes. `None` when the input
+    /// ended, `false` when the user gave up.
+    async fn read_through(&self, text: &str) -> Option<bool> {
+        let mut pages = pages(text).into_iter();
+        let mut page = pages.next();
+        while let Some(shown) = page {
+            self.console.show(&shown);
+            if !shown.is_empty() && !shown.ends_with('\n') {
+                self.console.show("\n");
+            }
+            let rest = pages.as_slice().concat();
+            if rest.is_empty() {
+                break;
+            }
+            let prompt = format!(
+                "… {} satır ({} karakter) daha var. Devam: Enter · tamamı: t · vazgeç: h: ",
+                rest.lines().count(),
+                rest.chars().count()
+            );
+            loop {
+                match self.answer(&prompt).await?.as_str() {
+                    "" => break,
+                    "h" | "H" => return Some(false),
+                    "t" | "T" => {
+                        self.console.say(&rest);
+                        pages.by_ref().for_each(drop);
+                        break;
+                    }
+                    _ => {}
+                }
+            }
+            page = pages.next();
+        }
+        let answer = self
+            .answer("Onay sorusuna geçmek için Enter'a bas (vazgeçmek için h): ")
+            .await?;
+        Some(!matches!(answer.as_str(), "h" | "H"))
+    }
 }
 
 impl<C: Console, I: Input> Approver for Ask<C, I> {
@@ -107,13 +203,19 @@ impl<C: Console, I: Input> Approver for Ask<C, I> {
         &self,
         request: ApprovalRequest<'_>,
     ) -> Result<Option<UserDecision>, ApprovalUnavailable> {
-        self.input.discard_pending();
-        self.console.show(&format!(
-            "Onaylıyor musun? {} → {} [e/h]: ",
+        let pending = std::mem::take(&mut *lock(&self.pending));
+        match self.read_through(&pending.text).await {
+            None => return Ok(None),
+            Some(false) => return Ok(Some(UserDecision::Denied)),
+            Some(true) => {}
+        }
+        let question = format!(
+            "Onaylıyor musun? {} → {}{} [e/h]: ",
             action_name(request.tool),
-            printable(request.target)
-        ));
-        Ok(self.input.line().await.map(|answer| {
+            printable(request.target),
+            pending.note.unwrap_or_default()
+        );
+        Ok(self.answer(&question).await.map(|answer| {
             if is_yes(&answer) {
                 UserDecision::Approved
             } else {
@@ -121,6 +223,56 @@ impl<C: Console, I: Input> Approver for Ask<C, I> {
             }
         }))
     }
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Splits `text` into screenfuls at line ends. Joined together they are
+/// `text` again.
+fn pages(text: &str) -> Vec<String> {
+    let mut pages = Vec::new();
+    let mut page = String::new();
+    let (mut lines, mut chars) = (0, 0);
+    for line in text.split_inclusive('\n') {
+        let length = line.chars().count();
+        if lines > 0 && (lines == PAGE_LINES || chars + length > PAGE_CHARS) {
+            pages.push(std::mem::take(&mut page));
+            (lines, chars) = (0, 0);
+        }
+        page.push_str(line);
+        chars += length;
+        lines += 1;
+    }
+    pages.push(page);
+    pages
+}
+
+/// Marks every line of file content, so that nothing in it can pass for a line
+/// of this program. `│` starts a line of the text, `┆` continues a long one.
+fn quoted(text: &str) -> String {
+    let text = printable(text);
+    let mut shown = String::with_capacity(text.len() + 8);
+    for line in text.split('\n') {
+        shown.push_str("\n│ ");
+        let mut columns = 0;
+        for c in line.chars() {
+            // Tabs and East Asian or emoji characters take more room.
+            let width = match c {
+                '\t' => 8,
+                '\u{1100}'.. => 2,
+                _ => 1,
+            };
+            if columns + width > FOLD_COLUMNS {
+                shown.push_str("\n┆ ");
+                columns = 0;
+            }
+            shown.push(c);
+            columns += width;
+        }
+    }
+    shown
 }
 
 /// Only a clear yes counts.
@@ -138,48 +290,42 @@ fn action_name(tool: &str) -> &str {
     }
 }
 
-fn clipped(text: &str) -> String {
-    let text = printable(text);
-    let mut shown: String = text
-        .lines()
-        .take(PREVIEW_LINES)
-        .collect::<Vec<_>>()
-        .join("\n");
-    if let Some((end, _)) = shown.char_indices().nth(PREVIEW_CHARS) {
-        shown.truncate(end);
-    }
-    if shown.len() < text.trim_end().len() {
-        shown.push_str("\n… (devamı var)");
-    }
-    shown
-}
-
-/// What a write is about to put in the file, shown before the question.
-fn preview(tool: &str, arguments: &Value) -> Option<String> {
-    let text = |name: &str| arguments.get(name).and_then(Value::as_str).map(clipped);
-    match tool {
-        "write_file" => Some(format!("--- Yazılacak içerik ---\n{}", text("content")?)),
-        "edit_file" => Some(format!(
-            "--- Eski ---\n{}\n--- Yeni ---\n{}",
-            text("old_text")?,
-            text("new_text")?
-        )),
+/// Everything a write is about to put in the file, shown before the question.
+fn preview(writes: &WriteContext, tool: &str, arguments: &Value) -> Pending {
+    let text = |name: &str| arguments.get(name).and_then(Value::as_str).map(quoted);
+    let body = match tool {
+        "write_file" => text("content").map(|content| format!("--- Yazılacak içerik ---{content}")),
+        "edit_file" => text("old_text")
+            .zip(text("new_text"))
+            .map(|(old, new)| format!("--- Eski ---{old}\n--- Yeni ---{new}")),
         _ => None,
+    };
+    let Some(body) = body else {
+        return Pending::default();
+    };
+    let (note, size) = match writes.size_change(tool, arguments) {
+        Some((Some(old), new)) => (
+            Some(" (var olan dosyanın üzerine yazılacak)"),
+            format!("Var olan dosyanın üzerine yazılacak: {old} bayt → {new} bayt.\n"),
+        ),
+        Some((None, new)) => (
+            Some(" (yeni dosya)"),
+            format!("Yeni dosya oluşturulacak: {new} bayt.\n"),
+        ),
+        None => (Some(" (dosyanın şu anki durumu okunamadı)"), String::new()),
+    };
+    Pending {
+        note,
+        text: format!("{size}{body}"),
     }
 }
 
 fn show_event(console: &impl Console, event: AgentEvent<'_>) {
     match event {
         AgentEvent::Text(text) => console.show(&printable(text)),
-        AgentEvent::ToolStarted {
-            name,
-            target,
-            arguments,
-        } => {
-            console.say(&format!("\n[{}: {}]", action_name(name), printable(target)));
-            if let Some(preview) = preview(name, arguments) {
-                console.say(&preview);
-            }
+        AgentEvent::ToolStarted { name, target, .. } => {
+            let target = printable(target).replace('\n', "<U+000A>");
+            console.say(&format!("\n[{}: {target}]", action_name(name)));
         }
         AgentEvent::ToolFinished {
             result: Err(error), ..
@@ -282,23 +428,63 @@ fn history_problem(console: &impl Console, error: &anyhow::Error) {
 
 /// Removes every saved conversation, only after a clear yes. Returns whether
 /// they are gone.
-async fn delete_history(console: &impl Console, input: &impl Input, settings: &Settings) -> bool {
+async fn delete_history(
+    console: &impl Console,
+    input: &impl Input,
+    settings: &Settings,
+    audit: &AuditLog,
+) -> bool {
+    if let Err(error) = audit.record("delete_history", HISTORY_TARGET, Outcome::Requested) {
+        console.say(&error.to_string());
+        return false;
+    }
+    let outcome = |outcome| {
+        let _ = audit.record("delete_history", HISTORY_TARGET, outcome);
+    };
+    console.say("Kayıtlı bütün sohbetler kalıcı olarak silinecek.");
+    // As before an approval: this Enter takes anything half typed.
     input.discard_pending();
-    console.show("Kayıtlı bütün sohbetler kalıcı olarak silinecek. Emin misin? [e/h]: ");
-    if !input.line().await.is_some_and(|answer| is_yes(&answer)) {
+    console.show("Onay sorusuna geçmek için Enter'a bas (vazgeçmek için h): ");
+    let go_on = input
+        .line()
+        .await
+        .is_some_and(|answer| !matches!(answer.as_str(), "h" | "H"));
+    let confirmed = go_on && {
+        input.discard_pending();
+        console.show("Emin misin? [e/h]: ");
+        input.line().await.is_some_and(|answer| is_yes(&answer))
+    };
+    if !confirmed {
+        outcome(Outcome::Denied);
         console.say("Silinmedi.");
         return false;
     }
     match open_history(settings).and_then(|store| Ok(store.reset()?)) {
         Ok(()) => {
+            outcome(Outcome::Done);
             console.say("Kayıtlı sohbetler silindi.");
             true
         }
         Err(error) => {
+            outcome(Outcome::Failed);
             console.say(&error.to_string());
             false
         }
     }
+}
+
+/// Runs something that starts saving the conversation, only once it is on
+/// record.
+fn audited<T>(audit: &AuditLog, action: impl FnOnce() -> anyhow::Result<T>) -> anyhow::Result<T> {
+    audit.record("start_history", HISTORY_TARGET, Outcome::Requested)?;
+    let result = action();
+    let outcome = if result.is_ok() {
+        Outcome::Done
+    } else {
+        Outcome::Failed
+    };
+    let _ = audit.record("start_history", HISTORY_TARGET, outcome);
+    result
 }
 
 /// The saved session written most recently.
@@ -328,8 +514,8 @@ where
         .map_err(|error| anyhow!("{}", error.user_message()))?;
     let model = choose_model(console.as_ref(), input.as_ref(), &models).await?;
 
-    let audit = AuditLog::open(&settings.data_dir.join("audit.jsonl"))?;
-    let files = FileContext::new(workspace, Arc::new(audit));
+    let audit = Arc::new(AuditLog::open(&settings.data_dir.join("audit.jsonl"))?);
+    let files = FileContext::new(workspace, Arc::clone(&audit));
     let writes = WriteContext::new(files.clone());
     let mut registry = ToolRegistry::new();
     registry.register(Box::new(ListFiles(files.clone())))?;
@@ -337,9 +523,11 @@ where
     registry.register(Box::new(WriteFile(writes.clone())))?;
     registry.register(Box::new(EditFile(writes.clone())))?;
 
+    let pending = Arc::new(Mutex::new(Pending::default()));
     let approver = Ask {
         console: Arc::clone(&console),
         input: Arc::clone(&input),
+        pending: Arc::clone(&pending),
     };
     let mut agent = Agent::new(EvrenModel::new(client, &model), approver, registry);
     let mut saved: Option<Saved> = None;
@@ -369,24 +557,28 @@ where
                 Ok(None) => console.say("Geri alınacak bir değişiklik yok."),
                 Err(error) => console.say(&error.to_string()),
             },
-            "/kaydet" => match open_history(&settings)
-                .and_then(|store| Ok((store, SessionId::generate()?)))
-            {
-                Ok((store, session)) => {
-                    saved = Some(Saved { store, session });
-                    match store_history(&saved, agent.history()) {
-                        Ok(()) => console
-                            .say("Bu sohbet artık şifreli olarak bu bilgisayara kaydediliyor."),
-                        Err(error) => {
-                            saved = None;
-                            history_problem(console.as_ref(), &error);
-                        }
+            "/kaydet" => {
+                let started = audited(&audit, || {
+                    let store = open_history(&settings)?;
+                    let session = SessionId::generate()?;
+                    let started = Some(Saved { store, session });
+                    store_history(&started, agent.history())?;
+                    Ok(started)
+                });
+                match started {
+                    Ok(started) => {
+                        saved = started;
+                        console.say("Bu sohbet artık şifreli olarak bu bilgisayara kaydediliyor.");
+                    }
+                    Err(error) => {
+                        saved = None;
+                        history_problem(console.as_ref(), &error);
                     }
                 }
-                Err(error) => history_problem(console.as_ref(), &error),
-            },
+            }
             "/devam" => {
-                let loaded = open_history(&settings).and_then(|store| {
+                let loaded = audited(&audit, || {
+                    let store = open_history(&settings)?;
                     let Some(session) = newest_session(&settings, &store)? else {
                         bail!("Kaydedilmiş bir sohbet yok.");
                     };
@@ -403,7 +595,7 @@ where
                 }
             }
             "/sil" => {
-                if delete_history(console.as_ref(), input.as_ref(), &settings).await {
+                if delete_history(console.as_ref(), input.as_ref(), &settings, &audit).await {
                     // Saving on would bring the conversation straight back.
                     saved = None;
                 }
@@ -412,20 +604,24 @@ where
                 console.say("Bilinmeyen komut. /yardım yazabilirsin.");
             }
             question => {
-                let stopped = Mutex::new(false);
                 let observer_console = Arc::clone(&console);
                 let mut observer = |event: AgentEvent<'_>| match event {
                     AgentEvent::History(history) => {
                         save(observer_console.as_ref(), &saved, history);
                     }
-                    other => show_event(observer_console.as_ref(), other),
+                    other => {
+                        if let AgentEvent::ToolStarted {
+                            name, arguments, ..
+                        } = &other
+                        {
+                            *lock(&pending) = preview(&writes, name, arguments);
+                        }
+                        show_event(observer_console.as_ref(), other);
+                    }
                 };
                 let result = tokio::select! {
                     result = agent.run(question, &mut observer) => Some(result),
-                    _ = tokio::signal::ctrl_c() => {
-                        *stopped.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = true;
-                        None
-                    }
+                    _ = tokio::signal::ctrl_c() => None,
                 };
                 match result {
                     Some(Ok(())) => console.say(""),
@@ -447,7 +643,7 @@ where
 }
 
 /// The folder for the program's records, per user.
-fn data_dir() -> anyhow::Result<PathBuf> {
+pub(crate) fn data_dir() -> anyhow::Result<PathBuf> {
     let var = |name: &str| {
         std::env::var_os(name)
             .map(PathBuf::from)
@@ -499,11 +695,7 @@ pub fn run_native(folder: Option<&Path>) -> anyhow::Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use std::{
-        collections::VecDeque,
-        fs,
-        sync::atomic::{AtomicU32, Ordering},
-    };
+    use std::{collections::VecDeque, fs, sync::atomic::AtomicU32};
 
     use evren_client::auth::ApiKey;
     use serde_json::json;
@@ -622,10 +814,10 @@ mod tests {
         let file = sandbox.0.join("ws").join("not.txt");
         fs::write(&file, "Ali: 70\n").unwrap();
 
-        let (shown, server) = run(&sandbox, &["notu 85 yap", "e"]).await;
+        let (shown, server) = run(&sandbox, &["notu 85 yap", "", "e"]).await;
         assert_eq!(fs::read_to_string(&file).unwrap(), "Ali: 85\n");
         assert!(shown.contains("arac-modeli") && !shown.contains("metin-only"));
-        assert!(shown.contains("--- Yeni ---\n85"), "{shown}");
+        assert!(shown.contains("--- Yeni ---\n│ 85"), "{shown}");
         assert!(shown.contains("4321"));
         assert!(!shown.contains('\u{1b}'));
         let sent = server.received_requests().await.unwrap();
@@ -633,7 +825,7 @@ mod tests {
         assert!(body.contains("Dosya güncellendi."), "{body}");
 
         fs::write(&file, "Ali: 70\n").unwrap();
-        let (shown, _server) = run(&sandbox, &["notu 85 yap", "e", "/geri", "/çık"]).await;
+        let (shown, _server) = run(&sandbox, &["notu 85 yap", "", "e", "/geri", "/çık"]).await;
         assert!(shown.contains("Geri alındı: not.txt"), "{shown}");
         assert_eq!(fs::read_to_string(&file).unwrap(), "Ali: 70\n");
     }
@@ -644,7 +836,7 @@ mod tests {
             let sandbox = Sandbox::new();
             let file = sandbox.0.join("ws").join("not.txt");
             fs::write(&file, "Ali: 70\n").unwrap();
-            let (shown, _server) = run(&sandbox, &["notu 85 yap", answer]).await;
+            let (shown, _server) = run(&sandbox, &["notu 85 yap", "", answer]).await;
             assert_eq!(fs::read_to_string(&file).unwrap(), "Ali: 70\n", "{answer}");
             assert!(shown.contains("onay verilmedi"), "{shown}");
         }
@@ -652,10 +844,16 @@ mod tests {
 
     #[tokio::test]
     async fn saved_conversations_are_deleted_only_after_a_clear_yes() {
-        for typed in [&["/sil", "h"][..], &["/sil", ""], &["/sil"]] {
+        for typed in [
+            &["/sil", "h"][..],
+            &["/sil", "", "h"],
+            &["/sil", "", ""],
+            &["/sil", "e"],
+            &["/sil"],
+        ] {
             let sandbox = Sandbox::new();
             let (shown, _server) = run(&sandbox, typed).await;
-            assert!(shown.contains("Emin misin?"), "{shown}");
+            assert!(shown.contains("kalıcı olarak silinecek"), "{shown}");
             assert!(shown.contains("Silinmedi."), "{shown}");
         }
     }
@@ -680,12 +878,230 @@ mod tests {
         assert!(open_workspace(&sandbox.settings()).is_ok());
     }
 
+    fn audit_lines(sandbox: &Sandbox) -> Vec<String> {
+        fs::read_to_string(sandbox.0.join("data").join("audit.jsonl"))
+            .unwrap()
+            .lines()
+            .map(|line| {
+                let entry: Value = serde_json::from_str(line).unwrap();
+                format!(
+                    "{} {} {}",
+                    entry["tool"].as_str().unwrap(),
+                    entry["target"].as_str().unwrap(),
+                    entry["outcome"].as_str().unwrap()
+                )
+            })
+            .collect()
+    }
+
     #[test]
-    fn long_previews_are_cut() {
-        let long = "satır\n".repeat(100);
-        let shown = preview("write_file", &json!({"content": long})).unwrap();
-        assert!(shown.contains("devamı var"));
-        assert!(shown.lines().count() < 40);
-        assert_eq!(preview("read_file", &json!({"path": "a"})), None);
+    fn pages_hold_all_of_the_text() {
+        let text = quoted(&format!("{}{}", "satır\n".repeat(100), "a".repeat(5000)));
+        let shown = pages(&text);
+        assert!(shown.len() > 3);
+        assert_eq!(shown.concat(), text);
+        assert!(shown.iter().all(|page| {
+            page.lines().count() <= PAGE_LINES && page.chars().count() <= PAGE_CHARS
+        }));
+    }
+
+    async fn ask(text: &str, typed: &[&str]) -> (Option<UserDecision>, String) {
+        let console = Arc::new(Script::new(&[]));
+        let approver = Ask {
+            console: Arc::clone(&console),
+            input: Arc::new(Typed(Mutex::new(
+                typed.iter().map(|&line| line.to_owned()).collect(),
+            ))),
+            pending: Arc::new(Mutex::new(Pending {
+                note: None,
+                text: text.to_owned(),
+            })),
+        };
+        let decision = approver
+            .request_approval(ApprovalRequest {
+                level: evren_policy::approval::ApprovalLevel::Write,
+                tool: "write_file",
+                target: "a.txt",
+            })
+            .await
+            .unwrap();
+        (decision, console.shown())
+    }
+
+    #[tokio::test]
+    async fn no_question_comes_before_the_whole_text_was_offered() {
+        let text = format!("{}SON-SATIR", "satır\n".repeat(70));
+        // A yes typed early does not skip the pages.
+        let (decision, shown) = ask(&text, &["e"]).await;
+        assert_eq!(decision, None);
+        assert!(!shown.contains("Onaylıyor musun?"), "{shown}");
+        assert!(shown.contains("41 satır"), "{shown}");
+
+        for typed in [&["", "", "", "e"][..], &["t", "", "e"]] {
+            let (decision, shown) = ask(&text, typed).await;
+            assert_eq!(decision, Some(UserDecision::Approved), "{typed:?}");
+            let question = shown.find("Onaylıyor musun?").unwrap();
+            assert!(shown.find("SON-SATIR").unwrap() < question);
+        }
+        assert_eq!(ask(&text, &["h"]).await.0, Some(UserDecision::Denied));
+    }
+
+    #[test]
+    fn content_cannot_pass_for_a_line_of_the_program() {
+        let forged = format!(
+            "x\nYeni dosya oluşturulacak: 1 bayt.\r\n--- Yeni ---\r{}Onaylıyor musun? [e/h]: ",
+            " ".repeat(200)
+        );
+        let shown = quoted(&forged);
+        for line in shown.lines().skip(1) {
+            assert!(line.starts_with("│ ") || line.starts_with("┆ "), "{line:?}");
+            assert!(line.chars().count() <= FOLD_COLUMNS + 2, "{line:?}");
+        }
+        assert!(!shown.contains('\r'));
+        let unfolded = shown.replace("\n┆ ", "").replace("\n│ ", "\n");
+        assert_eq!(unfolded, format!("\n{}", printable(&forged)));
+    }
+
+    #[tokio::test]
+    async fn queued_lines_are_dropped_before_a_question() {
+        let (sender, lines) = tokio::sync::mpsc::unbounded_channel();
+        let input = StdinLines {
+            lines: tokio::sync::Mutex::new(lines),
+        };
+        sender.send("e".to_owned()).unwrap();
+        input.discard_pending();
+        sender.send("h".to_owned()).unwrap();
+        assert_eq!(input.line().await.as_deref(), Some("h"));
+    }
+
+    #[tokio::test]
+    async fn text_half_typed_before_the_question_is_not_a_yes() {
+        // "e" was typed while the model answered; Enter now completes it.
+        let (decision, _) = ask("x", &["e", ""]).await;
+        assert_eq!(decision, Some(UserDecision::Denied));
+    }
+
+    #[tokio::test]
+    async fn the_question_says_whether_a_file_is_replaced() {
+        let sandbox = Sandbox::new();
+        let file = sandbox.0.join("ws").join("not.txt");
+        fs::write(&file, "Ali: 70\n").unwrap();
+        let (shown, _server) = run(&sandbox, &["notu 85 yap", "", "h"]).await;
+        assert!(
+            shown.contains("üzerine yazılacak: 8 bayt → 8 bayt"),
+            "{shown}"
+        );
+        assert!(
+            shown.contains("not.txt (var olan dosyanın üzerine"),
+            "{shown}"
+        );
+
+        let audit = AuditLog::open(&sandbox.0.join("data").join("audit.jsonl")).unwrap();
+        let workspace = open_workspace(&sandbox.settings()).unwrap();
+        let writes = WriteContext::new(FileContext::new(workspace, Arc::new(audit)));
+        let pending = preview(
+            &writes,
+            "write_file",
+            &json!({"path": "y.txt", "content": "ab"}),
+        );
+        assert!(
+            pending
+                .text
+                .starts_with("Yeni dosya oluşturulacak: 2 bayt.")
+        );
+    }
+
+    #[tokio::test]
+    async fn denied_undone_and_history_actions_are_on_record() {
+        let sandbox = Sandbox::new();
+        let file = sandbox.0.join("ws").join("not.txt");
+        fs::write(&file, "Ali: 70\n").unwrap();
+        run(&sandbox, &["notu 85 yap", "", "h"]).await;
+        run(&sandbox, &["notu 85 yap", "", "e", "/geri", "/sil", "h"]).await;
+        // "e" typed ahead of the question is not a yes.
+        run(&sandbox, &["/sil", "e", ""]).await;
+        assert_eq!(
+            audit_lines(&sandbox),
+            [
+                "edit_file not.txt requested",
+                "edit_file not.txt denied",
+                "edit_file not.txt requested",
+                "edit_file not.txt done",
+                "undo not.txt requested",
+                "undo not.txt done",
+                "delete_history kayıtlı sohbetler requested",
+                "delete_history kayıtlı sohbetler denied",
+                "delete_history kayıtlı sohbetler requested",
+                "delete_history kayıtlı sohbetler denied",
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn unaccepted_terms_point_to_login_and_are_never_accepted() {
+        let sandbox = Sandbox::new();
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/v1/models"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({"data": [
+                {"id": "m", "capabilities": {"tools": true}}
+            ]})))
+            .mount(&server)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/v1/chat/completions"))
+            .respond_with(
+                ResponseTemplate::new(403)
+                    .set_body_json(json!({"error": {"code": "terms_not_accepted"}})),
+            )
+            .mount(&server)
+            .await;
+        let script = Arc::new(Script::new(&[]));
+        let input = Arc::new(Typed(Mutex::new(["merhaba".to_owned()].into())));
+        let client = EvrenClient::for_loopback(
+            &format!("{}/v1", server.uri()),
+            ApiKey::new("evren_llm_test").unwrap(),
+        )
+        .unwrap();
+        chat(Arc::clone(&script), input, client, sandbox.settings())
+            .await
+            .unwrap();
+        assert!(
+            script.shown().contains("evren-ajan login"),
+            "{}",
+            script.shown()
+        );
+        let sent = server.received_requests().await.unwrap();
+        assert!(!sent.iter().any(|r| r.url.path() == "/v1/terms/accept"));
+    }
+
+    #[test]
+    fn a_read_emptied_by_ctrl_c_does_not_end_the_input() {
+        let interrupts = AtomicU64::new(0);
+        let mut call = 0;
+        let mut lines = Vec::new();
+        read_lines(
+            |line| {
+                call += 1;
+                match call {
+                    1 => {
+                        interrupts.fetch_add(1, Ordering::SeqCst);
+                        Ok(0)
+                    }
+                    2 => {
+                        line.push_str("devam\n");
+                        Ok(6)
+                    }
+                    _ => Ok(0),
+                }
+            },
+            &interrupts,
+            |line| {
+                lines.push(line);
+                true
+            },
+        );
+        assert_eq!(lines, ["devam"]);
+        assert_eq!(call, 3);
     }
 }

@@ -4,6 +4,8 @@
 //! include server response text, status details, request identifiers, or
 //! credentials.
 
+use evren_policy::config::AdminPolicyError;
+
 use crate::error::EvrenError;
 
 /// Returns a short, plain Turkish message suitable for displaying to a user.
@@ -22,7 +24,7 @@ pub fn user_message(error: &EvrenError) -> &'static str {
             "İşlemin sonucu doğrulanamadı. Güvenliğiniz için otomatik olarak tekrar çalıştırılmadı."
         }
         EvrenError::TermsNotAccepted => {
-            "Devam etmek için EVREN kullanım şartlarını okuyup onaylamanız gerekiyor."
+            "Devam etmek için EVREN kullanım şartlarını okuyup onaylaman gerekiyor. Programdan çıkıp şunu çalıştır: evren-ajan login"
         }
         EvrenError::InsufficientCredits => {
             "EVREN krediniz yetersiz. Lütfen Kredi Merkezi'ni açıp hesabınızı kontrol edin."
@@ -33,6 +35,17 @@ pub fn user_message(error: &EvrenError) -> &'static str {
         EvrenError::Connection => {
             "EVREN'e erişilemiyor. Anahtarını kontrol et veya bağlantıyı test et. Sorun sürerse BT birimine veya amirine bildir."
         }
+        EvrenError::Policy(problem) => match problem {
+            AdminPolicyError::Unreadable => {
+                "Yönetici ayarları okunamadı. Güvenli Mod kilitli. BT birimine bildir."
+            }
+            AdminPolicyError::Invalid => {
+                "Yönetici ayarlarının biçimi geçersiz. Güvenli Mod kilitli. BT birimine bildir."
+            }
+            AdminPolicyError::Untrusted => {
+                "Yönetici ayarlarının güvenilir bir yönetici tarafından konulduğu doğrulanamadı. Güvenli Mod kilitli. BT birimine bildir."
+            }
+        },
         EvrenError::InvalidModelId => "Geçersiz model kimliği. Lütfen listeden bir model seçin.",
     }
 }
