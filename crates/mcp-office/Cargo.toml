@@ -6,6 +6,10 @@ license.workspace = true
 
 [dependencies]
 flate2 = "1.1.11"
+hayro-interpret = "0.10"
+hayro-syntax = "0.10"
+miniz_oxide = "0.8"
+png = "0.18.1"
 thiserror = "2"
 
 [dev-dependencies]
