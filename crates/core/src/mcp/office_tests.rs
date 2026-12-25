@@ -476,6 +476,48 @@ async fn word_documents_are_created_replaced_and_undone() {
     assert!(word::read::read(DOCX, word::read::ReadOptions::default()).is_ok());
 }
 
+#[tokio::test]
+async fn a_new_table_is_asked_for_in_full_never_replaces_silently_and_is_undone() {
+    let _guard = ONE_AT_A_TIME.lock().await;
+    let office = office();
+    for path in ["yeni.xlsx", "yeni.ods"] {
+        let arguments = json!({ "path": path, "sheets": [{
+            "name": "Liste",
+            "header": ["Ad", "Telefon", "Ortalama"],
+            "rows": [["Deneme Kişi", "05550000000", "=AVERAGE(1,2)"]],
+        }] });
+        let no = Person::new(UserDecision::Denied);
+        let denied = office.call("table_create", arguments.clone(), &no).await;
+        assert!(
+            matches!(denied, Err(ToolError::NotApproved(_))),
+            "{denied:?}"
+        );
+        assert!(!office.sandbox.path(path).exists());
+        let seen = no.seen.lock().unwrap();
+        assert_eq!(seen[0].level, ApprovalLevel::Write);
+        assert!(seen[0].details.contains("05550000000") && seen[0].details.contains("AVERAGE"));
+        drop(seen);
+
+        let person = Person::yes();
+        office
+            .call("table_create", arguments.clone(), &person)
+            .await
+            .unwrap();
+        let written = office.read(path);
+        let again = office.call("table_create", arguments, &person).await;
+        assert!(
+            matches!(&again, Ok(text) if text.contains("zaten var")) || again.is_err(),
+            "{again:?}"
+        );
+        assert_eq!(person.asked(), 1, "a refusal is not asked about");
+        assert_eq!(office.read(path), written);
+        assert_eq!(office.writes.undo(), Ok(Some(path.to_owned())));
+        assert!(!office.sandbox.path(path).exists());
+    }
+    let log = office.sandbox.audit_text();
+    assert!(log.contains("table_create") && !log.contains("Deneme"));
+}
+
 #[cfg(windows)]
 #[tokio::test]
 async fn a_file_held_open_by_another_program_is_left_alone() {

@@ -6,26 +6,21 @@ use super::{
     Tool, failure, one_line, optional_bool, optional_number, optional_text, read_file, text,
 };
 use crate::{
+    create::{self, Value as Cell},
     excel,
     limits::{self, Kind},
     ods,
     server::{Failure, OfficeFiles, OfficeTool},
 };
 
+const EXISTS: &str = "Bu adda bir dosya zaten var. Başka bir ad seç ya da kullanıcı eski \
+                      dosyanın tamamen değişmesini istiyorsa replace: true ver.";
+const BAD_SHEETS: &str = "\"sheets\" şöyle olmalı: [{\"name\":\"Liste\",\"header\":[\"Ad\",\"Not\"],\
+                          \"rows\":[[\"Deneme\",90]]}].";
 const NOT_A_TABLE: &str = "Bu dosya bir hesap tablosu (.xlsx ya da .ods) değil.";
 const NO_FILE: &str = "Bu adda bir dosya yok. Önce list_files ile dosya adını kontrol et.";
 const NO_ODS_FORMAT: &str =
     "ODS dosyalarında biçim verilemiyor (kalın, sayı biçimi, genişlik). Biçimsiz dene.";
-
-/// A value as the model may write it, before it becomes a cell of either kind.
-enum Cell {
-    Empty,
-    Number(f64),
-    Text(String),
-    Bool(bool),
-    Date(i32, u32, u32),
-    Formula(String),
-}
 
 /// `2026-09-14` or `14.09.2026`.
 fn date(text: &str) -> Option<(i32, u32, u32)> {
@@ -514,6 +509,147 @@ fn read(arguments: &Value, files: &mut dyn OfficeFiles) -> Result<String, Failur
     Ok(text)
 }
 
+fn values(list: &Value) -> Result<Vec<Cell>, Failure> {
+    list.as_array()
+        .ok_or(BAD_SHEETS)?
+        .iter()
+        .map(cell)
+        .collect()
+}
+
+fn optional_list(value: &Value) -> Result<&[Value], Failure> {
+    match value {
+        Value::Null => Ok(&[]),
+        _ => Ok(value.as_array().ok_or(BAD_SHEETS)?),
+    }
+}
+
+fn new_sheet(value: &Value) -> Result<create::Sheet, Failure> {
+    const KEYS: [&str; 6] = ["name", "header", "rows", "widths", "formats", "landscape"];
+    let object = value.as_object().ok_or(BAD_SHEETS)?;
+    if object.keys().any(|key| !KEYS.contains(&key.as_str())) {
+        return Err(BAD_SHEETS.into());
+    }
+    Ok(create::Sheet {
+        name: value["name"].as_str().ok_or(BAD_SHEETS)?.to_owned(),
+        header: values(&value["header"])?,
+        rows: optional_list(&value["rows"])?
+            .iter()
+            .map(values)
+            .collect::<Result<_, _>>()?,
+        widths: optional_list(&value["widths"])?
+            .iter()
+            .map(|width| match width {
+                Value::Null => Ok(None),
+                _ => width.as_f64().map(Some).ok_or(BAD_SHEETS),
+            })
+            .collect::<Result<_, _>>()?,
+        formats: optional_list(&value["formats"])?
+            .iter()
+            .map(|code| match code {
+                Value::Null => Ok(None),
+                _ => code.as_str().map(|c| Some(c.to_owned())).ok_or(BAD_SHEETS),
+            })
+            .collect::<Result<_, _>>()?,
+        landscape: optional_bool(value, "landscape")?.unwrap_or(false),
+    })
+}
+
+/// The new file and what it was made from. The extension decides the format.
+fn new_file(arguments: &Value) -> Result<(Vec<u8>, Vec<create::Sheet>), Failure> {
+    let path = text(arguments, "path")?.to_lowercase();
+    let format = if path.ends_with(".xlsx") {
+        create::Format::Xlsx
+    } else if path.ends_with(".ods") {
+        create::Format::Ods
+    } else {
+        return Err("Yeni tablonun adı .xlsx ya da .ods ile bitmeli.".into());
+    };
+    let sheets = arguments["sheets"]
+        .as_array()
+        .ok_or(BAD_SHEETS)?
+        .iter()
+        .map(new_sheet)
+        .collect::<Result<Vec<_>, _>>()?;
+    let bytes = create::create(format, &sheets).map_err(failure)?;
+    Ok((bytes, sheets))
+}
+
+fn row_line(number: usize, row: &[Cell]) -> String {
+    let cells: Vec<String> = row
+        .iter()
+        .map(|value| match value {
+            Cell::Empty => "(boş)".to_owned(),
+            value => shown(value),
+        })
+        .collect();
+    format!("{number}. satır: {}", cells.join(" | "))
+}
+
+/// Everything the new file would hold. Building it first means a mistake is
+/// reported before the user is asked.
+fn describe_new(arguments: &Value, exists: bool) -> Result<String, Failure> {
+    let (_, sheets) = new_file(arguments)?;
+    let replace = optional_bool(arguments, "replace")?.unwrap_or(false);
+    let path = one_line(text(arguments, "path")?);
+    let mut lines = vec![match (exists, replace) {
+        (false, _) => format!("Yeni tablo dosyası oluşturulacak: {path}"),
+        (true, true) => {
+            format!("DİKKAT: var olan {path} dosyasının TÜMÜ aşağıdakiyle değiştirilecek.")
+        }
+        (true, false) => return Err(EXISTS.into()),
+    }];
+    lines.push(
+        "Başlık satırı kalın ve sabit, hücreler kenarlıklı; yazdırınca sayfa genişliğine sığar."
+            .to_owned(),
+    );
+    for sheet in &sheets {
+        let turned = if sheet.landscape {
+            " (yatay sayfa)"
+        } else {
+            ""
+        };
+        lines.push(format!("Sayfa \"{}\"{turned}:", one_line(&sheet.name)));
+        lines.push(row_line(1, &sheet.header));
+        for (number, row) in (2..).zip(&sheet.rows) {
+            lines.push(row_line(number, row));
+        }
+        for (column, code) in (0..).zip(&sheet.formats) {
+            if let Some(code) = code.as_deref().filter(|code| !code.is_empty()) {
+                lines.push(format!(
+                    "{}. sütunun sayı biçimi: {}",
+                    column + 1,
+                    one_line(code)
+                ));
+            }
+        }
+        for (column, width) in (0..).zip(&sheet.widths) {
+            if let Some(width) = width {
+                lines.push(format!("{}. sütunun genişliği: {width}", column + 1));
+            }
+        }
+    }
+    Ok(lines.join("\n"))
+}
+
+fn create_file(arguments: &Value, files: &mut dyn OfficeFiles) -> Result<String, Failure> {
+    let (bytes, _) = new_file(arguments)?;
+    let replace = optional_bool(arguments, "replace")?.unwrap_or(false);
+    let path = text(arguments, "path")?;
+    let existed = files.read(path).is_ok();
+    if existed && !replace {
+        return Err(EXISTS.into());
+    }
+    files.write(path, &bytes)?;
+    Ok(if existed {
+        "Tablo yenisiyle değiştirildi. Eskisinde olan hiçbir şey yeni dosyada yok; kullanıcı \
+         /geri ile eskisine dönebilir."
+            .to_owned()
+    } else {
+        "Tablo oluşturuldu.".to_owned()
+    })
+}
+
 fn sheet_property() -> Value {
     json!({ "type": "string", "description": "Sayfa adı." })
 }
@@ -639,6 +775,33 @@ pub(super) fn tools() -> Vec<Box<dyn OfficeTool>> {
             || json!({ "sheet": sheet_property() }),
             &["sheet"],
             changing!(delete_sheet),
+        ),
+        table(
+            "table_create",
+            "Yeni .xlsx ya da .ods tablosu oluşturur. header 1. satırdır, rows 2. satırdan başlar; = ile başlayan formüldür. Var olan dosyanın yerine yalnız replace: true ile yazar.",
+            || {
+                json!({
+                    "sheets": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "name": { "type": "string" },
+                                "header": { "type": "array", "items": value_type() },
+                                "rows": { "type": "array", "items": { "type": "array", "items": value_type() } },
+                                "widths": { "type": "array", "items": { "type": ["number", "null"] }, "description": "Sütun genişlikleri; verilmezse ayarlanır." },
+                                "formats": { "type": "array", "items": { "type": ["string", "null"] }, "description": "Sütun sayı biçimleri, örn. 0.00, 0%, dd.mm.yyyy." },
+                                "landscape": { "type": "boolean" }
+                            },
+                            "required": ["name", "header"],
+                            "additionalProperties": false
+                        }
+                    },
+                    "replace": { "type": "boolean" }
+                })
+            },
+            &["sheets"],
+            (describe_new as super::Summary, create_file as super::Call),
         ),
     ]
 }

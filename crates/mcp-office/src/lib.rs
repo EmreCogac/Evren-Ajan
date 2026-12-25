@@ -5,6 +5,7 @@
 //! asks for approval and keeps the undo snapshot. Every file passes
 //! [`limits::inspect`] before a parser sees it.
 
+pub mod create;
 pub mod excel;
 pub mod limits;
 pub mod ods;

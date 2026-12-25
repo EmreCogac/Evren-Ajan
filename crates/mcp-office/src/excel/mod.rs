@@ -5,6 +5,7 @@
 //! parts this code does not know survive a write.
 
 mod book;
+pub(crate) mod create;
 mod format;
 mod formula;
 pub mod read;
