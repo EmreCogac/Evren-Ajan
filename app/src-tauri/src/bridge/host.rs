@@ -1,6 +1,7 @@
 //! The parts of the computer the bridge touches, replaced by fakes in tests.
 
 use std::io;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use evren_client::auth::ApiKey;
@@ -40,11 +41,14 @@ pub(super) type ReadClipboard = dyn Fn() -> Option<Zeroizing<String>> + Send + S
 pub(super) struct Host {
     pub open: Arc<OpenAddress>,
     pub clipboard: Arc<ReadClipboard>,
+    /// The user's profile folder, which is too wide to work in.
+    pub home: Option<PathBuf>,
 }
 
 impl Host {
     pub(super) fn native() -> Self {
         Self {
+            home: std::env::home_dir(),
             open: Arc::new(|address| open::that_detached(address)),
             clipboard: Arc::new(|| {
                 let text = arboard::Clipboard::new().ok()?.get_text().ok()?;

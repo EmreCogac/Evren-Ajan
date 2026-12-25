@@ -10,7 +10,7 @@ const CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self'; \
                    connect-src ipc: http://ipc.localhost; base-uri 'none'; \
                    form-action 'none'; frame-ancestors 'none'";
 
-const COMMANDS: [&str; 13] = [
+const COMMANDS: [&str; 17] = [
     "app_info",
     "status",
     "settings_set",
@@ -18,6 +18,10 @@ const COMMANDS: [&str; 13] = [
     "portal_open",
     "clipboard_key_find",
     "clipboard_key_save",
+    "folder",
+    "folder_pick",
+    "drops",
+    "drop_accept",
     "key_save",
     "key_delete",
     "terms",
@@ -184,8 +188,12 @@ fn no_command_takes_a_path_or_a_host() {
                 "masking: Option<bool>",
                 "memory: Option<bool>",
             ];
+            let handles = ["window: WebviewWindow", "channel: Channel<Dropped>"];
             let link = parameter == "url: String" && signature.contains("fn link_open(");
-            assert!(link || allowed.contains(&parameter), "{parameter}");
+            assert!(
+                link || handles.contains(&parameter) || allowed.contains(&parameter),
+                "{parameter}"
+            );
         }
     }
 }
@@ -223,6 +231,7 @@ fn rust_dependencies_are_the_expected_ones() {
         [
             "arboard",
             "evren-client",
+            "evren-core",
             "evren-policy",
             "open",
             "rfd",

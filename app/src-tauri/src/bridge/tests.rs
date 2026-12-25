@@ -103,6 +103,7 @@ fn host(opened: &Arc<Mutex<Vec<String>>>) -> Host {
     let opened = Arc::clone(opened);
     Host {
         clipboard: Arc::new(|| None),
+        home: None,
         open: Arc::new(move |address| {
             lock(&opened).push(address.to_owned());
             Ok(())
@@ -138,6 +139,7 @@ pub(super) fn app(server: &MockServer) -> App {
         },
         choices: Mutex::new(UserSettings::default()),
         data_dir: Some(folder.0.clone()),
+        folders: Default::default(),
         shown: Mutex::new(None),
     };
     App {

@@ -3,10 +3,13 @@
 mod bridge;
 mod startup;
 
-use bridge::{Bridge, CommandError, KeyFound, ModelInfo, QuotaInfo, Status, Terms};
-use tauri::State;
+use bridge::{
+    Bridge, CommandError, Dropped, Folder, KeyFound, ModelInfo, QuotaInfo, Status, Terms,
+};
+use tauri::ipc::Channel;
 use tauri::webview::{DownloadEvent, NewWindowResponse};
 use tauri::{App, Url, WebviewWindowBuilder};
+use tauri::{DragDropEvent, Manager, State, WebviewWindow, WindowEvent};
 use zeroize::Zeroizing;
 
 #[derive(serde::Serialize)]
@@ -53,6 +56,40 @@ async fn clipboard_key_find(bridge: State<'_, Bridge>) -> Result<KeyFound, Comma
 #[tauri::command]
 async fn clipboard_key_save(bridge: State<'_, Bridge>) -> Result<(), CommandError> {
     bridge.clipboard_key_save().await
+}
+
+#[tauri::command]
+async fn folder(bridge: State<'_, Bridge>) -> Result<Option<Folder>, CommandError> {
+    Ok(bridge.folder())
+}
+
+#[tauri::command]
+async fn folder_pick(
+    window: WebviewWindow,
+    bridge: State<'_, Bridge>,
+) -> Result<Option<Folder>, CommandError> {
+    let picked = rfd::AsyncFileDialog::new()
+        .set_parent(&window)
+        .pick_folder()
+        .await;
+    match picked {
+        Some(folder) => bridge.folder_set(folder.path().to_owned()).await.map(Some),
+        None => Ok(None),
+    }
+}
+
+#[tauri::command]
+async fn drops(bridge: State<'_, Bridge>, channel: Channel<Dropped>) -> Result<(), CommandError> {
+    bridge.listen(Box::new(move |dropped| {
+        // Fails only when the window is gone.
+        let _ = channel.send(dropped);
+    }));
+    Ok(())
+}
+
+#[tauri::command]
+async fn drop_accept(bridge: State<'_, Bridge>) -> Result<Folder, CommandError> {
+    bridge.drop_accept().await
 }
 
 #[tauri::command]
@@ -126,6 +163,10 @@ pub fn run() {
             portal_open,
             clipboard_key_find,
             clipboard_key_save,
+            folder,
+            folder_pick,
+            drops,
+            drop_accept,
             key_save,
             key_delete,
             terms,
@@ -133,8 +174,17 @@ pub fn run() {
             models,
             quota
         ])
+        // The paths of a drop stay in Rust; the page is only told about them.
+        .on_window_event(|window, event| {
+            if let WindowEvent::DragDrop(DragDropEvent::Drop { paths, .. }) = event {
+                let (app, paths) = (window.app_handle().clone(), paths.clone());
+                tauri::async_runtime::spawn_blocking(move || {
+                    app.state::<Bridge>().dropped(&paths);
+                });
+            }
+        })
         .setup(|app| {
-            tauri::Manager::manage(app, Bridge::native());
+            app.manage(Bridge::native());
             // An error returned from here would panic without a word.
             if open_windows(app).is_err() {
                 startup::fail();

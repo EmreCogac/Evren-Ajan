@@ -4,6 +4,7 @@
 //! checks, and the key only travels inwards.
 
 mod clipboard;
+mod folder;
 mod host;
 mod links;
 mod settings;
@@ -23,6 +24,7 @@ use evren_policy::config::{AdminPolicyError, PolicyConfig};
 use evren_policy::settings::{UserSettings, data_dir};
 
 pub use clipboard::KeyFound;
+pub use folder::{Dropped, Folder};
 use host::Host;
 pub use host::Keys;
 use serde::Serialize;
@@ -141,6 +143,7 @@ pub struct Bridge {
     rules: settings::Rules,
     choices: Mutex<UserSettings>,
     data_dir: Option<PathBuf>,
+    folders: folder::Folders,
     /// The terms text last handed to the interface: the only one that can be accepted.
     shown: Mutex<Option<TermsPrompt>>,
 }
@@ -232,6 +235,7 @@ impl Bridge {
             rules: settings::Rules::new(*policy),
             choices: Mutex::new(settings),
             data_dir,
+            folders: folder::Folders::default(),
             shown: Mutex::new(None),
         }
     }
