@@ -142,9 +142,26 @@ impl<M: ChatModel, A: Approver + Sync> Agent<M, A> {
         &self.model
     }
 
-    /// The conversation without the system message.
+    /// The conversation without the system message and the session context.
     pub fn history(&self) -> &[Message] {
-        &self.messages[1..]
+        &self.messages[self.history_start()..]
+    }
+
+    fn history_start(&self) -> usize {
+        1 + usize::from(matches!(
+            self.messages.get(1),
+            Some(Message::Context { .. })
+        ))
+    }
+
+    /// Sets what is sent after the system message as background for this
+    /// session, see [`crate::memory::context`]. Set it once when a session
+    /// starts, also for a loaded one; `None` removes it.
+    pub fn set_session_context(&mut self, context: Option<String>) {
+        self.messages.drain(1..self.history_start());
+        if let Some(content) = context {
+            self.messages.insert(1, Message::Context { content });
+        }
     }
 
     /// Gives every tool call without a result one that says it was
@@ -174,15 +191,13 @@ impl<M: ChatModel, A: Approver + Sync> Agent<M, A> {
         }
     }
 
-    /// Continues an earlier conversation. System messages in `history` are
-    /// dropped: the current prompt is the only one.
+    /// Continues an earlier conversation. System and context messages in
+    /// `history` are dropped: the current ones are the only ones.
     pub fn restore(&mut self, history: Vec<Message>) {
-        self.messages.truncate(1);
-        self.messages.extend(
-            history
-                .into_iter()
-                .filter(|message| !matches!(message, Message::System { .. })),
-        );
+        self.messages.truncate(self.history_start());
+        self.messages.extend(history.into_iter().filter(|message| {
+            !matches!(message, Message::System { .. } | Message::Context { .. })
+        }));
         self.close_interrupted_calls();
     }
 
@@ -198,7 +213,7 @@ impl<M: ChatModel, A: Approver + Sync> Agent<M, A> {
         // A stopped earlier run may have left calls open.
         self.close_interrupted_calls();
         self.messages.push(Message::user(input));
-        observer.on_event(AgentEvent::History(&self.messages[1..]));
+        observer.on_event(AgentEvent::History(self.history()));
         for turn in 1..=self.max_turns {
             let request = fit(&self.messages, self.tools_json.len(), self.context_bytes)?;
             let answer = self
@@ -216,7 +231,7 @@ impl<M: ChatModel, A: Approver + Sync> Agent<M, A> {
             }
             if answer.tool_calls.is_empty() {
                 self.messages.push(Message::assistant(answer.text));
-                observer.on_event(AgentEvent::History(&self.messages[1..]));
+                observer.on_event(AgentEvent::History(self.history()));
                 return Ok(());
             }
             self.messages.push(Message::Assistant {
@@ -224,7 +239,7 @@ impl<M: ChatModel, A: Approver + Sync> Agent<M, A> {
                 tool_calls: answer.tool_calls.clone(),
             });
             // Saved before anything runs, so a crash leaves a trace of it.
-            observer.on_event(AgentEvent::History(&self.messages[1..]));
+            observer.on_event(AgentEvent::History(self.history()));
             for call in &answer.tool_calls {
                 let content = if turn == self.max_turns {
                     NOT_RUN.to_owned()
@@ -233,7 +248,7 @@ impl<M: ChatModel, A: Approver + Sync> Agent<M, A> {
                 };
                 self.messages
                     .push(Message::tool_result(call.id.clone(), content));
-                observer.on_event(AgentEvent::History(&self.messages[1..]));
+                observer.on_event(AgentEvent::History(self.history()));
             }
         }
         Err(AgentError::TurnLimit)

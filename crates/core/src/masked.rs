@@ -94,7 +94,10 @@ impl<M: ChatModel> MaskedModel<M> {
         let session = guard.get_or_insert_with(Session::new);
         let mut sent = String::new();
         for message in request {
-            if let Message::User { content } | Message::Tool { content, .. } = message {
+            if let Message::Context { content }
+            | Message::User { content }
+            | Message::Tool { content, .. } = message
+            {
                 sent.push_str(content);
                 sent.push('\n');
             }
@@ -134,6 +137,9 @@ fn mask_message(session: &mut Session, message: &Message) -> Message {
     match message {
         Message::System { content } => Message::system(session.mask(content)),
         Message::User { content } => Message::user(session.mask(content)),
+        Message::Context { content } => Message::Context {
+            content: session.mask(content),
+        },
         Message::Assistant {
             content,
             tool_calls,
