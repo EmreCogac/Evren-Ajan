@@ -440,14 +440,26 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Not: Ö9 için önlem; maskeleme ad, adres ve sağlık bilgisini kendiliğinden tanımıyor.
   - Bitti sayılır: Kullanıcı gizlenecek sözcükleri yazabiliyor; Türkçe ekler ve büyük/küçük harfle de bulunuyor; liste yalnızca oturumda ya da şifreli duruyor, loga ve modele gitmiyor; testli.
 
-- [ ] **T2.25** — Politika, maskeleme, hafıza ve ofis araçlarının CLI'ya bağlanması
+- [~] **T2.25** — Politika, maskeleme, hafıza ve ofis araçlarının CLI'ya bağlanması — Ajan: claude-code/sonnet-5.6 · 2026-12-25
   - Yer: `crates/cli/src/`
   - Bağımlı: T2.15, T2.16, T2.17, T2.19, T2.22, T2.23, T2.24
   - Bitti sayılır: `PolicyConfig` ve kullanıcı ayarları başlangıçta bir kez okunuyor; maskeleme varsayılan açık, hafıza varsayılan kapalı ve durumları kullanıcıya gösteriliyor. Ofis, OCR ve hafıza araçları onayla çalışıyor; `/yeni` ve `/devam` maskeleme eşlemesini sıfırlıyor. `wiremock` testinde giden gövdede kişisel veri yok; testli.
 
+- [~] **T2.28** — Sıfırdan Excel / ODS dosyası oluşturma aracı — Ajan: claude-code/sonnet-5.6 · 2026-12-25
+  - Yer: `crates/mcp-office/src/`, `crates/core/src/mcp.rs`
+  - Bağımlı: T2.16, T2.26
+  - Not: T2.16 sırasında bulundu; Word yenilikleri (T2.26) de araç tanımlarına eklenecek.
+  - Bitti sayılır: Başlıklı ve biçimli yeni çizelge onayla oluşturuluyor; var olan dosyanın üzerine sessizce yazılmıyor; geri alınabiliyor. T2.26 seçenekleri araçtan kullanılabiliyor; testli.
+
+- [~] **T2.29** — Şifreli kayıtların yoğun bilgisayarda da güvenilir yazılması — Ajan: claude-code/sonnet-5.6 · 2026-12-25
+  - Yer: `crates/core/src/sealed.rs`, `crates/core/src/history.rs`, `crates/core/src/tools/mod.rs`
+  - Bağımlı: T2.21
+  - Not: Yük altında bir kez eşzamanlı kayıt testi düştü; testler ayrıca geçici klasör bırakıyor.
+  - Bitti sayılır: Nedeni bulunmuş ve giderilmiş; yük altında tekrar tekrar çalıştırılan test düşmüyor; testler arkalarında geçici klasör bırakmıyor.
+
 - [ ] **T2.20** — Faz 2 kapanışı: doğrulama, güvenlik gözden geçirmesi, belge güncellemesi
   - Yer: `docs/PLAN.md`, `AGENTS.md`, `docs/TASKS.md`
-  - Bağımlı: T2.1, T2.2, T2.3, T2.4, T2.5, T2.6, T2.7, T2.8, T2.9, T2.10, T2.11, T2.12, T2.13, T2.14, T2.15, T2.16, T2.17, T2.18, T2.19, T2.21, T2.22, T2.23, T2.24, T2.25, T2.26, T2.27
+  - Bağımlı: T2.1, T2.2, T2.3, T2.4, T2.5, T2.6, T2.7, T2.8, T2.9, T2.10, T2.11, T2.12, T2.13, T2.14, T2.15, T2.16, T2.17, T2.18, T2.19, T2.21, T2.22, T2.23, T2.24, T2.25, T2.26, T2.27, T2.28, T2.29
   - Bitti sayılır: `PLAN.md` Faz 2 örnek görevi (ortalama hesapla, yeni sütuna yaz) maskeli veriyle uçtan uca gösterilmiş. CI yeşil; yeni ağ çağrısı, araç ve bağımlılıklar gözden geçirilmiş; faz tablosu güncel; Faz 3 görevleri gözden geçirilmiş; insan onayı verilmiş.
 
 ---
