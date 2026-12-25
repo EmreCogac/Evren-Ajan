@@ -137,6 +137,9 @@ pub fn apply(bytes: &[u8], changes: &[Change]) -> Result<Written, OdsError> {
 struct Editor {
     package: Package,
     doc: Document,
+    /// Names a formula may use, and where pivot tables put their output.
+    named: Vec<String>,
+    pivots: Vec<String>,
     /// Some value changed, so stored formula results are stale.
     recalculate: bool,
     notes: Vec<String>,
@@ -221,6 +224,16 @@ fn builds_references(element: &Element) -> bool {
         });
     });
     found
+}
+
+fn pivot_targets(root: &Element) -> Vec<String> {
+    let mut targets = Vec::new();
+    walk(root, &mut |e| {
+        if e.name == "table:data-pilot-table" {
+            targets.extend(e.attr("table:target-range-address"));
+        }
+    });
+    targets
 }
 
 fn check_name(name: &str) -> Result<(), OdsError> {
@@ -392,9 +405,18 @@ impl Editor {
                  güncelleyemem. Bu dosyayı LibreOffice'te değiştir.",
             ));
         }
+        let mut named = Vec::new();
+        walk(&doc.root, &mut |e| {
+            if e.name == "table:named-range" || e.name == "table:named-expression" {
+                named.extend(e.attr("table:name"));
+            }
+        });
+        let pivots = pivot_targets(&doc.root);
         Ok(Self {
             package,
             doc,
+            named,
+            pivots,
             recalculate: false,
             notes: Vec::new(),
         })
@@ -467,47 +489,26 @@ impl Editor {
         Ok(index)
     }
 
-    fn named_ranges(&self) -> Vec<String> {
-        let mut names = Vec::new();
-        walk(&self.doc.root, &mut |e| {
-            if e.name == "table:named-range" || e.name == "table:named-expression" {
-                names.extend(e.attr("table:name"));
-            }
-        });
-        names
-    }
-
     fn in_pivot(&self, sheet: &str, at: CellRef) -> bool {
-        let mut found = false;
-        walk(&self.doc.root, &mut |e| {
-            if e.name != "table:data-pilot-table" {
-                return;
-            }
-            let Some(target) = e.attr("table:target-range-address") else {
-                return;
-            };
-            if renamed("table:target-range-address", &target, sheet, "\u{1}").is_none() {
-                return;
+        self.pivots.iter().any(|target| {
+            if renamed("table:target-range-address", target, sheet, "\u{1}").is_none() {
+                return false;
             }
             let mut cells = target
                 .split(':')
                 .filter_map(|part| CellRef::parse(part.rsplit_once('.')?.1));
-            if let Some(first) = cells.next() {
+            cells.next().is_some_and(|first| {
                 let last = cells.next().unwrap_or(first);
-                found |= (first.row..=last.row).contains(&at.row)
-                    && (first.col..=last.col).contains(&at.col);
-            }
-        });
-        found
+                (first.row..=last.row).contains(&at.row) && (first.col..=last.col).contains(&at.col)
+            })
+        })
     }
 
     fn set(&mut self, index: usize, at: CellRef, value: &CellValue) -> Result<(), OdsError> {
         let formula = match value {
-            CellValue::Formula(text) => Some(formula::to_open(
-                text,
-                &self.sheet_names(),
-                &self.named_ranges(),
-            )?),
+            CellValue::Formula(text) => {
+                Some(formula::to_open(text, &self.sheet_names(), &self.named)?)
+            }
             _ => None,
         };
         let sheet = sheet_name(self.table(index)?);
@@ -852,6 +853,7 @@ impl Editor {
         }
         let index = self.sheet_index(sheet)?;
         rename_references(&mut self.doc.root, sheet, name);
+        self.pivots = pivot_targets(&self.doc.root);
         self.table_mut(index)?.set("table:name", name);
         for part in self.object_parts() {
             let mut doc = self.package.xml(&part)?;
@@ -995,16 +997,15 @@ impl Editor {
     fn finish(mut self) -> Result<Written, OdsError> {
         if self.recalculate {
             self.forget_results()?;
-            let mut pivot = false;
-            walk(&self.doc.root, &mut |e| {
-                pivot |= e.name == "table:data-pilot-table";
-            });
-            if pivot {
+            if !self.pivots.is_empty() {
                 self.notes
                     .push("Özet tabloları LibreOffice'te yenilemen gerekir.".to_owned());
             }
         }
-        self.declare("of", &format!("{SPREADSHEET_NS}of:1.2"));
+        // LibreOffice reads `of:=` formulas only under this exact namespace.
+        self.doc
+            .root
+            .set("xmlns:of", format!("{SPREADSHEET_NS}of:1.2"));
         self.package.replace_content(&self.doc);
         self.notes.dedup();
         if self.notes.is_empty() {

@@ -39,9 +39,12 @@ impl Run<'_> {
 }
 
 fn repeat(element: &Element, attr: &str) -> u32 {
+    // Read without unescaping: a sheet is walked once per written cell.
     element
-        .attr(attr)
-        .and_then(|n| n.parse::<u64>().ok())
+        .attrs
+        .iter()
+        .find(|(key, _)| key == attr)
+        .and_then(|(_, n)| n.parse::<u64>().ok())
         .map_or(1, |n| n.clamp(1, u64::from(MAX_ROW)) as u32)
 }
 

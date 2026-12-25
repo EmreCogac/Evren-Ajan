@@ -300,6 +300,7 @@ fn never_shows_an_old_formula_result() {
     );
     assert!(!out.contains("85,00"), "{out}");
     assert!(written.summary.contains("yeniden hesaplanacak"));
+    assert!(part(&written.bytes, "content.xml").contains("opendocument:xmlns:of:1.2\""));
     assert!(
         part(&written.bytes, "content.xml")
             .contains("table:formula=\"of:=COUNTIF([.H3:.H7];&quot;Geçti&quot;)\"")
