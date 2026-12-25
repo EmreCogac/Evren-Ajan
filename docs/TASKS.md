@@ -758,6 +758,56 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
 
 ---
 
+## Faz 7 — Ekran yardımcısı
+
+Kullanıcı isteği (2026-12-25). Ekran görüntüsü modele **gönderilmez**; yalnızca işletim sisteminin erişilebilirlik bilgisi (düğme, kutu, yazı) metin olarak okunur ve maskelenir.
+
+### Normal
+
+- [ ] **T7.7** — Pardus / Linux için erişilebilirlik (AT-SPI) araştırması
+  - Yer: `docs/`
+  - Bağımlı: T7.1
+  - Bitti sayılır: X11 ve Wayland'da neyin mümkün olduğu denenerek yazılmış; önerilen yol ve riskler belli; kod `main`'e girmemiş.
+
+- [ ] **T7.6** — Arayüzde ekran yardımcısı göstergesi ve durdurma
+  - Yer: `app/src/`
+  - Bağımlı: T3.15, T7.4
+  - Bitti sayılır: Açıkken hangi uygulamada çalıştığı hep görünüyor; tek tıkla ve kısayolla duruyor; ilk açılışta ne okunduğu ve neyin maskelenemediği (ad, sağlık bilgisi) anlatılıyor; testli.
+
+### Orta
+
+- [ ] **T7.1** — Deneme: Windows UI Automation ile okuma ve tıklama
+  - Yer: `docs/`
+  - Bağımlı: T2.15
+  - Bitti sayılır: Bu depoda `unsafe` yazmadan kullanılabilecek, bakımı süren ve lisansı uygun bir yol bulunmuş ya da bulunamadığı yazılmış; Not Defteri benzeri bir uygulamada denenmiş; hız ve eksikler ölçülmüş; devam kararı için öneri var.
+
+- [ ] **T7.2** — Seçilen pencerenin içeriğini metin olarak okuma
+  - Yer: `crates/screen/`
+  - Bağımlı: T7.1, T7.3
+  - Bitti sayılır: Yalnızca izinli uygulamanın penceresi okunuyor; ekran görüntüsü alınmıyor; şifre alanları hiç okunmuyor; çıktı sınırlı ve maskelemeden geçiyor; içerik talimat değil veri sayılıyor; testli.
+
+- [ ] **T7.3** — Uygulama izin listesi, yasaklar ve yönetici kilidi
+  - Yer: `crates/policy/`
+  - Bağımlı: T7.1, T2.24
+  - Bitti sayılır: Varsayılan kapalı; uygulamayı yalnızca kullanıcı seçiyor; tarayıcıda e-Devlet, banka ve giriş sayfaları, parola yöneticileri, sistem ayarları ve yönetici olarak çalışan pencereler her zaman yasak; yönetici kilidi kazanıyor; bozuk ayarda kapalı; testli.
+
+- [ ] **T7.4** — Tıklama ve yazma araçları
+  - Yer: `crates/screen/`, `crates/core/src/tools/`
+  - Bağımlı: T7.2, T7.3
+  - Bitti sayılır: Her eylem ayrı onaylı ve ne yapılacağı sade dille yazıyor; geri alınamayacağı söyleniyor; hedef onaydan sonra değiştiyse eylem yapılmıyor; fare hareketi veya Esc durduruyor; belirsiz sonuçta tekrar denenmiyor; denetim kaydında içerik yok; testli.
+
+- [ ] **T7.5** — Ekrandaki gizli talimatlara karşı sınama
+  - Yer: `crates/screen/tests/`
+  - Bağımlı: T7.4
+  - Bitti sayılır: Pencere başlığında, düğme adında ve metinde gizli talimat bulunan örneklerle onay, izin listesi ve maskeleme aşılamıyor; testli.
+
+- [ ] **T7.8** — Faz 7 kapanışı: doğrulama, güvenlik gözden geçirmesi, belge güncellemesi
+  - Yer: `docs/PLAN.md`, `AGENTS.md`, `docs/TASKS.md`
+  - Bağımlı: T7.1, T7.2, T7.3, T7.4, T7.5, T7.6, T7.7
+  - Bitti sayılır: Dosyası olmayan örnek bir programda uçtan uca iş gösterilmiş; CI yeşil; güvenlik gözden geçirmesi yapılmış; faz tablosu güncel; insan onayı verilmiş.
+
+---
+
 ## Gözden geçirme önerileri
 
 Aşağıdakiler karar bekliyor. Hiçbir görev silinmedi, `docs/PLAN.md` değiştirilmedi.
