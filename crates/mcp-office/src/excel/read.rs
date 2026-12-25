@@ -207,7 +207,7 @@ impl Reader {
     /// The text to show, or `None` for a cell that only carries a style.
     fn show(&self, at: CellRef, cell: &Element) -> Option<String> {
         let value = self.value(cell);
-        let formula = formula_of(at, cell, &self.masters);
+        let formula = formula_of(at, cell, &self.masters).map(|f| f.replace("_xlfn.", ""));
         match (value, formula) {
             (Some(value), Some(formula)) if self.formulas => {
                 Some(format!("{} {{={}}}", clean(&value), clean(&formula)))

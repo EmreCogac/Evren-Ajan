@@ -1,4 +1,4 @@
-//! Changing cells and columns.
+//! Changing cells, columns, formulas, formats and sheets.
 //!
 //! Changes apply to a copy of the workbook: either all of them succeed or the
 //! caller gets an error and keeps the original bytes. The caller asks for
@@ -13,6 +13,7 @@ use super::{
     book::{Book, leading_escape, rels_name},
     bounded,
     format::{Shape, serial},
+    formula,
     sheet::SheetDoc,
     styles::Styles,
     xml::{Element, local},
@@ -37,6 +38,8 @@ pub enum CellValue {
         month: u32,
         day: u32,
     },
+    /// English function names, comma separators, with or without `=`.
+    Formula(String),
 }
 
 /// One change to a workbook. Cells are named like `B3`.
@@ -58,6 +61,29 @@ pub enum Change {
         values: Vec<CellValue>,
         number_format: Option<String>,
     },
+    /// Bold and number format for a range such as `A2:H2`.
+    SetFormat {
+        sheet: String,
+        range: String,
+        bold: Option<bool>,
+        number_format: Option<String>,
+    },
+    /// The width of a column such as `B`, in characters.
+    SetColumnWidth {
+        sheet: String,
+        column: String,
+        width: f64,
+    },
+    AddSheet {
+        name: String,
+    },
+    RenameSheet {
+        sheet: String,
+        name: String,
+    },
+    DeleteSheet {
+        sheet: String,
+    },
 }
 
 /// The new workbook and what the person should be told.
@@ -72,10 +98,14 @@ pub fn apply(bytes: &[u8], changes: &[Change]) -> Result<Written, ExcelError> {
     let count: usize = changes
         .iter()
         .map(|change| match change {
-            Change::SetCell { .. } => 1,
             Change::AddColumn { values, .. } => values.len() + 1,
+            Change::SetFormat { range, .. } => Range::parse(range).map_or(1, |r| {
+                let rows = (r.end.row - r.start.row + 1) as usize;
+                rows.saturating_mul((r.end.col - r.start.col + 1) as usize)
+            }),
+            _ => 1,
         })
-        .sum();
+        .fold(0, usize::saturating_add);
     if count == 0 {
         return Err(Refused("Yapılacak bir değişiklik yok."));
     }
@@ -146,13 +176,13 @@ fn check_format(code: &str) -> Result<(), ExcelError> {
     ))
 }
 
-struct Editor {
-    book: Book,
-    sheets: BTreeMap<usize, SheetDoc>,
+pub(super) struct Editor {
+    pub book: Book,
+    pub sheets: BTreeMap<usize, SheetDoc>,
     styles: Option<Styles>,
     /// Some value changed, so stored formula results are stale.
-    recalculate: bool,
-    notes: Vec<String>,
+    pub recalculate: bool,
+    pub notes: Vec<String>,
     cells_written: usize,
 }
 
@@ -176,7 +206,7 @@ impl Editor {
         })
     }
 
-    fn load(&mut self, index: usize) -> Result<&mut SheetDoc, ExcelError> {
+    pub fn load(&mut self, index: usize) -> Result<&mut SheetDoc, ExcelError> {
         if !self.sheets.contains_key(&index) {
             let part = self.book.worksheet(index)?.part.clone();
             let sheet = SheetDoc::open(&mut self.book.package, &part)?;
@@ -224,6 +254,33 @@ impl Editor {
                 let index = self.editable(sheet)?;
                 self.add_column(index, *header_row, header, values, number_format.as_deref())
             }
+            Change::SetFormat {
+                sheet,
+                range,
+                bold,
+                number_format,
+            } => {
+                let range = Range::parse(range).ok_or(BadRange)?;
+                let index = self.editable(sheet)?;
+                self.format(index, range, *bold, number_format.as_deref())
+            }
+            Change::SetColumnWidth {
+                sheet,
+                column,
+                width,
+            } => {
+                let col = super::column_number(column).ok_or(BadRange)?;
+                if !(*width > 0.0 && *width <= 255.0) {
+                    return Err(Refused("Sütun genişliği 0 ile 255 arasında olmalı."));
+                }
+                let index = self.editable(sheet)?;
+                self.load(index)?.set_width(col, *width);
+                self.notes.push("Sütun genişliği ayarlandı.".to_owned());
+                Ok(())
+            }
+            Change::AddSheet { name } => self.add_sheet(name),
+            Change::RenameSheet { sheet, name } => self.rename_sheet(sheet, name),
+            Change::DeleteSheet { sheet } => self.delete_sheet(sheet),
         }
     }
 
@@ -238,6 +295,13 @@ impl Editor {
             check_format(code)?;
         }
         let date_1904 = self.book.date_1904;
+        let formula = match value {
+            CellValue::Formula(text) => {
+                let names: Vec<String> = self.book.sheets.iter().map(|s| s.name.clone()).collect();
+                Some(formula::check(text, &names).map_err(Refused)?)
+            }
+            _ => None,
+        };
         let sheet = self.load(index)?;
         if *value != CellValue::Empty
             && sheet.merges.iter().any(|m| m.contains(at) && m.start != at)
@@ -317,7 +381,13 @@ impl Editor {
                 cell.set("t", "b");
                 push_value(cell, if *flag { "1" } else { "0" });
             }
-            _ => {}
+            _ => {
+                if let Some(formula) = formula {
+                    let mut f = Element::new(cell.child_name("f"));
+                    f.set_text(&formula);
+                    cell.push(f);
+                }
+            }
         }
         self.recalculate = true;
         self.cells_written += 1;
@@ -420,6 +490,32 @@ impl Editor {
         Ok(())
     }
 
+    fn format(
+        &mut self,
+        index: usize,
+        range: Range,
+        bold: Option<bool>,
+        number_format: Option<&str>,
+    ) -> Result<(), ExcelError> {
+        if bold.is_none() && number_format.is_none() {
+            return Err(Refused("Kalın ya da sayı biçimi belirtmelisin."));
+        }
+        if let Some(code) = number_format {
+            check_format(code)?;
+        }
+        for row in range.start.row..=range.end.row {
+            for col in range.start.col..=range.end.col {
+                let at = CellRef { row, col };
+                let style = self.load(index)?.style(at);
+                let style = self.styles()?.derive(style, number_format, bold)?;
+                self.restyle(index, at, style)?;
+            }
+        }
+        self.notes
+            .push(format!("{} aralığının biçimi ayarlandı.", range.name()));
+        Ok(())
+    }
+
     fn restyle(&mut self, index: usize, at: CellRef, style: u32) -> Result<(), ExcelError> {
         if style != 0 {
             self.load(index)?.cell_mut(at).set("s", style.to_string());
@@ -431,12 +527,7 @@ impl Editor {
         if self.recalculate {
             self.invalidate()?;
         }
-        for sheet in self.sheets.into_values() {
-            if sheet.changed {
-                let part = sheet.part.clone();
-                self.book.package.write(&part, sheet.into_bytes());
-            }
-        }
+        self.flush();
         if let Some(styles) = self.styles
             && styles.changed
         {
@@ -456,6 +547,16 @@ impl Editor {
             bytes: self.book.package.finish()?,
             summary,
         })
+    }
+
+    /// Writes the opened sheets back into the package.
+    pub fn flush(&mut self) {
+        for sheet in std::mem::take(&mut self.sheets).into_values() {
+            if sheet.changed {
+                let part = sheet.part.clone();
+                self.book.package.write(&part, sheet.into_bytes());
+            }
+        }
     }
 
     /// Drops every stored formula result and asks Excel to calculate on open.

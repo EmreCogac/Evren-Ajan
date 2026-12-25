@@ -10,6 +10,7 @@ mod formula;
 pub mod read;
 mod sheet;
 mod styles;
+mod tabs;
 pub mod write;
 mod xml;
 
