@@ -579,12 +579,12 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T4.7
   - Bitti sayılır: Gündem ve karar numaralandırması var. Yükleyici hatasız okuyor; örneklerde gerçek kişisel veri yok; belge resmi ürün izlenimi vermiyor.
 
-- [~] **T4.5** — Hazır skill: not çizelgesi ve sınıf listeleri — Ajan: claude-code/claude-code/sonnet-5.6 · 2026-12-25
+- [~] **T4.5** — Hazır skill: not çizelgesi ve sınıf listeleri — Ajan: claude-code/sonnet-5.6 · 2026-12-25
   - Yer: `skills/not-cizelgesi/SKILL.md`
   - Bağımlı: T4.7
   - Bitti sayılır: Ofis araçlarıyla örnek çizelge üretilebiliyor. Yükleyici hatasız okuyor; örneklerde gerçek kişisel veri yok; belge resmi ürün izlenimi vermiyor.
 
-- [~] **T4.6** — Hazır skill: BEP hazırlama — Ajan: claude-code/claude-code/sonnet-5.6 · 2026-12-25
+- [~] **T4.6** — Hazır skill: BEP hazırlama — Ajan: claude-code/sonnet-5.6 · 2026-12-25
   - Yer: `skills/bep/SKILL.md`
   - Bağımlı: T4.7
   - Bitti sayılır: Özel nitelikli veri uyarısı var (bkz. Ö9). Yükleyici hatasız okuyor; örneklerde gerçek kişisel veri yok; belge resmi ürün izlenimi vermiyor.
@@ -751,9 +751,15 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Not: **Ö10 yanıtlanmadan başlanmaz:** GitHub'a istek, Güvenli Mod ilkesiyle çelişiyor.
   - Bitti sayılır: İmzasız veya eski sürüm reddediliyor; kullanıcı onayı olmadan kurulmuyor; yönetici kapatabiliyor; testli.
 
+- [ ] **T6.13** — Belge ayrıştırıcılarını ayrı süreçte çalıştırma
+  - Yer: `crates/mcp-office/`, `crates/core/src/mcp.rs`
+  - Bağımlı: T2.20, T3.19
+  - Not: T2.12 ve T2.17'de bulundu; takılan ya da belleği tüketen bir ayrıştırıcı bugün aynı süreçte kalıyor.
+  - Bitti sayılır: Kötü niyetli dosya programı kapatamıyor; bellek ve süre sınırı aşılınca süreç durduruluyor. Alt süreç yalnızca programın kendisi, ağa ve dosyalara erişmeden, baytlarla çalışıyor; Windows ve Linux'ta testli.
+
 - [ ] **T6.12** — Faz 6 kapanışı: doğrulama, güvenlik gözden geçirmesi, belge güncellemesi
   - Yer: `docs/PLAN.md`, `AGENTS.md`, `docs/TASKS.md`
-  - Bağımlı: T6.1, T6.2, T6.3, T6.4, T6.5, T6.6, T6.7, T6.8, T6.9, T6.10, T6.11
+  - Bağımlı: T6.1, T6.2, T6.3, T6.4, T6.5, T6.6, T6.7, T6.8, T6.9, T6.10, T6.11, T6.13
   - Bitti sayılır: İmzalı sürüm iki işletim sisteminde temiz makineye kurulmuş. CI yeşil; yeni ağ çağrısı, araç ve bağımlılıklar gözden geçirilmiş; faz tablosu güncel; insan onayı verilmiş.
 
 ---
