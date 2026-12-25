@@ -27,6 +27,25 @@ async fn status(bridge: State<'_, Bridge>) -> Result<Status, CommandError> {
 }
 
 #[tauri::command]
+async fn settings_set(
+    bridge: State<'_, Bridge>,
+    masking: Option<bool>,
+    memory: Option<bool>,
+) -> Result<Status, CommandError> {
+    bridge.settings_set(masking, memory).await
+}
+
+#[tauri::command]
+async fn link_open(bridge: State<'_, Bridge>, url: String) -> Result<(), CommandError> {
+    bridge.link_open(&url).await
+}
+
+#[tauri::command]
+async fn portal_open(bridge: State<'_, Bridge>) -> Result<(), CommandError> {
+    bridge.portal_open().await
+}
+
+#[tauri::command]
 async fn key_save(bridge: State<'_, Bridge>, key: String) -> Result<(), CommandError> {
     bridge.key_save(Zeroizing::new(key)).await
 }
@@ -92,6 +111,9 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             app_info,
             status,
+            settings_set,
+            link_open,
+            portal_open,
             key_save,
             key_delete,
             terms,

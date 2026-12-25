@@ -4,6 +4,9 @@ fn main() {
         tauri_build::Attributes::new().app_manifest(tauri_build::AppManifest::new().commands(&[
             "app_info",
             "status",
+            "settings_set",
+            "link_open",
+            "portal_open",
             "key_save",
             "key_delete",
             "terms",

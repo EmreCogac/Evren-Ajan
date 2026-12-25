@@ -12,6 +12,8 @@ path = "src/main.rs"
 [dependencies]
 evren-client = { path = "../../crates/evren-client" }
 evren-policy = { path = "../../crates/policy" }
+# Opens a checked address in the browser, on Windows without a shell.
+open = { version = "5.4.5", features = ["shellexecute-on-windows"] }
 # Only for the message shown when the window cannot be opened.
 rfd = { version = "0.18", default-features = false, features = ["gtk3"] }
 serde = { version = "1", features = ["derive"] }

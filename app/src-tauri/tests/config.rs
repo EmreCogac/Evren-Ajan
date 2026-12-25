@@ -10,9 +10,12 @@ const CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self'; \
                    connect-src ipc: http://ipc.localhost; base-uri 'none'; \
                    form-action 'none'; frame-ancestors 'none'";
 
-const COMMANDS: [&str; 8] = [
+const COMMANDS: [&str; 11] = [
     "app_info",
     "status",
+    "settings_set",
+    "link_open",
+    "portal_open",
     "key_save",
     "key_delete",
     "terms",
@@ -162,7 +165,7 @@ fn the_window_may_only_call_the_listed_commands() {
 }
 
 #[test]
-fn no_command_takes_a_url_a_path_or_a_host() {
+fn no_command_takes_a_path_or_a_host() {
     let source = read("src/lib.rs").replace('\r', "");
     for command in source.split("#[tauri::command]").skip(1) {
         let signature = command.split_once('{').unwrap().0;
@@ -171,10 +174,16 @@ fn no_command_takes_a_url_a_path_or_a_host() {
         // The only type with a comma of its own.
         let others = parameters.replace("bridge: State<'_, Bridge>", "");
         for parameter in others.split(',').map(str::trim) {
-            assert!(
-                ["", "key: String", "version: u64"].contains(&parameter),
-                "{parameter}"
-            );
+            // `url` belongs to `link_open` alone; the bridge checks the address.
+            let allowed = [
+                "",
+                "key: String",
+                "version: u64",
+                "masking: Option<bool>",
+                "memory: Option<bool>",
+            ];
+            let link = parameter == "url: String" && signature.contains("fn link_open(");
+            assert!(link || allowed.contains(&parameter), "{parameter}");
         }
     }
 }
@@ -212,6 +221,7 @@ fn rust_dependencies_are_the_expected_ones() {
         [
             "evren-client",
             "evren-policy",
+            "open",
             "rfd",
             "serde",
             "tauri",

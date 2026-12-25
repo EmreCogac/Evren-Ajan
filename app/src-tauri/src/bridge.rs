@@ -1,6 +1,11 @@
 //! What the interface may ask the core to do. Nothing here needs a window.
 //!
-//! No command takes a URL, a path or a host, and the key only travels inwards.
+//! No command takes a path or a host, the only address is the one `link_open`
+//! checks, and the key only travels inwards.
+
+mod host;
+mod links;
+mod settings;
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -8,42 +13,22 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use evren_client::auth::{ApiKey, ApiKeyError};
 use evren_client::client::EvrenClient;
 use evren_client::error::EvrenError;
-use evren_client::keystore::{KeyStore, KeyStoreError};
+use evren_client::keystore::KeyStoreError;
 use evren_client::terms::{
     ConsentUnavailable, TermsConsent, TermsDecision, TermsError, TermsOutcome, TermsPrompt,
 };
 use evren_policy::audit::{ACCEPT_TERMS_TOOL, AuditLog, Outcome, terms_target};
-use evren_policy::config::{AdminPolicyError, PolicyConfig, SwitchState};
+use evren_policy::config::{AdminPolicyError, PolicyConfig};
 use evren_policy::settings::{UserSettings, data_dir};
+
+use host::Host;
+pub use host::Keys;
 use serde::Serialize;
+pub use settings::Status;
 use zeroize::Zeroizing;
 
 /// The longest text taken for a key; real ones are far shorter.
 const MAX_KEY_BYTES: usize = 4096;
-
-/// The operating system's credential store, or a fake in tests.
-pub trait Keys: Send + Sync {
-    fn load(&self) -> Result<Option<ApiKey>, KeyStoreError>;
-    fn save(&self, key: &ApiKey) -> Result<(), KeyStoreError>;
-    fn delete(&self) -> Result<(), KeyStoreError>;
-}
-
-/// Opened for each use, so a keyring that was locked at start can still work.
-struct NativeKeys;
-
-impl Keys for NativeKeys {
-    fn load(&self) -> Result<Option<ApiKey>, KeyStoreError> {
-        KeyStore::native()?.load()
-    }
-
-    fn save(&self, key: &ApiKey) -> Result<(), KeyStoreError> {
-        KeyStore::native()?.save(key)
-    }
-
-    fn delete(&self) -> Result<(), KeyStoreError> {
-        KeyStore::native()?.delete()
-    }
-}
 
 /// The only way an error reaches the interface. `message` can be shown as it is.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -126,34 +111,6 @@ impl From<TermsError> for CommandError {
 const CHANGED: &str = "Kullanım şartları değişti. Onay gönderilmedi; yeni metni okuyup onayla.";
 
 #[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Switch {
-    pub enabled: bool,
-    pub locked: bool,
-    pub explanation: &'static str,
-}
-
-impl From<SwitchState> for Switch {
-    fn from(state: SwitchState) -> Self {
-        Self {
-            enabled: state.enabled,
-            locked: state.locked,
-            explanation: state.explanation,
-        }
-    }
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Status {
-    pub signed_in: bool,
-    pub mode: &'static str,
-    pub masking: Switch,
-    pub memory: Switch,
-    pub policy_problem: Option<String>,
-}
-
-#[derive(Debug, Serialize)]
 pub struct Terms {
     pub accepted: bool,
     pub version: u64,
@@ -174,12 +131,13 @@ pub struct QuotaInfo {
 type Connect = dyn Fn(ApiKey) -> Result<EvrenClient, EvrenError> + Send + Sync;
 
 pub struct Bridge {
+    host: Host,
     keys: Arc<dyn Keys>,
     connect: Arc<Connect>,
     /// Policy and the user's choices are read once, at start.
     policy_problem: Option<AdminPolicyError>,
-    masking: SwitchState,
-    memory: SwitchState,
+    rules: settings::Rules,
+    choices: Mutex<UserSettings>,
     data_dir: Option<PathBuf>,
     /// The terms text last handed to the interface: the only one that can be accepted.
     shown: Mutex<Option<TermsPrompt>>,
@@ -247,8 +205,9 @@ impl Bridge {
             .unwrap_or_default();
         let policy = PolicyConfig::load(None);
         Self::new(
-            Arc::new(NativeKeys),
+            Arc::new(host::NativeKeys),
             Arc::new(EvrenClient::new),
+            Host::native(),
             &policy,
             settings,
             data_dir,
@@ -258,36 +217,21 @@ impl Bridge {
     fn new(
         keys: Arc<dyn Keys>,
         connect: Arc<Connect>,
+        host: Host,
         policy: &PolicyConfig,
         settings: UserSettings,
         data_dir: Option<PathBuf>,
     ) -> Self {
         Self {
+            host,
             keys,
             connect,
             policy_problem: policy.admin_error(),
-            masking: policy.masking(settings.masking),
-            memory: policy.memory(settings.memory),
+            rules: settings::Rules::new(*policy),
+            choices: Mutex::new(settings),
             data_dir,
             shown: Mutex::new(None),
         }
-    }
-
-    pub async fn status(&self) -> Result<Status, CommandError> {
-        let keys = Arc::clone(&self.keys);
-        let signed_in = match blocking(move || keys.load().map(|key| key.is_some())).await? {
-            Ok(signed_in) => signed_in,
-            // Entering the key again replaces the damaged entry.
-            Err(KeyStoreError::CorruptEntry) => false,
-            Err(error) => return Err(error.into()),
-        };
-        Ok(Status {
-            signed_in,
-            mode: "secure",
-            masking: self.masking.into(),
-            memory: self.memory.into(),
-            policy_problem: self.policy_problem.map(|problem| problem.to_string()),
-        })
     }
 
     /// Checks the form of the key and keeps it. `terms` is the first call that
@@ -392,6 +336,16 @@ impl Bridge {
             CommandError::new(
                 "unexpected",
                 "Onayın kaydı tutulamadığı için gönderilmedi. Sorun sürerse BT birimine bildir.",
+            )
+        })
+    }
+
+    /// The audit log for a change the user asked for; without it nothing changes.
+    async fn change_audit(&self) -> Result<AuditLog, CommandError> {
+        self.open_audit().await.map_err(|_| {
+            CommandError::new(
+                "unexpected",
+                "İşlemin kaydı tutulamadığı için yapılmadı. Sorun sürerse BT birimine bildir.",
             )
         })
     }

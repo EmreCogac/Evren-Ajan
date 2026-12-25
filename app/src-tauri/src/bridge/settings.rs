@@ -1,0 +1,136 @@
+//! The two switches the user may change, and the status that shows them.
+
+use std::sync::Arc;
+
+use evren_client::keystore::KeyStoreError;
+use evren_policy::audit::Outcome;
+use evren_policy::config::{PolicyConfig, SwitchState};
+use evren_policy::settings::UserSettings;
+use serde::Serialize;
+
+use super::{Bridge, CommandError, blocking, lock};
+
+/// What the administrator and the user's choice make of each switch.
+pub(super) struct Rules {
+    pub masking: Arc<dyn Fn(Option<bool>) -> SwitchState + Send + Sync>,
+    pub memory: Arc<dyn Fn(Option<bool>) -> SwitchState + Send + Sync>,
+}
+
+impl Rules {
+    pub(super) fn new(policy: PolicyConfig) -> Self {
+        Self {
+            masking: Arc::new(move |choice| policy.masking(choice)),
+            memory: Arc::new(move |choice| policy.memory(choice)),
+        }
+    }
+}
+
+#[derive(Debug, Serialize)]
+pub struct Switch {
+    pub enabled: bool,
+    pub locked: bool,
+    pub explanation: &'static str,
+}
+
+impl From<SwitchState> for Switch {
+    fn from(state: SwitchState) -> Self {
+        Self {
+            enabled: state.enabled,
+            locked: state.locked,
+            explanation: state.explanation,
+        }
+    }
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Status {
+    pub signed_in: bool,
+    pub mode: &'static str,
+    pub masking: Switch,
+    pub memory: Switch,
+    pub policy_problem: Option<String>,
+}
+
+impl Bridge {
+    pub(super) fn masking_state(&self) -> SwitchState {
+        (self.rules.masking)(lock(&self.choices).masking)
+    }
+
+    pub(super) fn memory_state(&self) -> SwitchState {
+        (self.rules.memory)(lock(&self.choices).memory)
+    }
+
+    pub async fn status(&self) -> Result<Status, CommandError> {
+        let keys = Arc::clone(&self.keys);
+        let signed_in = match blocking(move || keys.load().map(|key| key.is_some())).await? {
+            Ok(signed_in) => signed_in,
+            // Entering the key again replaces the damaged entry.
+            Err(KeyStoreError::CorruptEntry) => false,
+            Err(error) => return Err(error.into()),
+        };
+        Ok(Status {
+            signed_in,
+            mode: "secure",
+            masking: self.masking_state().into(),
+            memory: self.memory_state().into(),
+            policy_problem: self.policy_problem.map(|problem| problem.to_string()),
+        })
+    }
+
+    /// Saves the choices; nothing is saved if one of them is locked. There is no
+    /// running conversation yet: the chat commands must hand a change to their
+    /// session as well.
+    pub async fn settings_set(
+        &self,
+        masking: Option<bool>,
+        memory: Option<bool>,
+    ) -> Result<Status, CommandError> {
+        for (wanted, state) in [
+            (masking, self.masking_state()),
+            (memory, self.memory_state()),
+        ] {
+            if wanted.is_some() && state.locked {
+                return Err(CommandError::new("locked", state.explanation));
+            }
+        }
+        if masking.is_some() || memory.is_some() {
+            self.save_choices(masking, memory).await?;
+        }
+        self.status().await
+    }
+
+    async fn save_choices(
+        &self,
+        masking: Option<bool>,
+        memory: Option<bool>,
+    ) -> Result<(), CommandError> {
+        let audit = self.change_audit().await?;
+        let data_dir = self.data_dir.clone().ok_or_else(CommandError::unexpected)?;
+        let saved = blocking(move || {
+            let changes: Vec<_> = [("set_masking", masking), ("set_memory", memory)]
+                .into_iter()
+                .filter_map(|(action, on)| Some((action, if on? { "açık" } else { "kapalı" })))
+                .collect();
+            let record = |outcome: Outcome| {
+                changes
+                    .iter()
+                    .try_for_each(|(action, target)| audit.record(action, target, outcome))
+            };
+            record(Outcome::Requested).map_err(|_| CommandError::unexpected())?;
+            let saved = UserSettings::update(&data_dir, |settings| {
+                settings.masking = masking.or(settings.masking);
+                settings.memory = memory.or(settings.memory);
+            });
+            let _ = record(if saved.is_ok() {
+                Outcome::Done
+            } else {
+                Outcome::Failed
+            });
+            saved.map_err(|error| CommandError::new("unexpected", error.to_string()))
+        })
+        .await??;
+        *lock(&self.choices) = saved;
+        Ok(())
+    }
+}

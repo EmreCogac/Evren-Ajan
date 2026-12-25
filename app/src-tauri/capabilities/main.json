@@ -5,6 +5,9 @@
   "permissions": [
     "allow-app-info",
     "allow-status",
+    "allow-settings-set",
+    "allow-link-open",
+    "allow-portal-open",
     "allow-key-save",
     "allow-key-delete",
     "allow-terms",

@@ -1,0 +1,46 @@
+//! The parts of the computer the bridge touches, replaced by fakes in tests.
+
+use std::io;
+use std::sync::Arc;
+
+use evren_client::auth::ApiKey;
+use evren_client::keystore::{KeyStore, KeyStoreError};
+
+/// The operating system's credential store, or a fake in tests.
+pub trait Keys: Send + Sync {
+    fn load(&self) -> Result<Option<ApiKey>, KeyStoreError>;
+    fn save(&self, key: &ApiKey) -> Result<(), KeyStoreError>;
+    fn delete(&self) -> Result<(), KeyStoreError>;
+}
+
+/// Opened for each use, so a keyring that was locked at start can still work.
+pub(super) struct NativeKeys;
+
+impl Keys for NativeKeys {
+    fn load(&self) -> Result<Option<ApiKey>, KeyStoreError> {
+        KeyStore::native()?.load()
+    }
+
+    fn save(&self, key: &ApiKey) -> Result<(), KeyStoreError> {
+        KeyStore::native()?.save(key)
+    }
+
+    fn delete(&self) -> Result<(), KeyStoreError> {
+        KeyStore::native()?.delete()
+    }
+}
+
+/// Opens an address in the user's browser.
+pub(super) type OpenAddress = dyn Fn(&str) -> io::Result<()> + Send + Sync;
+
+pub(super) struct Host {
+    pub open: Arc<OpenAddress>,
+}
+
+impl Host {
+    pub(super) fn native() -> Self {
+        Self {
+            open: Arc::new(|address| open::that_detached(address)),
+        }
+    }
+}
