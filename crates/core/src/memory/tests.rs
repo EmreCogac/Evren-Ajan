@@ -714,3 +714,18 @@ fn debug_and_errors_do_not_leak_content_or_paths() {
         );
     }
 }
+
+#[cfg(windows)]
+#[test]
+fn a_memory_file_briefly_held_by_another_program_does_not_lose_a_record() {
+    use crate::retry::testing::{Held, SHARE_READ_WRITE};
+
+    let (dir, _vault, store) = setup();
+    store.add(Section::Notes, "ilk").unwrap();
+
+    let held = Held::release_on_first_pause(&dir.memory(), SHARE_READ_WRITE);
+    store.add(Section::Notes, "ikinci").unwrap();
+
+    assert!(held.released());
+    assert_eq!(store.list().unwrap().len(), 2);
+}

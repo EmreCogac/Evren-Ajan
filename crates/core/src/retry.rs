@@ -61,6 +61,10 @@ pub(crate) mod testing {
         static HOOK: RefCell<Option<Hook>> = const { RefCell::new(None) };
     }
 
+    pub(super) fn reset() {
+        HOOK.set(None);
+    }
+
     pub(super) fn pausing() {
         HOOK.with_borrow_mut(|hook| {
             if let Some(hook) = hook {
@@ -102,6 +106,37 @@ pub(crate) mod testing {
     impl Drop for Held {
         fn drop(&mut self) {
             HOOK.set(None);
+        }
+    }
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use std::io;
+
+    use super::*;
+
+    /// How often an operation that keeps failing with `code` is asked.
+    fn attempts(code: i32) -> usize {
+        let mut attempts = 0;
+        let error = while_in_use(|| {
+            attempts += 1;
+            Err::<(), _>(io::Error::from_raw_os_error(code))
+        })
+        .unwrap_err();
+        assert_eq!(error.raw_os_error(), Some(code));
+        attempts
+    }
+
+    #[test]
+    fn only_a_file_in_use_is_asked_again_and_not_for_ever() {
+        testing::reset();
+        for code in [5, 32] {
+            assert_eq!(attempts(code), PAUSES.len() + 1);
+        }
+        // Not found, lock violation, disk full.
+        for code in [2, 33, 112] {
+            assert_eq!(attempts(code), 1);
         }
     }
 }
