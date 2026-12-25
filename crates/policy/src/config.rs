@@ -42,7 +42,7 @@ const MAX_POLICY_BYTES: u64 = 64 * 1024;
 
 /// A configured or requested operating mode.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "lowercase")]
+#[serde(try_from = "String")]
 pub enum Mode {
     #[default]
     Secure,
@@ -396,19 +396,40 @@ struct AdminPolicy {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "lowercase")]
+#[serde(try_from = "String")]
 enum AdminMasking {
     On,
     Off,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "lowercase")]
+#[serde(try_from = "String")]
 enum AdminMemory {
     #[default]
     Allow,
     Off,
 }
+
+/// Policy values are plain strings. A derived enum would also accept a table
+/// named after the value, such as `masking = { off = {} }`.
+macro_rules! from_policy_string {
+    ($name:ident { $($text:literal => $variant:ident),+ }) => {
+        impl TryFrom<String> for $name {
+            type Error = &'static str;
+
+            fn try_from(value: String) -> Result<Self, Self::Error> {
+                match value.as_str() {
+                    $($text => Ok(Self::$variant),)+
+                    _ => Err("unknown value"),
+                }
+            }
+        }
+    };
+}
+
+from_policy_string!(Mode { "secure" => Secure, "open" => Open });
+from_policy_string!(AdminMasking { "on" => On, "off" => Off });
+from_policy_string!(AdminMemory { "allow" => Allow, "off" => Off });
 
 fn load_machine_policy() -> Result<Option<AdminPolicy>, AdminPolicyError> {
     #[cfg(any(target_os = "windows", target_os = "linux"))]
@@ -892,5 +913,27 @@ mod tests {
         let message = AdminPolicyError::Untrusted.to_string();
         assert!(message.contains("Güvenli Mod kilitli"));
         assert!(!message.contains("proxy.example"));
+    }
+
+    #[test]
+    fn values_dressed_up_as_tables_are_unknown_values() {
+        let fixture = Fixture::new("cfg-tables");
+        for policy in [
+            "masking = { off = {} }",
+            "masking = { off = [] }",
+            "[masking.off]",
+            "memory = { allow = {} }",
+            "[memory.allow]",
+            "mode = { open = {} }",
+            "[mode.open]",
+            "masking = ['off']",
+        ] {
+            let config = resolve(&fixture, Some(Mode::Open), policy);
+            assert_eq!(
+                config.admin_error(),
+                Some(AdminPolicyError::Invalid),
+                "{policy}"
+            );
+        }
     }
 }
