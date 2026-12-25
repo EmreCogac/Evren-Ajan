@@ -371,10 +371,7 @@ pub(super) fn tools() -> Vec<Box<dyn OfficeTool>> {
                     "margin_cm": { "type": "number", "description": "0.5-5; varsayılan 2.5." },
                     "paragraph_spacing_pt": { "type": "number", "description": "0-72; varsayılan 6." },
                     "line_spacing": { "type": "number", "description": "0.8-3; varsayılan 1." },
-                    "page_numbers": { "type": "object", "properties": {
-                        "total": { "type": "boolean", "description": "true: 1/3." },
-                        "align": alignment()
-                    } },
+                    "page_numbers": { "type": "object", "description": "{\"total\": true (1/3), \"align\": \"right\"}" },
                     "replace": { "type": "boolean" }
                 })
             },
@@ -397,7 +394,7 @@ pub(super) fn tools() -> Vec<Box<dyn OfficeTool>> {
                     "column": { "type": "integer" },
                     "rows": rows(),
                     "like": { "type": "integer", "description": "insert_rows: biçimi alınacak satır." },
-                    "table": { "type": "object", "properties": table_properties() }
+                    "table": { "type": "object", "description": "word_create'teki tablo alanları: rows, header, borders, column_widths, column_align." }
                 })
             },
             required: &["action"],

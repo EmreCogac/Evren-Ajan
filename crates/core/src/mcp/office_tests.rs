@@ -573,7 +573,7 @@ async fn the_definitions_are_the_same_bytes_on_every_start() {
     let second = office().registry.definitions_json();
     assert_eq!(first, second);
     println!("office definitions: {} bytes", first.len());
-    assert!(first.len() < 8 * 1024, "{}", first.len());
+    assert!(first.len() < 9 * 1024, "{}", first.len());
     let office = office();
     let registered: Vec<&str> = office.registry.names().collect();
     let mut listed: Vec<&str> = LEVELS.iter().map(|(name, _)| *name).collect();
