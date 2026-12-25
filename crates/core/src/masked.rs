@@ -7,13 +7,24 @@
 //! history is sent as the same bytes on every turn, and also after it was
 //! loaded again. A value first found late in a conversation is also masked
 //! where it appeared earlier.
+//!
+//! The user's own list ([`MaskedModel::hide`]) belongs to the program run, not
+//! to one conversation: [`MaskedModel::reset`] keeps it, so a new chat does not
+//! silently send the names again. It is never saved. Every request masks the
+//! whole history again, so a new entry also hides earlier messages from then on
+//! (what was already sent cannot be taken back), and a removed one is sent
+//! readable again, earlier messages included. Either change alters the bytes
+//! from the first affected message, which costs the prompt cache once.
 
 use std::{
     collections::HashSet,
     sync::{Mutex, MutexGuard, PoisonError},
 };
 
-use evren_masking::engine::{Session, StreamRestorer};
+use evren_masking::{
+    engine::{Session, StreamRestorer},
+    hide::{Added, HideError, HideList},
+};
 use serde_json::Value;
 
 use crate::{
@@ -23,9 +34,18 @@ use crate::{
 };
 
 /// Added to the system message. It must never change between turns.
-const NOTE: &str = "\n\n## Gizlenen bilgiler\nKimlik numarası, IBAN, telefon ve e-posta gibi kişisel veriler sana gönderilmeden önce çift köşeli parantezli kodlarla değiştirilir; kodlar TCKN, IBAN, TELEFON, EPOSTA ya da METIN ile başlar. Her kod tek bir değerin yerini tutar. Bu değeri yazman veya bir araca vermen gerekiyorsa kodu hiç değiştirmeden ve eksiksiz kopyala; program gerçek değeri kendisi koyar. Yeni kod uydurma ve gizlenen değeri tahmin etmeye çalışma.";
+const NOTE: &str = "\n\n## Gizlenen bilgiler\nKimlik numarası, IBAN, telefon ve e-posta gibi kişisel veriler sana gönderilmeden önce çift köşeli parantezli kodlarla değiştirilir; kodlar TCKN, IBAN, TELEFON, EPOSTA, METIN ya da GIZLI ile başlar; GIZLI kodları kullanıcının gizlediği ad gibi sözcüklerdir. Her kod tek bir değerin yerini tutar, aynı sözcüğün farklı yazılışları ayrı kodlarda olabilir. Koda Türkçe ek gerekiyorsa kesme işaretiyle kodun dışına yaz. Bu değeri yazman veya bir araca vermen gerekiyorsa kodu hiç değiştirmeden ve eksiksiz kopyala; program gerçek değeri kendisi koyar. Yeni kod uydurma ve gizlenen değeri tahmin etmeye çalışma.";
 const DAMAGED: &str = "Araç çalıştırılmadı: yazdıklarında gerçek değere çevrilemeyen, değiştirilmiş ya da uydurulmuş bir gizli bilgi kodu var. Kodu sana verildiği gibi, çift köşeli parantezleriyle ve eksiksiz yazıp tekrar dene.";
 const TOO_LARGE: &str = "Bu istek modele sığmayacak kadar büyük. Yeni bir sohbet başlat ya da daha küçük parçalar iste.";
+
+/// Whether the user's list is in effect, for the interface to show.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum HideStatus {
+    /// Masking is switched off: the list hides nothing.
+    Off,
+    Empty,
+    Hiding(usize),
+}
 
 /// A [`ChatModel`] that never lets the wrapped one see personal data.
 pub struct MaskedModel<M> {
@@ -34,6 +54,8 @@ pub struct MaskedModel<M> {
     context_bytes: usize,
     /// Made at the first request of a conversation.
     session: Mutex<Option<Session>>,
+    /// The user's own words to hide. Locked after `session`, never before.
+    hidden: Mutex<HideList>,
     /// Ids of the calls in the latest answer that must not run.
     refused: Mutex<HashSet<String>>,
 }
@@ -50,6 +72,7 @@ impl<M: ChatModel> MaskedModel<M> {
             enabled,
             context_bytes: DEFAULT_CONTEXT_BYTES,
             session: Mutex::default(),
+            hidden: Mutex::default(),
             refused: Mutex::default(),
         }
     }
@@ -64,8 +87,36 @@ impl<M: ChatModel> MaskedModel<M> {
         &self.inner
     }
 
-    /// Forgets the mapping. Call it when another conversation starts or a saved
-    /// one is loaded.
+    /// Hides `entry` from the next request on. Check [`MaskedModel::hide_status`]:
+    /// with masking off the entry is kept but hides nothing.
+    pub fn hide(&self, entry: &str) -> Result<Added, HideError> {
+        lock(&self.hidden).add(entry)
+    }
+
+    /// Takes an entry off the list. False if it was not on it.
+    pub fn unhide(&self, entry: &str) -> bool {
+        lock(&self.hidden).remove(entry)
+    }
+
+    pub fn clear_hidden(&self) {
+        lock(&self.hidden).clear();
+    }
+
+    /// The list, only for showing it to the user.
+    pub fn hidden_entries(&self) -> Vec<String> {
+        lock(&self.hidden).entries().map(str::to_owned).collect()
+    }
+
+    pub fn hide_status(&self) -> HideStatus {
+        match lock(&self.hidden).len() {
+            _ if !self.enabled => HideStatus::Off,
+            0 => HideStatus::Empty,
+            count => HideStatus::Hiding(count),
+        }
+    }
+
+    /// Forgets the mapping, but not the user's list. Call it when another
+    /// conversation starts or a saved one is loaded.
     pub fn reset(&self) {
         *lock(&self.session) = None;
         lock(&self.refused).clear();
@@ -73,14 +124,15 @@ impl<M: ChatModel> MaskedModel<M> {
 
     fn mask_request(&self, messages: &[Message]) -> Vec<Message> {
         let mut guard = lock(&self.session);
-        let session = guard.get_or_insert_with(|| Session::seeded(&seed(messages)));
+        let hidden = lock(&self.hidden);
+        let session = guard.get_or_insert_with(|| Session::seeded(&seed(messages, &hidden)));
         // A value found in a later message must also be hidden in an earlier
         // one, so mask again until a pass finds nothing new.
         loop {
             let known = session.value_count();
             let masked: Vec<Message> = messages
                 .iter()
-                .map(|message| mask_message(session, message))
+                .map(|message| mask_message(session, &hidden, message))
                 .collect();
             if session.value_count() == known {
                 return annotate(masked);
@@ -114,12 +166,12 @@ impl<M: ChatModel> MaskedModel<M> {
 
 /// What the conversation's placeholders are derived from: its first question,
 /// without the personal data in it.
-fn seed(messages: &[Message]) -> String {
+fn seed(messages: &[Message], hidden: &HideList) -> String {
     let first = messages.iter().find_map(|message| match message {
         Message::User { content } => Some(content.as_str()),
         _ => None,
     });
-    Session::seeded("").mask(first.unwrap_or_default())
+    Session::seeded("").mask_hiding(first.unwrap_or_default(), hidden)
 }
 
 /// Explains the placeholders in the system message.
@@ -130,48 +182,58 @@ fn annotate(mut messages: Vec<Message>) -> Vec<Message> {
     messages
 }
 
-fn mask_message(session: &mut Session, message: &Message) -> Message {
+fn mask_message(session: &mut Session, hidden: &HideList, message: &Message) -> Message {
     match message {
-        Message::System { content } => Message::system(session.mask(content)),
-        Message::User { content } => Message::user(session.mask(content)),
+        Message::System { content } => Message::system(session.mask_hiding(content, hidden)),
+        Message::User { content } => Message::user(session.mask_hiding(content, hidden)),
         Message::Assistant {
             content,
             tool_calls,
         } => Message::Assistant {
-            content: content.as_deref().map(|text| session.mask(text)),
+            content: content
+                .as_deref()
+                .map(|text| session.mask_hiding(text, hidden)),
             tool_calls: tool_calls
                 .iter()
                 .map(|call| ToolCall {
                     id: call.id.clone(),
                     name: call.name.clone(),
-                    arguments: mask_json(session, &call.arguments),
+                    arguments: mask_json(session, hidden, &call.arguments),
                 })
                 .collect(),
         },
         Message::Tool {
             tool_call_id,
             content,
-        } => Message::tool_result(tool_call_id.clone(), session.mask(content)),
+        } => Message::tool_result(tool_call_id.clone(), session.mask_hiding(content, hidden)),
     }
 }
 
 /// Masks strings, keys and numbers, however deeply nested.
-fn mask_json(session: &mut Session, value: &Value) -> Value {
+fn mask_json(session: &mut Session, hidden: &HideList, value: &Value) -> Value {
     match value {
-        Value::String(text) => Value::String(session.mask(text)),
+        Value::String(text) => Value::String(session.mask_hiding(text, hidden)),
         Value::Number(number) => {
             let text = number.to_string();
-            let masked = session.mask(&text);
+            let masked = session.mask_hiding(&text, hidden);
             if masked == text {
                 value.clone()
             } else {
                 Value::String(masked)
             }
         }
-        Value::Array(items) => items.iter().map(|item| mask_json(session, item)).collect(),
+        Value::Array(items) => items
+            .iter()
+            .map(|item| mask_json(session, hidden, item))
+            .collect(),
         Value::Object(map) => Value::Object(
             map.iter()
-                .map(|(key, item)| (session.mask(key), mask_json(session, item)))
+                .map(|(key, item)| {
+                    (
+                        session.mask_hiding(key, hidden),
+                        mask_json(session, hidden, item),
+                    )
+                })
                 .collect(),
         ),
         Value::Null | Value::Bool(_) => value.clone(),
@@ -742,6 +804,99 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn listed_words_never_leave_and_come_back_real() {
+        let sandbox = Sandbox::new();
+        sandbox.write("liste.txt", "ZEYNEP KAYA;85\nZeynepe not\n".as_bytes());
+        let server = MockServer::start().await;
+        let turn = Arc::new(AtomicUsize::new(0));
+        Mock::given(method("POST"))
+            .respond_with(move |request: &Request| {
+                let body = String::from_utf8_lossy(&request.body);
+                match turn.fetch_add(1, Ordering::SeqCst) {
+                    0 => tool_call("c0", "read_file", json!({"path": "liste.txt"})),
+                    1 => {
+                        // The first code is the one for the name in the question.
+                        let content = format!("{}'ye tebrik", placeholder(&body, "GIZLI"));
+                        tool_call(
+                            "c1",
+                            "write_file",
+                            json!({"path": "a.txt", "content": content}),
+                        )
+                    }
+                    _ => stream(&[json!({"content": "Tamam."})], "stop"),
+                }
+            })
+            .mount(&server)
+            .await;
+        let mut agent = Agent::new(
+            MaskedModel::new(evren(&server), true),
+            Always(UserDecision::Approved),
+            registry(&sandbox),
+        );
+        assert_eq!(agent.model().hide_status(), HideStatus::Empty);
+        agent.model().hide("Zeynep").unwrap();
+        agent.model().hide("Kaya").unwrap();
+        assert_eq!(agent.model().hide_status(), HideStatus::Hiding(2));
+        let mut quiet = |_: AgentEvent<'_>| {};
+        agent.run("Zeynep için yaz", &mut quiet).await.unwrap();
+        assert_eq!(
+            fs::read_to_string(sandbox.path("a.txt")).unwrap(),
+            "Zeynep'ye tebrik"
+        );
+        // A new chat keeps the list.
+        agent.model().reset();
+        agent.restore(Vec::new());
+        agent.run("KAYA kim", &mut quiet).await.unwrap();
+
+        let sent = bodies(&server).await;
+        assert_eq!(sent.len(), 4);
+        for body in &sent {
+            let text = body.to_string().to_lowercase();
+            assert!(!text.contains("zeynep") && !text.contains("kaya"), "{text}");
+        }
+        assert!(format!("{:?}", agent.model().hide("Deniz")).contains("new: true"));
+    }
+
+    #[tokio::test]
+    async fn list_changes_apply_to_the_whole_history_and_are_otherwise_stable() {
+        let model = MaskedModel::new(
+            FakeModel::new([says("a"), says("b"), says("c"), says("d")]),
+            true,
+        );
+        let history = [Message::system("istem"), Message::user("Deniz geldi")];
+        let ask = async || {
+            model
+                .complete(&history, b"[]", &mut |_: Delta<'_>| {})
+                .await
+                .unwrap();
+        };
+        ask().await;
+        model.hide("Deniz").unwrap();
+        ask().await;
+        ask().await;
+        assert!(model.unhide("deniz"));
+        ask().await;
+        let seen = model.inner().seen.lock().unwrap();
+        assert!(seen[0].0[1] == history[1]);
+        assert!(seen[1].0[1] != history[1] && seen[1].0 == seen[2].0);
+        assert!(seen[3].0[1] == history[1]);
+    }
+
+    #[tokio::test]
+    async fn switched_off_the_list_hides_nothing_and_says_so() {
+        let model = MaskedModel::new(FakeModel::new([says("x")]), false);
+        model.hide("Deniz").unwrap();
+        assert_eq!(model.hide_status(), HideStatus::Off);
+        let request = [Message::user("Deniz")];
+        model
+            .complete(&request, b"[]", &mut |_: Delta<'_>| {})
+            .await
+            .unwrap();
+        assert!(model.inner().seen.lock().unwrap()[0].0 == request);
+        assert_eq!(model.hidden_entries(), ["Deniz"]);
+    }
+
+    #[tokio::test]
     async fn switched_off_it_changes_nothing() {
         let model = MaskedModel::new(FakeModel::new([says(TCKN)]), false);
         let request = [Message::system("istem"), Message::user(PHONE)];
@@ -772,7 +927,13 @@ mod tests {
     #[test]
     #[ignore = "a measurement, not a check"]
     fn masking_speed() {
-        for values in [100_usize, 1_000, 3_000] {
+        for (values, entries) in [
+            (100_usize, 0),
+            (100, 100),
+            (1_000, 0),
+            (1_000, 100),
+            (3_000, 0),
+        ] {
             let rows: Vec<String> = (0..values / 3 + 1)
                 .map(|n| {
                     let nine = format!("{}", 100_000_000 + n * 7_919);
@@ -808,6 +969,16 @@ mod tests {
                 history.push(Message::tool_result("c", content));
             }
             let model = MaskedModel::new(FakeModel::new([says("x")]), true);
+            // One entry that is everywhere, and names that are nowhere.
+            for n in 0..entries {
+                let name = char::from(b'a' + (n % 26) as u8);
+                let entry = if n == 0 {
+                    "okul".to_owned()
+                } else {
+                    format!("Ayşe{name}{n} Yılmaz")
+                };
+                model.hide(&entry).unwrap();
+            }
             let start = std::time::Instant::now();
             drop(model.mask_request(&history));
             let first = start.elapsed();
@@ -818,7 +989,9 @@ mod tests {
             let count = lock(&model.session)
                 .as_ref()
                 .map_or(0, Session::value_count);
-            println!("{count} values, {size} bytes: first {first:?}, later {later:?}");
+            println!(
+                "{count} values, {entries} entries, {size} bytes: first {first:?}, later {later:?}"
+            );
         }
     }
 }

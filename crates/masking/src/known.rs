@@ -58,7 +58,21 @@ impl<T> Trie<T> {
 
     /// Calls `hit` with the start, length and tag of every occurrence, by ascending start.
     /// Occurrences of one needle do not overlap each other, as with `str::match_indices`.
-    pub(crate) fn find<'a>(&'a self, text: &str, mut hit: impl FnMut(usize, usize, &'a T)) {
+    pub(crate) fn find<'a>(&'a self, text: &str, hit: impl FnMut(usize, usize, &'a T)) {
+        self.search(text, false, hit);
+    }
+
+    /// Like `find`, but also reports occurrences that overlap, for a caller that rejects some.
+    pub(crate) fn find_overlapping<'a>(&'a self, text: &str, hit: impl FnMut(usize, usize, &'a T)) {
+        self.search(text, true, hit);
+    }
+
+    fn search<'a>(
+        &'a self,
+        text: &str,
+        overlapping: bool,
+        mut hit: impl FnMut(usize, usize, &'a T),
+    ) {
         let bytes = text.as_bytes();
         // Where the latest occurrence of a needle ends.
         let mut ends: HashMap<u32, usize> = HashMap::new();
@@ -72,9 +86,11 @@ impl<T> Trie<T> {
                 for &id in &node.ends {
                     let (needle, tag) = &self.needles[id as usize];
                     if bytes[start..].starts_with(needle.as_bytes())
-                        && ends.get(&id).is_none_or(|&end| end <= start)
+                        && (overlapping || ends.get(&id).is_none_or(|&end| end <= start))
                     {
-                        ends.insert(id, start + needle.len());
+                        if !overlapping {
+                            ends.insert(id, start + needle.len());
+                        }
                         hit(start, needle.len(), tag);
                     }
                 }
