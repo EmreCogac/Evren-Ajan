@@ -28,7 +28,9 @@ pub struct ContextTooLarge;
 fn size(message: &Message) -> usize {
     OVERHEAD_BYTES
         + match message {
-            Message::System { content } | Message::User { content } => content.len(),
+            Message::System { content }
+            | Message::Context { content }
+            | Message::User { content } => content.len(),
             Message::Assistant {
                 content,
                 tool_calls,
