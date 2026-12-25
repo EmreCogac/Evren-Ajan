@@ -5,30 +5,20 @@ import { test } from "node:test";
 import { createScreens } from "../src/components/screens.ts";
 import { tr } from "../src/i18n/tr.ts";
 import { aboutScreen } from "../src/screens/about.ts";
-import { startScreen } from "../src/screens/start.ts";
-import { fakeDocument, settle } from "./dom.mjs";
-
-async function render(appInfo) {
-  const doc = fakeDocument();
-  const root = doc.createElement("main");
-  createScreens(root)(startScreen(doc, { appInfo, onAbout() {} }));
-  await settle();
-  return root.childNodes.map((child) => child.textContent);
-}
+import { open } from "./app.mjs";
+import { fakeDocument } from "./dom.mjs";
 
 test("says the project is unofficial and shows the version from the bridge", async () => {
-  const texts = await render(async () => ({ version: "1.2.3" }));
-  assert.ok(texts.includes(tr.unofficial));
-  assert.ok(texts.includes(tr.start.ready("1.2.3")));
+  const app = await open({ signedIn: true, accepted: true });
+  assert.ok(app.text().includes(tr.unofficial));
+  assert.ok(app.text().includes(tr.start.ready("1.2.3")));
 });
 
 test("a failing bridge gives a calm message without the raw error", async () => {
-  const texts = await render(async () => {
-    throw new Error("secret detail");
-  });
-  assert.ok(texts.includes(tr.start.failed));
-  assert.ok(!texts.join(" ").includes("secret detail"));
-  assert.ok(texts.includes(tr.unofficial));
+  const app = await open({ signedIn: true, accepted: true }, (fake) => (fake.fail.appInfo = "unexpected"));
+  assert.ok(app.text().includes(tr.start.failed));
+  assert.ok(!app.text().includes("ham ayrıntı"));
+  assert.ok(app.text().includes(tr.unofficial));
 });
 
 test("a screen change moves focus to the new heading, the first screen does not", () => {
@@ -48,7 +38,8 @@ const sources = readdirSync(join(import.meta.dirname, "../src"), { recursive: tr
 test("the frontend names no remote address and parses no HTML", () => {
   assert.ok(sources.length >= 6);
   for (const [name, text] of sources) {
-    assert.doesNotMatch(text, /(https?|wss?|ftp):|["'(]\/\//i, name);
+    // The SVG namespace is a name, not an address: nothing is loaded from it.
+    assert.doesNotMatch(text.replace('"http://www.w3.org/2000/svg"', '""'), /(https?|wss?|ftp):|["'(]\/\//i, name);
     assert.doesNotMatch(text, /innerHTML|outerHTML|insertAdjacentHTML|\beval\(|new Function/, name);
   }
 });
