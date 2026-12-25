@@ -46,7 +46,7 @@ impl EvrenModel {
 fn wire(message: &Message) -> ChatMessage {
     match message {
         Message::System { content } => ChatMessage::system(content),
-        Message::User { content } => ChatMessage::user(content),
+        Message::Context { content } | Message::User { content } => ChatMessage::user(content),
         Message::Assistant {
             content,
             tool_calls,

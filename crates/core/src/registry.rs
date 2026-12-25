@@ -13,7 +13,7 @@ use crate::{
     canonical::canonical_json,
     message::ToolOutput,
     paths::PathError,
-    text::is_hidden,
+    text::{is_hidden, spelled},
     tool::{Rejection, Tool, ToolError},
     tools::{AUDIT_FAILED, REFUSED_TARGET},
 };
@@ -95,7 +95,7 @@ fn clean_target(target: &str) -> Option<String> {
             pieces.push(" ".to_owned());
         }
         pieces.push(if is_hidden(c) {
-            format!("<U+{:04X}>", u32::from(c))
+            spelled(c)
         } else {
             visible = true;
             c.to_string()
@@ -131,7 +131,7 @@ fn visible_lines(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for c in text.chars() {
         if c != '\n' && is_hidden(c) {
-            out.push_str(&format!("<U+{:04X}>", u32::from(c)));
+            out.push_str(&spelled(c));
         } else {
             out.push(c);
         }

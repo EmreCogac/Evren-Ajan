@@ -8,6 +8,7 @@ use serde_json::Value;
 
 use crate::{paths::Workspace, tool::ToolError};
 
+pub mod memory;
 pub mod ocr;
 pub mod read;
 pub mod write;

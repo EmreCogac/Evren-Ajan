@@ -176,6 +176,11 @@ pub(crate) fn has_disallowed_controls(text: &str) -> bool {
         .any(|c| c.is_control() && !matches!(c, '\t' | '\n' | '\r'))
 }
 
+/// How a hidden character is written out for the user.
+pub(crate) fn spelled(c: char) -> String {
+    format!("<U+{:04X}>", u32::from(c))
+}
+
 /// Characters a screen does not show, or that reorder what it does show.
 /// Tabs and newlines are ordinary text.
 pub fn is_hidden(c: char) -> bool {
