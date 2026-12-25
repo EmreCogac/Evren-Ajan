@@ -49,6 +49,11 @@ pub enum ExcelError {
     Refused(&'static str),
 }
 
+/// Whether XML 1.0 has no way to carry the character.
+fn unwritable(c: char) -> bool {
+    (c < ' ' && !matches!(c, '\t' | '\n' | '\r')) || matches!(c, '\u{FFFE}' | '\u{FFFF}')
+}
+
 /// A cell position, both numbers counted from 1.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 struct CellRef {

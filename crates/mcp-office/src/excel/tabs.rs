@@ -7,6 +7,7 @@ use super::{
     ExcelError::{Corrupt, Refused},
     book::{Package, Sheet, relationships, rels_name},
     formula::{self, Renamed},
+    unwritable,
     write::Editor,
     xml::{Document, Element, Node, local},
 };
@@ -15,6 +16,8 @@ const WORKSHEET_TYPE: &str =
     "application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml";
 const MAIN: &str = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
 const RELATIONSHIPS: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+const STRICT_MAIN: &str = "http://purl.oclc.org/ooxml/spreadsheetml/main";
+const STRICT_RELATIONSHIPS: &str = "http://purl.oclc.org/ooxml/officeDocument/relationships";
 const MAX_SHEETS: usize = 200;
 const CONTENT_TYPES: &str = "[Content_Types].xml";
 
@@ -53,7 +56,7 @@ const INDIRECT: &str = "Dosyada INDIRECT ile metinden başvuru kuran formül var
 
 fn check_name(name: &str) -> Result<(), ExcelError> {
     let length = name.encode_utf16().count();
-    let bad = |c: char| c.is_control() || "[]:*?/\\".contains(c);
+    let bad = |c: char| c.is_control() || unwritable(c) || "[]:*?/\\".contains(c);
     if name.trim().is_empty()
         || length > 31
         || name.contains(bad)
@@ -223,15 +226,27 @@ impl Editor {
             .find(|id| !self.book.rels.iter().any(|r| r.id == *id))
             .ok_or(Corrupt)?;
 
+        let strict = self
+            .book
+            .doc
+            .root
+            .attrs
+            .iter()
+            .any(|(_, value)| value == STRICT_MAIN);
+        let (main, relationship_ns) = if strict {
+            (STRICT_MAIN, STRICT_RELATIONSHIPS)
+        } else {
+            (MAIN, RELATIONSHIPS)
+        };
         let empty = format!(
             "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n\
-             <worksheet xmlns=\"{MAIN}\"><sheetData/></worksheet>"
+             <worksheet xmlns=\"{main}\"><sheetData/></worksheet>"
         );
         self.book.package.write(&part, empty.into_bytes());
         edit_part(&mut self.book.package, &rels_name(&self.book.part), |doc| {
             let mut rel = Element::new(doc.root.child_name("Relationship"));
             rel.set("Id", &rel_id);
-            rel.set("Type", format!("{RELATIONSHIPS}/worksheet"));
+            rel.set("Type", format!("{relationship_ns}/worksheet"));
             rel.set("Target", format!("/{part}"));
             doc.root.push(rel);
         })?;
@@ -250,21 +265,12 @@ impl Editor {
             .max()
             .unwrap_or(0)
             .saturating_add(1);
-        let id_key = sheets
-            .elements()
-            .flat_map(|s| &s.attrs)
-            .map(|(key, _)| key.clone())
-            .find(|key| key.ends_with(":id"));
         let mut sheet = Element::new(sheets.child_name("sheet"));
         sheet.set("name", name);
         sheet.set("sheetId", id.to_string());
-        match id_key {
-            Some(key) => sheet.set(&key, &rel_id),
-            None => {
-                sheet.set("xmlns:r", RELATIONSHIPS);
-                sheet.set("r:id", &rel_id);
-            }
-        }
+        // Some writers declare the prefix on each `sheet` rather than the root.
+        sheet.set("xmlns:r", relationship_ns);
+        sheet.set("r:id", &rel_id);
         sheets.push(sheet);
         self.book.sheets.push(Sheet {
             name: name.to_owned(),
@@ -478,7 +484,15 @@ impl Editor {
         let shown = self.book.sheets.iter().position(|s| !s.hidden).unwrap_or(0);
         if let Some(views) = self.book.doc.root.child_mut("bookViews") {
             for view in views.elements_mut() {
-                view.set("activeTab", shown.to_string());
+                // Moving the active tab away from the selected sheet would
+                // group the two, and typing would then change both.
+                let active = view.number("activeTab").unwrap_or(0) as usize;
+                let active = match active.cmp(&index) {
+                    std::cmp::Ordering::Equal => shown,
+                    std::cmp::Ordering::Greater => active - 1,
+                    std::cmp::Ordering::Less => active,
+                };
+                view.set("activeTab", active.to_string());
                 view.unset("firstSheet");
             }
         }
