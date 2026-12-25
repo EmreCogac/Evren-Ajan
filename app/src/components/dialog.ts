@@ -10,7 +10,7 @@ export type DialogAction = { label: string; value: string; kind?: ButtonKind };
  */
 export function openDialog(
   doc: Document,
-  options: { title: string; content: Node[]; dismiss: string; actions: DialogAction[] },
+  options: { title: string; content: Node[]; dismiss: string; actions: DialogAction[]; signal?: AbortSignal },
 ): Promise<string | null> {
   const previous = doc.activeElement as HTMLElement | null;
   const titleId = nextId("dialog");
@@ -42,5 +42,6 @@ export function openDialog(
     doc.body.appendChild(dialog);
     dialog.showModal();
     dismiss.focus();
+    options.signal?.addEventListener("abort", () => dialog.close(), { once: true });
   });
 }
