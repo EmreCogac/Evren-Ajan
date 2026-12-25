@@ -513,7 +513,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
 
 ### Orta
 
-- [ ] **T3.12** — Tauri iskeleti ve güvenli yapılandırma
+- [~] **T3.12** — Tauri iskeleti ve güvenli yapılandırma — Ajan: claude-code/claude-code/sonnet-5.6 · 2026-12-25
   - Yer: `app/`, `Cargo.toml`
   - Bağımlı: T2.20
   - Bitti sayılır: Sıkı CSP; uzak içerik yok; en az yetki; Tauri HTTP, shell ve updater eklentileri yok; Windows ve Linux'ta açılıyor.
