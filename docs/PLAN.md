@@ -79,8 +79,8 @@ Bu dosya projenin faz faz yol haritasıdır. Her faz bitmeden bir sonrakine geç
 
 ### 2.3 Hafıza (yerel, şifreli)
 - [x] Şifreli hafıza deposu: hakkımda, kurallar, son oturum, açık işler, notlar (düz dosya yok)
-- [ ] Onaylı hafıza araçları; TC kimlik no, IBAN ve anahtarlar kaydedilmez
-- [ ] Oturum başında sınırlı ve maskeli hafıza bağlamı (sistem istemine girmez)
+- [x] Onaylı hafıza araçları; TC kimlik no, IBAN ve anahtarlar kaydedilmez
+- [x] Oturum başında sınırlı ve maskeli hafıza bağlamı (sistem istemine girmez)
 - [ ] Varsayılan kapalı; yönetici politikasıyla kilitlenebilir
 
 **Bitti sayılır:** "Bu Excel'deki öğrencilerin ortalamasını hesapla, yeni sütuna yaz" gibi bir görev uçtan uca çalışıyor, kişisel veriler maskeli gidiyor.
@@ -95,14 +95,14 @@ Bu dosya projenin faz faz yol haritasıdır. Her faz bitmeden bir sonrakine geç
 - [ ] Kurulum sihirbazı:
   - [ ] Portalı tarayıcıda aç, e-Devlet ile giriş yapılmasını anlat
   - [ ] Panoda `evren_llm_` anahtarını otomatik algıla
-  - [ ] Yanlış anahtar türü uyarısı (`evren_plt_`)
-  - [ ] Şartları göster, kullanıcı onayı al
-  - [ ] Adım adım görseller, "Takıldım" yardımı
+  - [x] Yanlış anahtar türü uyarısı (`evren_plt_`)
+  - [x] Şartları göster, kullanıcı onayı al
+  - [x] Adım adım görseller, "Takıldım" yardımı
 - [ ] "Resmileşmesine destek ol" ekranı → EVREN Forum / Oylama Merkezi / Sorun Panosu
 - [ ] Sohbet ekranı, dosya sürükle-bırak
 - [ ] Onay pencereleri (ne yapılacağı sade dille)
 - [ ] Durum çubuğu: 🔒 Güvenli Mod rozeti, kalan kota, kredi, yoğun saat uyarısı
-- [ ] Bağlantı hatası: "EVREN'e erişilemiyor… Sorun sürerse BT birimine veya amirine bildir."
+- [x] Bağlantı hatası: "EVREN'e erişilemiyor… Sorun sürerse BT birimine veya amirine bildir."
 - [ ] Hafıza ekranı (gör, düzelt, sil) ve sihirbazda isteğe bağlı açma adımı
 - [ ] Tam Türkçe arayüz
 
@@ -124,7 +124,7 @@ Bu dosya projenin faz faz yol haritasıdır. Her faz bitmeden bir sonrakine geç
   - [x] Not çizelgesi ve sınıf listeleri
   - [x] BEP hazırlama
   - [ ] Beni tanı (hafızayı ilk doldurma)
-- [ ] Skill'ler ağ erişimi isteyemez (policy kontrolü)
+- [x] Skill'ler ağ erişimi isteyemez (policy kontrolü)
 
 ---
 
