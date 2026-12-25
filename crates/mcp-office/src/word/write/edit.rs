@@ -395,15 +395,6 @@ fn slice<'a>(source: &'a str, element: &Element) -> &'a str {
     &source[element.span.clone()]
 }
 
-/// The pieces of `element`'s children that are not named in `without`.
-fn children(source: &str, element: &Element, without: &[&str]) -> String {
-    element
-        .elements()
-        .filter(|e| !without.contains(&e.name.as_str()))
-        .map(|e| slice(source, e))
-        .collect()
-}
-
 /// Run properties split around the place where bold and italic belong.
 fn run_properties(source: &str, properties: Option<&Element>) -> (String, String, String) {
     let mut parts = (String::new(), String::new(), String::new());
@@ -464,6 +455,23 @@ fn rewritten(source: &str, paragraph: &Element, text: &Text) -> String {
         runs(text, (&head, &emphasis, &tail)),
         named("w:bookmarkEnd"),
     )
+}
+
+/// The model's paragraph properties with the wanted alignment, in the order
+/// the schema requires.
+fn paragraph_properties(source: &str, model: Option<&Element>, align: Align) -> String {
+    let mut before = String::new();
+    let mut after = String::new();
+    for e in model.into_iter().flat_map(Element::elements) {
+        match e.name.as_str() {
+            "w:sectPr" | "w:pPrChange" | "w:rPr" => {}
+            "w:jc" if align != Align::Left => {}
+            "w:textDirection" | "w:textAlignment" | "w:textboxTightWrap" | "w:outlineLvl"
+            | "w:divId" | "w:cnfStyle" => after.push_str(slice(source, e)),
+            _ => before.push_str(slice(source, e)),
+        }
+    }
+    format!("{before}{}{after}", align.property())
 }
 
 fn block_at<'a, 'b>(blocks: &'b [Item<'a>], number: usize) -> Result<&'b Item<'a>, WordError> {
@@ -546,18 +554,8 @@ fn change_body(source: &str, change: &Edit) -> Result<Vec<Splice>, WordError> {
             let model = like
                 .map(|n| settled(block_at(&blocks, n)?, "w:p"))
                 .transpose()?;
-            let mut properties = model
-                .and_then(|p| p.child("w:pPr"))
-                .map(|p| {
-                    let without: &[&str] = match align {
-                        Align::Left => &["w:sectPr", "w:pPrChange", "w:rPr"],
-                        _ => &["w:sectPr", "w:pPrChange", "w:rPr", "w:jc"],
-                    };
-                    children(source, p, without)
-                })
-                .unwrap_or_default();
-            // Alignment comes last of the properties we can meet here.
-            properties.push_str(align.property());
+            let properties =
+                paragraph_properties(source, model.and_then(|p| p.child("w:pPr")), *align);
             let (head, emphasis, tail) =
                 run_properties(source, model.and_then(first_run_properties));
             let paragraph = format!(
@@ -610,6 +608,13 @@ fn change_body(source: &str, change: &Edit) -> Result<Vec<Splice>, WordError> {
                 }
             }
             let (first, rest) = content.split_first().ok_or(WordError::Unpreservable)?;
+            // The other paragraphs go away, and bookmarks in them would too.
+            if rest
+                .iter()
+                .any(|p| p.child("w:bookmarkStart").is_some() || p.child("w:bookmarkEnd").is_some())
+            {
+                return Err(WordError::Unpreservable);
+            }
             let mut splices = vec![(first.span.clone(), rewritten(source, first, text))];
             splices.extend(rest.iter().map(|p| (p.span.clone(), String::new())));
             Ok(splices)

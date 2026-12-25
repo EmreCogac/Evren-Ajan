@@ -480,3 +480,33 @@ fn edits_are_described_by_strict_json() {
         assert!(serde_json::from_str::<Edit>(bad).is_err(), "{bad}");
     }
 }
+
+#[test]
+fn copied_formatting_stays_in_schema_order_and_bookmarks_survive() {
+    let body = r#"<w:p><w:pPr><w:keepNext/><w:jc w:val="both"/><w:outlineLvl w:val="2"/></w:pPr><w:r><w:t>model</w:t></w:r></w:p>"#;
+    let (_, xml) = changed_only(
+        &rich(body, &[]),
+        "word/document.xml",
+        &Edit::InsertParagraph {
+            after: 1,
+            text: "yeni".into(),
+            like: Some(1),
+            align: Align::Center,
+        },
+    );
+    assert!(xml.contains(
+        r#"<w:p><w:pPr><w:keepNext/><w:jc w:val="center"/><w:outlineLvl w:val="2"/></w:pPr>"#
+    ));
+
+    let cell = rich(
+        r#"<w:tbl><w:tr><w:tc><w:p/><w:p><w:bookmarkStart w:id="1" w:name="a"/></w:p></w:tc></w:tr></w:tbl>"#,
+        &[],
+    );
+    let set = Edit::SetCell {
+        block: 1,
+        row: 1,
+        column: 1,
+        text: "x".into(),
+    };
+    assert_eq!(change(&cell, &set), Err(WordError::Unpreservable));
+}
