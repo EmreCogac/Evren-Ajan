@@ -488,7 +488,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T3.13
   - Bitti sayılır: Doğrulama çekirdekteki anahtar tipinden geliyor; Türkçe uyarı; anahtar loglanmıyor.
 
-- [ ] **T3.5** — "Resmileşmesine destek ol" ekranı (Forum, Oylama Merkezi, Sorun Panosu)
+- [~] **T3.5** — "Resmileşmesine destek ol" ekranı (Forum, Oylama Merkezi, Sorun Panosu) — Ajan: claude-code/sonnet-5.6 · 2026-12-25
   - Yer: `app/src/screens/`
   - Bağımlı: T3.12
   - Bitti sayılır: Adresler kullanıcıdan alınmış; yalnızca tıklamayla tarayıcıda açılıyor; projenin resmi olmadığı yazıyor.
@@ -515,7 +515,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T3.7
   - Bitti sayılır: Her adımda görsel ve yardım var; görseller uygulama içinde, ağdan yüklenmiyor.
 
-- [ ] **T3.9** — Sohbet ekranı: akışlı yanıt, düşünme, durdurma
+- [~] **T3.9** — Sohbet ekranı: akışlı yanıt, düşünme, durdurma — Ajan: claude-code/sonnet-5.6 · 2026-12-25
   - Yer: `app/src/chat/`
   - Bağımlı: T3.13, T3.16
   - Bitti sayılır: Yanıt akarak görünüyor; durdurma çalışıyor; testli.
@@ -525,7 +525,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T3.2, T3.13
   - Bitti sayılır: Kota başlıktan güncelleniyor; veri kaynağı belli olmayan bilgi gösterilmiyor (bkz. Ö7); testli.
 
-- [ ] **T3.11** — Arayüzde değişikliği geri alma
+- [~] **T3.11** — Arayüzde değişikliği geri alma — Ajan: claude-code/sonnet-5.6 · 2026-12-25
   - Yer: `app/src/chat/`
   - Bağımlı: T3.9, T3.15
   - Bitti sayılır: Son değişiklik hangi dosya olduğu gösterilerek tek tıkla geri alınıyor; testli.
@@ -535,7 +535,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T3.13
   - Bitti sayılır: Kimlik doğrulama isteyen proxy'de bilgiler gizli alandan alınıyor, yalnızca anahtar zincirinde duruyor ve yalnızca `https` proxy'ye gidiyor; hata ayrı ve anlaşılır; testli.
 
-- [ ] **T3.20** — "Ajan benim hakkımda ne biliyor?" ekranı
+- [~] **T3.20** — "Ajan benim hakkımda ne biliyor?" ekranı — Ajan: claude-code/sonnet-5.6 · 2026-12-25
   - Yer: `app/src/screens/`
   - Bağımlı: T3.13, T2.22
   - Bitti sayılır: Hafızadaki her kayıt görülebiliyor, düzeltilebiliyor, silinebiliyor ve tümü silinebiliyor; açık/kapalı durumu görünüyor; kişisel veri uyarısı var (maskeleme ad ve sağlık bilgisini tanımaz); testli.
@@ -552,12 +552,12 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T3.12
   - Bitti sayılır: Komut listesi dar; anahtar arayüze geri döndürülmüyor; yerel HTTP sunucusu yok; testli.
 
-- [ ] **T3.14** — Panodan `evren_llm_` anahtarını algılama
+- [~] **T3.14** — Panodan `evren_llm_` anahtarını algılama — Ajan: claude-code/sonnet-5.6 · 2026-12-25
   - Yer: `app/src-tauri/`
   - Bağımlı: T3.4, T3.7
   - Bitti sayılır: Pano yalnızca sihirbazın o adımında okunuyor; başka içerik saklanmıyor; kaydetmeden önce kullanıcı onaylıyor.
 
-- [ ] **T3.15** — Onay pencereleri (sade dille ne yapılacağı)
+- [~] **T3.15** — Onay pencereleri (sade dille ne yapılacağı) — Ajan: claude-code/sonnet-5.6 · 2026-12-25
   - Yer: `app/src/approval/`
   - Bağımlı: T3.13
   - Bitti sayılır: Dosya yolu ve değişiklik gösteriliyor; kapatmak "ret" sayılıyor; onaysız işlem çalışmıyor; testli.
@@ -572,7 +572,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T3.9
   - Bitti sayılır: Ham HTML çalışmıyor; uzak görsel yüklenmiyor; bağlantılar adresi gösterilip onayla açılıyor; kötü örneklerle testli.
 
-- [ ] **T3.18** — Çalışma klasörü seçimi ve dosya sürükle-bırak
+- [~] **T3.18** — Çalışma klasörü seçimi ve dosya sürükle-bırak — Ajan: claude-code/sonnet-5.6 · 2026-12-25
   - Yer: `app/`, `crates/core/src/paths.rs`
   - Bağımlı: T3.9, T3.15
   - Bitti sayılır: Yalnızca kullanıcının seçtiği dosya ve klasöre erişiliyor; kapsam ekranda görünüyor; testli.
@@ -652,7 +652,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T4.8
   - Bitti sayılır: Skill içeriği allowlist'i, onay seviyesini ve modu değiştiremiyor; betik çalıştırılmıyor; kötü niyetli örnekle testli.
 
-- [ ] **T4.11** — Skill ekleme / kaldırma arayüzü
+- [~] **T4.11** — Skill ekleme / kaldırma arayüzü — Ajan: claude-code/sonnet-5.6 · 2026-12-25
   - Yer: `app/`, `crates/core`
   - Bağımlı: T4.9, T4.10
   - Bitti sayılır: Eklemeden önce içerik ve güven uyarısı gösteriliyor; yalnızca yerel dosyadan ekleniyor; yerleşik skiller silinemiyor; testli.
