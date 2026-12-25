@@ -52,3 +52,92 @@ jobs:
 
       - name: Run cargo audit
         run: cargo audit
+
+  app:
+    name: app (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          - ubuntu-latest
+          - windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          submodules: false
+          persist-credentials: false
+
+      - name: Install WebView libraries (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends \
+            libwebkit2gtk-4.1-dev libdbus-1-dev pkg-config \
+            xvfb xauth xdotool imagemagick
+
+      - name: Install Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+
+      - name: Install Rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal --component clippy
+          rustup default stable
+
+      - name: Install npm packages
+        working-directory: app
+        run: npm ci --ignore-scripts
+
+      - name: Type check, test and build the frontend
+        working-directory: app
+        run: |
+          npm run typecheck
+          npm test
+          npm run build
+
+      - name: Run clippy
+        run: cargo clippy -p evren-app --all-targets -- -D warnings
+
+      - name: Run tests
+        run: cargo test -p evren-app
+
+      - name: Build the app without bundling
+        run: cargo build -p evren-app --release
+
+      # Shows that the window opens; the screenshot is for a human to look at.
+      - name: Start the app under a virtual display (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          cat > "$RUNNER_TEMP/smoke.sh" <<'SMOKE'
+          set -eu
+          ./target/release/evren-ajan-app &
+          app=$!
+          xdotool search --sync --onlyvisible --name 'Evren Ajan' > /dev/null
+          sleep 10
+          kill -0 "$app"
+          import -window root "$RUNNER_TEMP/app.png"
+          kill "$app"
+          SMOKE
+          timeout 120 xvfb-run -a dbus-run-session -- bash "$RUNNER_TEMP/smoke.sh"
+
+      - name: Keep the screenshot
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: app-linux-screenshot
+          path: ${{ runner.temp }}/app.png
+          retention-days: 7
+
+      - name: Install cargo-audit
+        run: cargo install cargo-audit --locked
+
+      - name: Run cargo audit
+        run: cargo audit
+
+      - name: Run npm audit
+        working-directory: app
+        run: npm audit

@@ -1,0 +1,8 @@
+fn main() {
+    // Naming the commands here makes each one need an explicit permission.
+    let attributes = tauri_build::Attributes::new()
+        .app_manifest(tauri_build::AppManifest::new().commands(&["app_info"]));
+    if let Err(error) = tauri_build::try_build(attributes) {
+        panic!("tauri build failed: {error:#}");
+    }
+}
