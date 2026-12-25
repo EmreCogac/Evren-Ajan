@@ -24,6 +24,8 @@ use crate::limits::{self, FileInfo, Kind, LimitError, RunError};
 
 const TIMEOUT: Duration = Duration::from_secs(30);
 const MAX_ELEMENTS: usize = 1_000_000;
+/// Duplicate detection is quadratic, so one tag may not carry unlimited ones.
+const MAX_ATTRIBUTES: usize = 1_000;
 const MAIN_NS: &str = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 const STRICT_NS: &str = "http://purl.oclc.org/ooxml/wordprocessingml/main";
 
@@ -268,11 +270,11 @@ fn parse(source: &str) -> Result<Element, WordError> {
             }
             Event::Text(text) => {
                 let text: &str = &text;
-                push_text(&mut stack, &text)?;
+                push_text(&mut stack, text)?;
             }
             Event::CData(text) => {
                 let text: &str = &text;
-                push_text(&mut stack, &text)?;
+                push_text(&mut stack, text)?;
             }
             Event::GeneralRef(reference) => {
                 let name: &str = &reference;
@@ -312,6 +314,9 @@ fn element(
 ) -> Result<Element, WordError> {
     let mut attributes = Vec::new();
     for attribute in tag.attributes() {
+        if attributes.len() == MAX_ATTRIBUTES {
+            return Err(WordError::TooComplex);
+        }
         let attribute = attribute.map_err(|_| WordError::Unreadable)?;
         let value = escape::unescape(&attribute.value).map_err(|_| WordError::Unreadable)?;
         attributes.push((attribute.key.as_ref().to_owned(), value.into_owned()));

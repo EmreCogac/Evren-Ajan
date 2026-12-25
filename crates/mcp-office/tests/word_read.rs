@@ -1,8 +1,11 @@
 use std::io::{Cursor, Write};
 
-use evren_mcp_office::word::{
-    WordError,
-    read::{Document, ReadOptions, read},
+use evren_mcp_office::{
+    limits::RunError,
+    word::{
+        WordError,
+        read::{Document, ReadOptions, read},
+    },
 };
 use zip::{ZipWriter, write::SimpleFileOptions};
 
@@ -42,8 +45,18 @@ fn docx(body: &str, extra: &[(&str, &str, String)]) -> Vec<u8> {
     zip.finish().unwrap().into_inner()
 }
 
+/// The tests share the process-wide parser slots, so wait for a free one.
+fn open(bytes: &[u8], options: ReadOptions) -> Result<Document, WordError> {
+    loop {
+        match read(bytes, options) {
+            Err(WordError::Run(RunError::Busy)) => std::thread::yield_now(),
+            result => return result,
+        }
+    }
+}
+
 fn whole(bytes: &[u8]) -> Document {
-    read(bytes, ReadOptions::default()).unwrap()
+    open(bytes, ReadOptions::default()).unwrap()
 }
 
 #[test]
@@ -118,7 +131,7 @@ fn long_documents_are_read_in_pieces() {
     let mut joined = String::new();
     let mut start = 0;
     loop {
-        let piece = read(
+        let piece = open(
             &bytes,
             ReadOptions {
                 start,
@@ -141,7 +154,7 @@ fn long_documents_are_read_in_pieces() {
         }
     }
     assert_eq!(joined, all);
-    let past = read(
+    let past = open(
         &bytes,
         ReadOptions {
             start: 10_000_000,
@@ -156,15 +169,39 @@ fn long_documents_are_read_in_pieces() {
 fn refuses_other_and_broken_input() {
     let options = ReadOptions::default();
     let sheet = include_bytes!("fixtures/sinif-listesi.xlsx");
-    assert_eq!(read(sheet, options), Err(WordError::NotWord));
-    assert!(matches!(read(b"nope", options), Err(WordError::Limit(_))));
+    assert_eq!(open(sheet, options), Err(WordError::NotWord));
+    assert!(matches!(open(b"nope", options), Err(WordError::Limit(_))));
     let broken = docx("<w:p><w:r></w:p></w:r>", &[]);
-    assert_eq!(read(&broken, options), Err(WordError::Unreadable));
+    assert_eq!(open(&broken, options), Err(WordError::Unreadable));
     let unknown = docx("<w:p><w:r><w:t>&nbsp;</w:t></w:r></w:p>", &[]);
-    assert_eq!(read(&unknown, options), Err(WordError::Unreadable));
+    assert_eq!(open(&unknown, options), Err(WordError::Unreadable));
     for at in (0..FIXTURE.len()).step_by(17) {
         let mut damaged = FIXTURE.to_vec();
         damaged[at] ^= 0x55;
-        let _ = read(&damaged, options);
+        let _ = open(&damaged, options);
     }
+}
+
+#[test]
+fn numbered_lists_count_empty_items_and_attribute_floods_are_refused() {
+    let item = |text: &str| {
+        format!(
+            r#"<w:p><w:pPr><w:numPr><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>{text}</w:t></w:r></w:p>"#
+        )
+    };
+    let numbering = r#"<w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:numFmt w:val="decimal"/></w:lvl></w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num>"#;
+    let body = item("bir") + &item("") + &item("üç");
+    let text = whole(&docx(
+        &body,
+        &[("numbering", "numbering.xml", numbering.into())],
+    ))
+    .text;
+    assert_eq!(text, "[1] 1. bir\n[3] 3. üç\n");
+
+    let many: String = (0..2000).map(|i| format!(" a{i}=\"\"")).collect();
+    let flood = docx(&format!("<w:p{many}/>"), &[]);
+    assert_eq!(
+        open(&flood, ReadOptions::default()),
+        Err(WordError::TooComplex)
+    );
 }

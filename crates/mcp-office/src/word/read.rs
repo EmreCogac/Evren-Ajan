@@ -327,7 +327,10 @@ impl Context {
             .and_then(|p| p.child("w:pStyle"))
             .and_then(Element::val)
             .unwrap_or("");
-        if properties.is_some_and(|p| p.child("w:pageBreakBefore").is_some()) {
+        if properties
+            .and_then(|p| p.child("w:pageBreakBefore"))
+            .is_some_and(|e| !matches!(e.val(), Some("0" | "false" | "off")))
+        {
             out.push_str("[sayfa sonu]\n");
         }
         let heading = properties
@@ -338,6 +341,8 @@ impl Context {
             .or_else(|| self.inherited(style, |s| s.numbering.clone()))
             .filter(|(id, _)| id != "0");
         let text = self.paragraph(block.element);
+        // Word numbers empty list items too, so count before skipping.
+        let numbering = numbering.map(|(id, level)| (self.marker(id, level), level));
         if text.trim().is_empty() {
             return;
         }
@@ -345,8 +350,7 @@ impl Context {
         if let Some(level) = heading {
             let _ = write!(out, "{} ", "#".repeat(level.min(6).into()));
         }
-        if let Some((id, level)) = numbering {
-            let marker = self.marker(id, level);
+        if let Some((marker, level)) = numbering {
             if heading.is_none() {
                 out.push_str(&"  ".repeat(level));
             }
