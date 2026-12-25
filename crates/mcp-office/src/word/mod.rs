@@ -58,28 +58,6 @@ pub enum WordError {
     Ambiguous,
     #[error("Bu numarada bir paragraf, tablo veya hücre yok. Belgeyi yeniden oku.")]
     NoSuchTarget,
-    #[error(
-        "Aradığın metin bir yorumun başladığı veya bittiği yerden geçiyor; yorumun yeri \
-         bozulmasın diye değiştirmedim. Yorumun bir tarafında kalan daha kısa bir parça ver."
-    )]
-    AcrossComment,
-    #[error(
-        "Bu metin üst veya alt bilginin birbirinden farklı kopyalarında geçiyor; hangisini \
-         istediğini bilemediğim için dokunmadım. Word'de elle değiştirebilirsin."
-    )]
-    DifferingCopies,
-    #[error(
-        "Bu tablonun bu yerinde dikey birleştirilmiş hücreler var; satır eklersem birleştirme \
-         bozulur. Başka bir yere ekle veya başka bir satırı örnek göster."
-    )]
-    MergedCells,
-    #[error(
-        "Örnek satırda iç tablo, içerik denetimi veya eski tür birleştirme var; güvenle \
-         kopyalayamıyorum. Belgeye dokunmadım."
-    )]
-    ComplexRow,
-    #[error("Bu satırda {0} hücre var; her satır için en fazla o kadar değer ver.")]
-    TooManyCells(usize),
     #[error("Yazılmak istenen içerik geçersiz veya çok büyük.")]
     BadInput,
 }
