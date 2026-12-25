@@ -22,7 +22,7 @@ use thiserror::Error;
 use crate::limits::{self, FileInfo, Kind, LimitError, RunError};
 
 pub use read::{ReadRequest, list_sheets, read_range};
-pub use write::{CellValue, Edited, add_column, add_sheet, delete_sheet, rename_sheet, set_cells};
+pub use write::{CellValue, Change, Written, apply};
 
 const MAX_ROW: u32 = 1_048_576;
 const MAX_COL: u32 = 16_384;

@@ -308,8 +308,7 @@ fn render(table: &Element, range: Option<Range>, formulas: bool) -> String {
         }
         for row in *top..=*bottom {
             let number = row.to_string();
-            if cells_shown + filled > MAX_CELLS
-                || out.len() + number.len() + line.len() > MAX_CHARS
+            if cells_shown + filled > MAX_CELLS || out.len() + number.len() + line.len() > MAX_CHARS
             {
                 stopped_at = Some(row);
                 break 'rows;
@@ -340,7 +339,10 @@ fn render(table: &Element, range: Option<Range>, formulas: bool) -> String {
     }
     if let Some(&col) = more_columns.first() {
         let rest = Range {
-            start: CellRef { row: rows[0].0, col },
+            start: CellRef {
+                row: rows[0].0,
+                col,
+            },
             end: CellRef {
                 row: last_row,
                 col: last_col,

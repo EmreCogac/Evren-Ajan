@@ -9,7 +9,7 @@ const FUNCTIONS: &str = "ABS ACOS ACOSH AND ASIN ASINH ATAN ATAN2 ATANH AVEDEV A
     AVERAGEIF AVERAGEIFS CEILING CHAR CHOOSE CLEAN CODE COLUMN COLUMNS COMBIN CONCAT CONCATENATE \
     CORREL COS COSH COUNT COUNTA COUNTBLANK COUNTIF COUNTIFS DATE DATEDIF DATEVALUE DAY DAYS \
     DEGREES EDATE EOMONTH EVEN EXACT EXP FACT FALSE FIND FIXED FLOOR FV GCD HLOOKUP HOUR IF \
-    IFERROR IFNA IFS INDEX INDIRECT INT IPMT IRR ISBLANK ISERR ISERROR ISEVEN ISLOGICAL ISNA \
+    IFERROR IFNA IFS INDEX INT IPMT IRR ISBLANK ISERR ISERROR ISEVEN ISLOGICAL ISNA \
     ISNONTEXT ISNUMBER ISODD ISOWEEKNUM ISTEXT LARGE LCM LEFT LEN LN LOG LOG10 LOOKUP LOWER \
     MATCH MAX MAXA MAXIFS MEDIAN MID MIN MINA MINIFS MINUTE MOD MODE MONTH MROUND NETWORKDAYS \
     NOT NOW NPER NPV ODD OFFSET OR PERCENTILE PERCENTRANK PERMUT PI PMT POWER PPMT PRODUCT \
@@ -31,8 +31,7 @@ const UNKNOWN: OdsError = OdsError::Refused(
     "Formüldeki bir işlev veya ad desteklenmiyor. Ağa, başka dosyaya veya makroya erişen \
      işlevler güvenlik nedeniyle yazılamaz.",
 );
-const OUTSIDE: OdsError =
-    OdsError::Refused("Formül başka bir dosyaya veya adrese başvuramaz.");
+const OUTSIDE: OdsError = OdsError::Refused("Formül başka bir dosyaya veya adrese başvuramaz.");
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Kind {
@@ -207,11 +206,14 @@ pub(super) fn to_open(
                 if upper == "TRUE" || upper == "FALSE" {
                     out.push_str(&upper);
                     out.push_str("()");
-                } else if text.starts_with(|c: char| c.is_ascii_digit() || c == '.')
-                    && text.chars().all(|c| c.is_ascii_digit() || ".eE".contains(c))
+                } else if (text.starts_with(|c: char| c.is_ascii_digit() || c == '.')
+                    && text
+                        .chars()
+                        .all(|c| c.is_ascii_digit() || ".eE".contains(c)))
+                    || names
+                        .iter()
+                        .any(|n| n.to_lowercase() == text.to_lowercase())
                 {
-                    out.push_str(text);
-                } else if names.iter().any(|n| n.to_lowercase() == text.to_lowercase()) {
                     out.push_str(text);
                 } else {
                     return Err(UNKNOWN);
@@ -470,8 +472,7 @@ mod tests {
         ] {
             assert_eq!(open(&format!("={english}")).unwrap(), stored, "{english}");
             let back = to_english(&format!("of:={stored}"));
-            let expected = english.replace("Notlar!", "Notlar!");
-            assert_eq!(back, expected);
+            assert_eq!(back, english);
         }
     }
 
@@ -487,6 +488,7 @@ mod tests {
             "'file:///x.ods'#$S.A1",
             "[1]Notlar!A1",
             "cmd|'/c calc'!A1",
+            "INDIRECT(\"fi\"&A1)",
             "Yok!A1",
             "SUM(A1;B1)",
             "A1 B1",

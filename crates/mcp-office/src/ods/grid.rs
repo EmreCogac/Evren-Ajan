@@ -19,7 +19,7 @@ const ROW_GROUPS: [&str; 3] = [
     "table:table-rows",
     "table:table-row-group",
 ];
-const COLUMN_GROUPS: [&str; 3] = [
+pub(super) const COLUMN_GROUPS: [&str; 3] = [
     "table:table-header-columns",
     "table:table-columns",
     "table:table-column-group",
@@ -83,7 +83,13 @@ pub(super) fn cells(row: &Element) -> Vec<Run<'_>> {
     let mut runs = Vec::new();
     let mut next = 1;
     for child in row.elements().filter(|e| is_cell(e)) {
-        push_run(&mut runs, &mut next, child, repeat(child, COL_REPEAT), MAX_COL);
+        push_run(
+            &mut runs,
+            &mut next,
+            child,
+            repeat(child, COL_REPEAT),
+            MAX_COL,
+        );
     }
     runs
 }
@@ -207,9 +213,9 @@ fn after_last(table: &Element, is: impl Fn(&str) -> bool) -> usize {
         None => table
             .children
             .iter()
-            .position(|node| {
-                matches!(node, Node::Element(e) if e.name == "table:named-expressions")
-            })
+            .position(
+                |node| matches!(node, Node::Element(e) if e.name == "table:named-expressions"),
+            )
             .unwrap_or(table.children.len()),
     }
 }

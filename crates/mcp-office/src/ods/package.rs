@@ -1,7 +1,7 @@
 //! The ZIP container: reading parts and writing the package back.
 
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     io::{Cursor, Read, Write},
 };
 
@@ -19,6 +19,7 @@ pub(super) struct Package {
     archive: ZipArchive<Cursor<Vec<u8>>>,
     /// Parts to write in place of the original ones.
     replaced: HashMap<String, Vec<u8>>,
+    removed: HashSet<String>,
 }
 
 impl Package {
@@ -26,14 +27,23 @@ impl Package {
         Ok(Self {
             archive: ZipArchive::new(Cursor::new(bytes)).map_err(|_| Corrupt)?,
             replaced: HashMap::new(),
+            removed: HashSet::new(),
         })
     }
 
     pub fn names(&self) -> Vec<String> {
-        self.archive.file_names().map(str::to_owned).collect()
+        self.archive
+            .file_names()
+            .filter_map(Result::ok)
+            .map(std::borrow::Cow::into_owned)
+            .filter(|n| !self.removed.contains(n))
+            .collect()
     }
 
     pub fn xml(&mut self, name: &str) -> Result<Document, OdsError> {
+        if let Some(data) = self.replaced.get(name) {
+            return Document::parse(data);
+        }
         let mut part = self.archive.by_name(name).map_err(|_| Corrupt)?;
         let mut data = Vec::new();
         part.read_to_end(&mut data).map_err(|_| Corrupt)?;
@@ -55,6 +65,10 @@ impl Package {
 
     pub fn replace(&mut self, name: &str, doc: &Document) {
         self.replaced.insert(name.to_owned(), doc.bytes());
+    }
+
+    pub fn remove(&mut self, name: &str) {
+        self.removed.insert(name.to_owned());
     }
 
     pub fn replace_content(&mut self, doc: &Document) {
@@ -79,8 +93,8 @@ impl Package {
 
         for index in 0..self.archive.len() {
             let part = self.archive.by_index_raw(index).map_err(|_| Corrupt)?;
-            let name = part.name().to_owned();
-            if name == MIMETYPE {
+            let name = part.name().map_err(|_| Corrupt)?.into_owned();
+            if name == MIMETYPE || self.removed.contains(&name) {
                 continue;
             }
             match self.replaced.get(&name) {
