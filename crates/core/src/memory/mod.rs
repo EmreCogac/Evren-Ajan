@@ -25,6 +25,8 @@
 //!
 //! `Debug` output and errors never carry record text, keys or paths.
 
+pub mod context;
+
 use std::{
     fmt, io,
     path::PathBuf,

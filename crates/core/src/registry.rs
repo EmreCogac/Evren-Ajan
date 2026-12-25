@@ -13,14 +13,15 @@ use crate::{
     canonical::canonical_json,
     message::ToolOutput,
     paths::PathError,
-    text::is_hidden,
-    tool::{Tool, ToolError},
+    skills,
+    text::{is_hidden, spelled},
+    tool::{Rejection, Tool, ToolError},
     tools::{AUDIT_FAILED, REFUSED_TARGET},
 };
 
 const MAX_NAME_BYTES: usize = 64;
 const MAX_DESCRIPTION_BYTES: usize = 2048;
-const MAX_TARGET_CHARS: usize = 200;
+pub(crate) const MAX_TARGET_CHARS: usize = 200;
 
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum RegistryError {
@@ -95,7 +96,7 @@ fn clean_target(target: &str) -> Option<String> {
             pieces.push(" ".to_owned());
         }
         pieces.push(if is_hidden(c) {
-            format!("<U+{:04X}>", u32::from(c))
+            spelled(c)
         } else {
             visible = true;
             c.to_string()
@@ -124,6 +125,19 @@ fn clean_target(target: &str) -> Option<String> {
         pieces[..head].concat(),
         pieces[pieces.len() - tail..].concat()
     ))
+}
+
+/// Hidden and bidirectional characters are spelled out; line breaks stay.
+fn visible_lines(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        if c != '\n' && is_hidden(c) {
+            out.push_str(&spelled(c));
+        } else {
+            out.push(c);
+        }
+    }
+    out
 }
 
 /// Records how a call ended. A call dropped while it waits or runs (the user
@@ -164,11 +178,14 @@ impl Drop for Trail<'_> {
 
 fn outcome_of(result: &Result<ToolOutput, ToolError>) -> Outcome {
     match result {
+        Ok(output) if output.is_failure() => Outcome::Failed,
         Ok(_) => Outcome::Done,
         Err(ToolError::NotApproved(ApprovalDenied::Rejected)) => Outcome::Denied,
         Err(ToolError::NotApproved(_)) => Outcome::Unanswered,
         Err(
-            ToolError::ExecutionFailed | ToolError::Path(PathError::Io(_) | PathError::Damaged),
+            ToolError::ExecutionFailed
+            | ToolError::Failed(_)
+            | ToolError::Path(PathError::Io(_) | PathError::Damaged),
         ) => Outcome::Failed,
         Err(_) => Outcome::Refused,
     }
@@ -196,7 +213,13 @@ impl ToolRegistry {
         }
 
         let description = tool.description();
-        if description.trim().is_empty() || description.len() > MAX_DESCRIPTION_BYTES {
+        // The skill tool carries the list of skills in its description.
+        let limit = if name == skills::TOOL_NAME {
+            skills::MAX_CATALOGUE_BYTES
+        } else {
+            MAX_DESCRIPTION_BYTES
+        };
+        if description.trim().is_empty() || description.len() > limit {
             return Err(RegistryError::InvalidDescription);
         }
 
@@ -259,19 +282,32 @@ impl ToolRegistry {
         };
         let trail = Trail::start(registered.tool.audit_log(), &registered.name, target)?;
 
-        let approved = check_approval(
-            ApprovalRequest {
-                level: registered.approval_level,
-                tool: &registered.name,
-                target: &shown,
-            },
-            approver,
-            response_timeout,
-        )
-        .await;
-        let result = match approved {
-            Ok(()) => registered.tool.execute(arguments).await,
-            Err(denied) => Err(denied.into()),
+        let details = if registered.approval_level == ApprovalLevel::Read {
+            Ok(None)
+        } else {
+            registered.tool.approval_details(arguments)
+        };
+        let result = match details {
+            Err(Rejection::Tool(error)) => Err(error),
+            Err(Rejection::Explain(why)) => Ok(ToolOutput::failure(format!("Hata: {why}"))),
+            Ok(details) => {
+                let details = details.as_deref().map(visible_lines);
+                let approved = check_approval(
+                    ApprovalRequest {
+                        level: registered.approval_level,
+                        tool: &registered.name,
+                        target: &shown,
+                        details: details.as_deref(),
+                    },
+                    approver,
+                    response_timeout,
+                )
+                .await;
+                match approved {
+                    Ok(()) => registered.tool.execute(arguments).await,
+                    Err(denied) => Err(denied.into()),
+                }
+            }
         };
         trail.end(outcome_of(&result));
         result

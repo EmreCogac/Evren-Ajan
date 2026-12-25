@@ -1,6 +1,6 @@
 //! Just enough of the formula grammar to move and rename references.
 
-use super::{CellRef, MAX_COL, MAX_ROW, column_name, column_number};
+use super::{CellRef, MAX_COL, MAX_ROW, column_name, column_number, unwritable};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Kind {
@@ -216,10 +216,24 @@ pub(super) fn check(formula: &str, sheets: &[String]) -> Result<String, &'static
     if formula.trim().is_empty() || formula.chars().count() > MAX_FORMULA {
         return Err("Formül boş ya da çok uzun.");
     }
-    if formula.contains(char::is_control) {
+    if formula.contains(|c: char| c.is_control() || unwritable(c)) {
         return Err(SYNTAX);
     }
     let tokens = tokens(formula).ok_or(SYNTAX)?;
+    let mut meaningful = tokens.iter().filter(|t| t.kind != Kind::Space);
+    let binary = |t: &Token| matches!(t.text, "*" | "/" | "^" | "&" | "=" | "<" | ">" | ",");
+    // Excel reports a whole file as damaged when a stored formula is cut off.
+    if meaningful
+        .next()
+        .is_some_and(|t| binary(t) || t.text == "%")
+        || meaningful
+            .next_back()
+            .is_some_and(|t| binary(t) || matches!(t.text, "+" | "-" | ":" | "!"))
+            // Error values such as `#REF!` end in an operator character.
+            && !ERRORS.iter().any(|e| formula.trim_end().ends_with(e))
+    {
+        return Err(SYNTAX);
+    }
     let mut out = String::new();
     let mut open = Vec::new();
     let mut at = 0;

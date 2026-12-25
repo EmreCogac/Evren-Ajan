@@ -63,6 +63,12 @@ pub enum Message {
     System {
         content: String,
     },
+    /// Background data for one session, sent in the user role. It is not part
+    /// of the conversation: never saved, trimmed or taken for a question.
+    #[serde(rename = "user")]
+    Context {
+        content: String,
+    },
     User {
         content: String,
     },
@@ -119,6 +125,10 @@ impl fmt::Debug for Message {
                 .debug_struct("System")
                 .field("content_len", &content.len())
                 .finish(),
+            Self::Context { content } => f
+                .debug_struct("Context")
+                .field("content_len", &content.len())
+                .finish(),
             Self::User { content } => f
                 .debug_struct("User")
                 .field("content_len", &content.len())
@@ -147,13 +157,28 @@ impl fmt::Debug for Message {
 #[derive(Clone, PartialEq, Eq)]
 pub struct ToolOutput {
     content: String,
+    failed: bool,
 }
 
 impl ToolOutput {
     pub fn new(content: impl Into<String>) -> Self {
         Self {
             content: content.into(),
+            failed: false,
         }
+    }
+
+    /// The tool ran and reports that it could not do the work. The model still
+    /// gets the text, so that it can correct the call.
+    pub fn failure(content: impl Into<String>) -> Self {
+        Self {
+            failed: true,
+            ..Self::new(content)
+        }
+    }
+
+    pub fn is_failure(&self) -> bool {
+        self.failed
     }
 
     pub fn content(&self) -> &str {

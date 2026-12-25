@@ -237,6 +237,14 @@ impl AuditLog {
     }
 }
 
+/// The tool name under which accepting the EVREN terms is recorded.
+pub const ACCEPT_TERMS_TOOL: &str = "accept_terms";
+
+/// The audit target for accepting one version of the terms.
+pub fn terms_target(version: u64) -> String {
+    format!("sürüm {version}")
+}
+
 /// Make the path absolute and reject everything but a plain local location,
 /// using only `symlink_metadata` so no link is followed.
 fn checked_local_path(path: &Path) -> Result<PathBuf, AuditError> {

@@ -1,7 +1,5 @@
-import { invoke } from "@tauri-apps/api/core";
-import { type AppInfo, showStart } from "./screens/start.ts";
+import { startApp } from "./app.ts";
+import { tauriBridge } from "./bridge.ts";
 
 const root = document.getElementById("root");
-if (root) {
-  void showStart(document, root, () => invoke<AppInfo>("app_info"));
-}
+if (root) void startApp(document, root, tauriBridge);

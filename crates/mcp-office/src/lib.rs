@@ -9,4 +9,6 @@ pub mod excel;
 pub mod limits;
 pub mod ods;
 pub mod pdf;
+pub mod server;
+mod tools;
 pub mod word;

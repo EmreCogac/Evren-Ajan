@@ -90,6 +90,7 @@ impl OcrImage {
             level: ApprovalLevel::Command,
             tool: "ocr",
             target,
+            details: None,
         };
         check_approval(request, approver, response_timeout).await?;
         Ok(ApprovedOcrImage(self))

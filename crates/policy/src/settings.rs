@@ -9,7 +9,7 @@
 use std::{
     fs::{self, File, OpenOptions},
     io::{self, Read, Write},
-    path::Path,
+    path::{Path, PathBuf},
     process,
     sync::atomic::{AtomicU64, Ordering},
 };
@@ -20,6 +20,22 @@ use thiserror::Error;
 const FILE_NAME: &str = "settings.toml";
 const LOCK_NAME: &str = "settings.lock";
 const MAX_BYTES: u64 = 4 * 1024;
+
+/// The folder for the program's records (settings, audit log, saved
+/// conversations), per user. `None` if the system does not say where.
+pub fn data_dir() -> Option<PathBuf> {
+    let var = |name: &str| {
+        std::env::var_os(name)
+            .map(PathBuf::from)
+            .filter(|path| path.is_absolute())
+    };
+    let base = if cfg!(windows) {
+        var("LOCALAPPDATA")
+    } else {
+        var("XDG_DATA_HOME").or_else(|| var("HOME").map(|home| home.join(".local").join("share")))
+    };
+    base.map(|base| base.join("evren-ajan"))
+}
 
 #[derive(Debug, Error)]
 #[error("Ayarların kaydedilemedi. Diskte yer olduğunu kontrol edip tekrar dene.")]
@@ -167,8 +183,6 @@ fn is_own_file(_file: &File) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    use std::path::PathBuf;
 
     struct Dir(PathBuf);
 

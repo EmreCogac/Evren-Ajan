@@ -1,0 +1,85 @@
+# cargo-deny policy for the whole workspace (crates and the desktop app).
+# Run locally with: cargo deny check
+# Each check: advisories, bans, licenses, sources.
+
+[graph]
+# Only the two platforms we ship for. Crates used on other platforms are not checked.
+targets = [
+    { triple = "x86_64-pc-windows-msvc" },
+    { triple = "x86_64-unknown-linux-gnu" },
+]
+# Check every optional feature, so that nothing hides behind a feature flag.
+all-features = true
+
+[advisories]
+# Known vulnerabilities always fail. Unmaintained, unsound and yanked crates fail too.
+yanked = "deny"
+unmaintained = "all"
+unsound = "all"
+# Only add an ID here, with a reason in the same line.
+ignore = []
+
+[licenses]
+# Only these licenses are accepted. Anything else (GPL, LGPL, AGPL, unknown) fails.
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "Unicode-3.0",
+    "CDLA-Permissive-2.0",
+]
+confidence-threshold = 0.8
+exceptions = [
+    # MPL-2.0 is file-level copyleft. Each crate below is used unmodified, as a dependency.
+    # Reason: data-directory lookup for tauri (dirs -> tauri).
+    { allow = ["MPL-2.0"], crate = "option-ext" },
+    # Reason: HTML/CSS parsing pulled in by tauri-utils (via dom_query).
+    { allow = ["MPL-2.0"], crate = "cssparser" },
+    # Reason: proc-macro used by cssparser (tauri-utils chain).
+    { allow = ["MPL-2.0"], crate = "cssparser-macros" },
+    # Reason: CSS selector matching used by dom_query (tauri-utils chain).
+    { allow = ["MPL-2.0"], crate = "selectors" },
+    # Reason: number formatting used by cssparser (tauri-utils chain).
+    { allow = ["MPL-2.0"], crate = "dtoa-short" },
+]
+
+[licenses.private]
+# Our own crates are checked like any other crate; they are MIT-licensed.
+ignore = false
+
+[bans]
+multiple-versions = "warn"
+# Wildcard versions are refused. Path crates (our own) are the only exception.
+wildcards = "deny"
+allow-wildcard-paths = true
+highlight = "all"
+# Crates that would open a second way to the network. All HTTP goes through
+# evren-policy's single client (reqwest with rustls). None of these is in the tree today.
+deny = [
+    { crate = "openssl", reason = "second TLS stack; use the rustls path in evren-policy" },
+    { crate = "openssl-sys", reason = "second TLS stack; use the rustls path in evren-policy" },
+    { crate = "native-tls", reason = "second TLS stack; use the rustls path in evren-policy" },
+    { crate = "tokio-native-tls", reason = "second TLS stack; use the rustls path in evren-policy" },
+    { crate = "hyper-tls", reason = "second TLS stack; use the rustls path in evren-policy" },
+    { crate = "ureq", reason = "second HTTP client; all HTTP goes through evren-policy" },
+    { crate = "curl", reason = "second HTTP client; all HTTP goes through evren-policy" },
+    { crate = "curl-sys", reason = "second HTTP client; all HTTP goes through evren-policy" },
+    { crate = "isahc", reason = "second HTTP client; all HTTP goes through evren-policy" },
+    { crate = "attohttpc", reason = "second HTTP client; all HTTP goes through evren-policy" },
+    { crate = "minreq", reason = "second HTTP client; all HTTP goes through evren-policy" },
+    # reqwest is the one HTTP client. Only evren-policy (the single client) and
+    # evren-client (which uses it through policy) may depend on it directly.
+    { crate = "reqwest", wrappers = ["evren-policy", "evren-client"], reason = "one HTTP client; use evren-policy" },
+]
+skip = []
+skip-tree = []
+
+[sources]
+# Only crates.io. No git dependencies and no other registries.
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []

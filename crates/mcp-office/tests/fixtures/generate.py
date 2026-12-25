@@ -182,9 +182,10 @@ def make_xlsx():
 
 # ---------------------------------------------------------------- ods
 
-ODS_NS = " ".join(f'xmlns:{k}="urn:oasis:names:tc:opendocument:xmlns:{v}:1.0"' for k, v in [
-    ("office", "office"), ("style", "style"), ("text", "text"), ("table", "table"),
-    ("fo", "xsl-fo-compatible"), ("number", "datastyle"), ("meta", "meta"), ("of", "of")])
+ODS_NS = " ".join(f'xmlns:{k}="urn:oasis:names:tc:opendocument:xmlns:{v}"' for k, v in [
+    ("office", "office:1.0"), ("style", "style:1.0"), ("text", "text:1.0"), ("table", "table:1.0"),
+    ("fo", "xsl-fo-compatible:1.0"), ("number", "datastyle:1.0"), ("meta", "meta:1.0"),
+    ("of", "of:1.2")])
 
 
 def make_ods():

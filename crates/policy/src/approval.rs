@@ -19,6 +19,9 @@ pub struct ApprovalRequest<'a> {
     pub level: ApprovalLevel,
     pub tool: &'a str,
     pub target: &'a str,
+    /// Everything the action would write or send, several lines, to be offered
+    /// in full before the answer. May quote file content: never log it.
+    pub details: Option<&'a str>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -135,6 +138,7 @@ mod tests {
             level,
             tool: "test_tool",
             target: "sample.txt",
+            details: None,
         }
     }
 

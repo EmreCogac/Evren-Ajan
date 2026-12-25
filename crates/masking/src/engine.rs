@@ -9,6 +9,11 @@
 //! underscores folded away. A value that was hidden once is also found glued to other text,
 //! split differently or wrapped onto the next line.
 //!
+//! Words the user wants hidden come from a [`HideList`] given to [`Session::mask_hiding`]. They
+//! get a `GIZLI` placeholder for every way they are written, so each comes back as it was.
+//! Where such a word overlaps a found value, the value keeps its placeholder and only what is
+//! left of the word gets its own.
+//!
 //! # Limits
 //!
 //! These are left readable, because hiding them would also hide ordinary numbers or words:
@@ -35,6 +40,7 @@ use std::ops::Range;
 use serde_json::Value;
 use zeroize::Zeroize;
 
+use crate::hide::HideList;
 use crate::known::Trie;
 use crate::{FINDERS, Finder, Kind};
 
@@ -44,7 +50,9 @@ const PHONE: &str = "TELEFON";
 const EMAIL: &str = "EPOSTA";
 /// Text that was already shaped like one of this session's placeholders.
 const LITERAL: &str = "METIN";
-const LABELS: [&str; 5] = [TCKN, IBAN, PHONE, EMAIL, LITERAL];
+/// A word from the user's own list.
+const HIDDEN: &str = "GIZLI";
+const LABELS: [&str; 6] = [TCKN, IBAN, PHONE, EMAIL, LITERAL, HIDDEN];
 /// How the digits of a number that was broken across lines must be grouped to count.
 const WRAPPED_PHONES: [&[usize]; 3] = [&[4, 3, 2, 2], &[4, 3, 4], &[2, 3, 3, 2, 2]];
 const WRAPPED_TCKN: &[usize] = &[3, 3, 3, 2];
@@ -158,6 +166,18 @@ impl Session {
 
     /// Returns `text` with every found value replaced by its placeholder.
     pub fn mask(&mut self, text: &str) -> String {
+        self.mask_with(text, None)
+    }
+
+    /// Like [`Session::mask`], and also hides the entries of `list`.
+    ///
+    /// What was hidden for the list stays restorable after the entry is removed, but is no
+    /// longer hidden in text masked from then on.
+    pub fn mask_hiding(&mut self, text: &str, list: &HideList) -> String {
+        self.mask_with(text, Some(list))
+    }
+
+    fn mask_with(&mut self, text: &str, list: Option<&HideList>) -> String {
         // Start offset to end offset and label. The ranges never overlap.
         let mut found: BTreeMap<usize, (usize, &'static str)> = BTreeMap::new();
 
@@ -185,6 +205,10 @@ impl Session {
         self.find_wrapped(&plain.text, &mut |range, label| {
             add(&mut found, text, plain.original(range), label)
         });
+
+        if let Some(list) = list {
+            add_listed(&mut found, text, &plain, list);
+        }
 
         let mut out = String::with_capacity(text.len());
         let mut done = 0;
@@ -296,7 +320,8 @@ impl Session {
         // Folding everything that was sent is only worth it once something looks wrong.
         let folded = OnceCell::new();
         let raw = fold(&self.without_placeholders(raw));
-        LABELS.iter().chain(&["\u{130}BAN"]).any(|label| {
+        let dotted = ["\u{130}BAN", "G\u{130}ZL\u{130}"];
+        LABELS.iter().chain(&dotted).any(|label| {
             raw.match_indices(label).any(|(at, _)| {
                 let before = raw[..at].trim_end_matches(' ');
                 let tail = &raw[at + label.len()..];
@@ -384,7 +409,8 @@ impl Session {
 
     /// Makes a new value findable by `find_known`.
     fn remember(&mut self, value: &str, placeholder: &str, label: &'static str) {
-        if label == LITERAL {
+        // A list entry is matched as a whole word only, and may be removed again.
+        if label == LITERAL || label == HIDDEN {
             return;
         }
         let needle = || Needle {
@@ -503,15 +529,60 @@ fn nonce(seed: u64) -> String {
     out
 }
 
+/// Adds the list's matches around what was already found, so that nothing of them stays
+/// readable and a found value keeps its own placeholder.
+fn add_listed(
+    found: &mut BTreeMap<usize, (usize, &'static str)>,
+    text: &str,
+    plain: &View,
+    list: &HideList,
+) {
+    let mut listed = BTreeMap::new();
+    list.find(plain, &mut |range| {
+        add(&mut listed, text, plain.original(range), HIDDEN);
+    });
+    for (start, (end, label)) in listed {
+        let mut from = start;
+        let mut taken: Vec<Range<usize>> = found
+            .range(..end)
+            .rev()
+            .take_while(|&(_, &(other_end, _))| other_end > start)
+            .map(|(&other_start, &(other_end, _))| other_start..other_end)
+            .collect();
+        taken.reverse();
+        taken.push(end..end);
+        for other in taken {
+            if other.start > from && text[from..other.start].chars().any(char::is_alphanumeric) {
+                found.insert(from, (other.start, label));
+            }
+            from = from.max(other.end);
+        }
+    }
+}
+
+/// Whether text is shaped like a placeholder, or a piece of one.
+pub(crate) fn looks_like_placeholder(text: &str) -> bool {
+    let upper = text.to_ascii_uppercase();
+    upper.contains("[[")
+        || upper.contains("]]")
+        || LABELS.iter().any(|label| {
+            upper.match_indices(label).any(|(at, _)| {
+                upper[at + label.len()..]
+                    .strip_prefix('_')
+                    .is_some_and(|rest| rest.starts_with(|c: char| c.is_ascii_digit()))
+            })
+        })
+}
+
 /// A text as a reader would understand it, with the way back to the original.
-struct View {
+pub(crate) struct View {
     text: String,
     /// The original range behind every byte of `text`.
     from: Vec<Range<usize>>,
 }
 
 impl View {
-    fn new(original: &str, underscores: bool) -> Self {
+    pub(crate) fn new(original: &str, underscores: bool) -> Self {
         let mut text = String::with_capacity(original.len());
         let mut from = Vec::with_capacity(original.len());
         let mut at = 0;
@@ -544,7 +615,11 @@ impl View {
         Self { text, from }
     }
 
-    fn original(&self, range: Range<usize>) -> Range<usize> {
+    pub(crate) fn text(&self) -> &str {
+        &self.text
+    }
+
+    pub(crate) fn original(&self, range: Range<usize>) -> Range<usize> {
         match (
             self.from.get(range.start),
             range
@@ -1172,6 +1247,83 @@ mod tests {
             let s = Session::seeded(&number.to_string());
             assert!(s.nonce.len() == 4 && s.nonce.starts_with(|c| ('a'..='f').contains(&c)));
         }
+    }
+
+    #[test]
+    fn listed_words_are_hidden_and_restored_as_written() {
+        let mut list = HideList::new();
+        list.add("Ayşe").unwrap();
+        list.add("Mehmet").unwrap();
+        let mut s = Session::new();
+        let text = "Ayşe'nin notu, AYŞEYE ve Mehmedi; alışveriş. Ayşe";
+        let masked = s.mask_hiding(text, &list);
+        let ayse = name(&s, HIDDEN, 1);
+        assert_eq!(
+            masked,
+            format!(
+                "{ayse}'nin notu, {}YE ve {}i; alışveriş. {ayse}",
+                name(&s, HIDDEN, 2),
+                name(&s, HIDDEN, 3)
+            )
+        );
+        assert_eq!(s.restore(&masked), text);
+        // Endings the model chose itself.
+        assert_eq!(
+            s.restore(&format!("{ayse}'ye {ayse}den")),
+            "Ayşe'ye Ayşeden"
+        );
+        // A listed word is not searched for inside other words, and can be taken back.
+        assert_eq!(s.mask("Ayşe xAyşex"), "Ayşe xAyşex");
+        list.remove("Ayşe");
+        assert_eq!(s.mask_hiding("Ayşe", &list), "Ayşe");
+        assert_eq!(s.restore(&ayse), "Ayşe");
+    }
+
+    #[test]
+    fn listed_placeholders_stream_and_damage_is_noticed() {
+        let mut list = HideList::new();
+        list.add("Ayşe").unwrap();
+        let mut s = Session::new();
+        let masked = s.mask_hiding("Ayşe", &list);
+        let reply = format!("Sayın {masked}'ye [");
+        for cut in (0..=reply.len()).filter(|&at| reply.is_char_boundary(at)) {
+            assert_eq!(
+                stream(&s, &[&reply[..cut], &reply[cut..]]),
+                "Sayın Ayşe'ye ["
+            );
+        }
+        for bad in ["[GIZLI_1]", "[[gizli_7]]", "[[G\u{130}ZL\u{130}_1]]"] {
+            assert!(s.has_damaged_placeholder(bad, &masked), "{bad}");
+        }
+        assert!(!s.has_damaged_placeholder("gizli 1 belge", &masked));
+    }
+
+    #[test]
+    fn a_listed_word_over_a_found_value_leaves_nothing_readable() {
+        let mut list = HideList::new();
+        for entry in ["Kimlik 100", "46 nolu", "example", "Zeynep"] {
+            list.add(entry).unwrap();
+        }
+        let mut s = Session::new();
+        let text = "Zeynep Kimlik 100 000 001 46 ve 100 000 001 46 nolu, zeynep@example.com";
+        let masked = s.mask_hiding(text, &list);
+        let shown = readable(&masked);
+        for secret in ["zeynep", "kimlik", "100", "146", "nolu", "example"] {
+            assert!(!shown.contains(secret), "{masked}");
+        }
+        assert!(masked.contains("[[TCKN_") && masked.contains("[[EPOSTA_"));
+        assert_eq!(s.restore(&masked), text);
+    }
+
+    #[test]
+    fn text_shaped_like_a_placeholder_is_not_broken_up_by_the_list() {
+        let mut list = HideList::new();
+        list.add("GIZLI").unwrap();
+        let mut s = Session::new();
+        let guess = format!("[[GIZLI_1_{}]]", s.nonce);
+        let masked = s.mask_hiding(&guess, &list);
+        assert_eq!(masked, name(&s, LITERAL, 1));
+        assert_eq!(s.restore(&masked), guess);
     }
 
     #[test]

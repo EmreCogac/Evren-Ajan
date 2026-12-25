@@ -7,7 +7,13 @@ pub(super) enum Shape {
     General,
     Fixed(usize),
     Percent(usize),
-    Date { date: bool, time: bool },
+    Date {
+        date: bool,
+        time: bool,
+    },
+    /// A duration such as `[h]:mm`, counted in its largest unit: `h`, `m` or
+    /// `s`.
+    Elapsed(char),
 }
 
 /// The format code of a built-in id that this code cares about.
@@ -53,6 +59,7 @@ pub(super) fn shape_of_code(code: &str) -> Shape {
     // Keep only the characters that act as placeholders in the first section.
     let mut bare = String::new();
     let mut chars = code.chars();
+    let mut elapsed = None;
     while let Some(c) = chars.next() {
         match c {
             '"' => {
@@ -60,8 +67,8 @@ pub(super) fn shape_of_code(code: &str) -> Shape {
             }
             '[' => {
                 let inside: String = chars.by_ref().take_while(|&c| c != ']').collect();
-                if inside.chars().all(|c| "hHmMsS".contains(c)) {
-                    bare.push_str(&inside);
+                if !inside.is_empty() && inside.chars().all(|c| "hHmMsS".contains(c)) {
+                    elapsed = inside.chars().next().map(|c| c.to_ascii_lowercase());
                 }
             }
             '\\' | '_' | '*' => {
@@ -70,6 +77,9 @@ pub(super) fn shape_of_code(code: &str) -> Shape {
             ';' => break,
             c => bare.push(c.to_ascii_lowercase()),
         }
+    }
+    if let Some(unit) = elapsed {
+        return Shape::Elapsed(unit);
     }
     if bare == "general" || bare == "@" {
         return Shape::General;
@@ -199,6 +209,20 @@ fn date_text(value: f64, date: bool, time: bool, date_1904: bool) -> Option<Stri
     Some(text)
 }
 
+fn elapsed_text(value: f64, unit: char) -> Option<String> {
+    if !(0.0..2_958_466.0).contains(&value) {
+        return None;
+    }
+    let total = (value * 86_400.0).round() as i64;
+    let (minutes, s) = (total / 60, total % 60);
+    Some(match unit {
+        'h' if s == 0 => format!("{:02}:{:02}", minutes / 60, minutes % 60),
+        'h' => format!("{:02}:{:02}:{s:02}", minutes / 60, minutes % 60),
+        'm' => format!("{minutes:02}:{s:02}"),
+        _ => total.to_string(),
+    })
+}
+
 /// A number with the 15 significant digits Excel keeps.
 fn general(value: f64) -> String {
     let rounded: f64 = format!("{value:.14e}").parse().unwrap_or(value);
@@ -222,6 +246,7 @@ pub(super) fn display(value: f64, shape: Shape, date_1904: bool) -> String {
         Shape::Date { date, time } => {
             date_text(value, date, time, date_1904).unwrap_or_else(|| general(value))
         }
+        Shape::Elapsed(unit) => elapsed_text(value, unit).unwrap_or_else(|| general(value)),
     };
     if matches!(shape, Shape::Date { .. }) {
         text

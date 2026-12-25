@@ -4,6 +4,7 @@ pub mod context;
 pub mod evren;
 pub mod history;
 pub mod masked;
+pub mod mcp;
 pub mod memory;
 pub mod message;
 pub mod output;
