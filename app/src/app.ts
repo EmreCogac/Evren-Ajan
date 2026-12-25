@@ -1,5 +1,5 @@
 /** Decides where to start from what the core says, and moves between the screens. */
-import type { Bridge, Status, Terms } from "./bridge.ts";
+import type { Bridge, ChatBridge, Status, Terms } from "./bridge.ts";
 import { connectionError } from "./components/connection-error.ts";
 import { el } from "./components/dom.ts";
 import { notice } from "./components/notice.ts";
@@ -7,24 +7,27 @@ import { createScreens } from "./components/screens.ts";
 import { tr } from "./i18n/tr.ts";
 import { aboutScreen } from "./screens/about.ts";
 import { startScreen } from "./screens/start.ts";
+import { openSettings } from "./settings/index.ts";
 import { createWizard, type StepName } from "./wizard/wizard.ts";
 
-export function startApp(doc: Document, root: HTMLElement, bridge: Bridge): Promise<void> {
+export function startApp(doc: Document, root: HTMLElement, bridge: Bridge & ChatBridge): Promise<void> {
   const show = createScreens(root);
 
   const wizard = (status: Status) =>
     createWizard(doc, { bridge, status, show, onDone: () => void boot() });
 
+  // Built once, so that the conversation survives a visit to another screen.
+  let home: Node[] | null = null;
   const main = (status: Status) => {
-    const showMain = () =>
-      show(
-        startScreen(doc, {
-          bridge,
-          status,
-          onAbout: () => show(aboutScreen(doc, { onBack: showMain })),
-          onChangeKey: () => wizard(status).go("paste"),
-        }),
-      );
+    const showMain = () => show(home!);
+    home ??= startScreen(doc, {
+      bridge,
+      status,
+      onAbout: () => show(aboutScreen(doc, { onBack: showMain })),
+      onSettings: openSettings,
+      onChangeKey: () => wizard(status).go("paste"),
+      onReadTerms: () => wizard(status).go("terms"),
+    });
     showMain();
   };
 

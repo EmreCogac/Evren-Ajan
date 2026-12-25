@@ -1,0 +1,372 @@
+/** The chat on the main screen: folder, conversation, question field, approvals and undo. */
+import { createApprovals } from "../approval/approval.ts";
+import type { ChatBridge, ChatMessage, SavedTurn } from "../bridge.ts";
+import { button } from "../components/button.ts";
+import { connectionError } from "../components/connection-error.ts";
+import { el, nextId } from "../components/dom.ts";
+import { notice } from "../components/notice.ts";
+import { tr } from "../i18n/tr.ts";
+import { createFolderBar } from "./folder.ts";
+import { spell } from "./hidden.ts";
+import { createKeepPanel } from "./keep.ts";
+import { createTurn, type Turn } from "./turn.ts";
+
+/** How far from the end still counts as being at the end. */
+const END_SLACK_PX = 40;
+/** A screen reader reads no more than this of a finished answer by itself. */
+const ANNOUNCE_CHARS = 1500;
+
+export type Chat = { element: HTMLElement };
+
+type Run = { turn: Turn; question: HTMLElement; text: string; stopped: boolean; ended: boolean };
+
+export function createChat(
+  doc: Document,
+  options: {
+    bridge: ChatBridge;
+    /** After every answer, for example to update the quota. */
+    onAnswered: () => void;
+    onChangeKey: () => void;
+    onReadTerms: () => void;
+    frame?: (run: () => void) => void;
+  },
+): Chat {
+  const { bridge } = options;
+  const nextFrame = options.frame ?? ((run) => void requestAnimationFrame(run));
+  let current: Run | null = null; // the answer being written
+  let latest: Run | null = null; // the only run whose messages still count
+  let follow = true;
+
+  const announcer = el(doc, "p", { class: "sr-only", role: "status" });
+  const note = el(doc, "p", { class: "note", role: "status" });
+  const say = (text: string) => (note.textContent = text);
+  const log = el(doc, "div", { class: "log", role: "region", "aria-label": tr.chat.log, tabindex: "0" });
+  const undoLine = el(doc, "div", { class: "undo", hidden: "" });
+  const problems = el(doc, "div");
+
+  log.addEventListener("scroll", () => {
+    follow = log.scrollHeight - log.scrollTop - log.clientHeight <= END_SLACK_PX;
+  });
+  const stick = () => {
+    if (follow) log.scrollTop = log.scrollHeight;
+  };
+  const frame = (run: () => void) =>
+    nextFrame(() => {
+      run();
+      stick();
+    });
+
+  const openLink = (href: string) => void bridge.linkOpen(href).catch(failed);
+
+  /** A command that failed outside an answer. */
+  function failed(error: unknown) {
+    const messages = tr.connection.messages as Record<string, string>;
+    const code = String((error as { code?: unknown } | null)?.code);
+    const detail = (error as { message?: unknown } | null)?.message;
+    say(
+      code === "refused" && typeof detail === "string"
+        ? detail
+        : Object.hasOwn(messages, code)
+          ? messages[code]
+          : messages.unexpected,
+    );
+  }
+
+  // The question field.
+  const id = nextId("question");
+  const field = el(doc, "textarea", { id, rows: "2", "aria-describedby": `${id}-hint` });
+  const hint = el(doc, "p", { id: `${id}-hint`, class: "hint" }, tr.chat.hint);
+  const sendButton = button(doc, tr.chat.send, () => submit(), "primary");
+  const stopButton = button(doc, tr.chat.stop, () => stop(), "primary");
+  stopButton.setAttribute("hidden", "");
+
+  /** Grows with the text where the browser cannot do it by itself. */
+  const resize = () => {
+    const rows = field.value.split("\n").reduce((sum, line) => sum + Math.max(1, Math.ceil(line.length / 60)), 0);
+    field.setAttribute("rows", String(Math.min(10, Math.max(2, rows))));
+  };
+  const fill = (text: string) => {
+    field.value = text;
+    resize();
+  };
+  field.addEventListener("input", resize);
+  field.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
+    event.preventDefault();
+    if (!event.repeat) submit();
+  });
+
+  const examples = el(
+    doc,
+    "div",
+    { class: "examples" },
+    el(doc, "p", {}, tr.chat.empty),
+    ...tr.chat.examples.map((example) =>
+      button(doc, example, () => {
+        fill(example);
+        field.focus();
+      }),
+    ),
+  );
+  log.appendChild(examples);
+
+  const approvals = createApprovals(doc, {
+    answer: (questionId, allow) => {
+      bridge.approvalAnswer(questionId, allow).catch((error) => {
+        if ((error as { code?: unknown } | null)?.code === "not_found") say(tr.approval.invalid);
+        else failed(error);
+      });
+    },
+    stop: () => stop(),
+  });
+
+  const folderBar = createFolderBar(doc, {
+    bridge,
+    busy: () => current !== null,
+    asking: () => approvals.open,
+    insert: (name) => {
+      fill(field.value && !/\s$/.test(field.value) ? `${field.value} ${name}` : field.value + name);
+      field.focus();
+    },
+    note: say,
+    failed,
+    changed: () => {
+      enable();
+      void peekUndo();
+    },
+  });
+
+  function enable() {
+    if (folderBar?.folder) sendButton.removeAttribute("aria-disabled");
+    else sendButton.setAttribute("aria-disabled", "true");
+  }
+
+  function setBusy(busy: boolean) {
+    const hadFocus = doc.activeElement === stopButton;
+    if (busy) {
+      stopButton.removeAttribute("hidden");
+      sendButton.setAttribute("hidden", "");
+      undoLine.setAttribute("hidden", "");
+    } else {
+      sendButton.removeAttribute("hidden");
+      stopButton.setAttribute("hidden", "");
+      if (hadFocus) field.focus();
+    }
+  }
+
+  const userTurn = (text: string) =>
+    el(
+      doc,
+      "article",
+      { class: "question" },
+      el(doc, "h3", { class: "who" }, tr.chat.you),
+      el(doc, "p", {}, spell(text)),
+    );
+
+  function submit() {
+    const text = field.value;
+    if (!text.trim()) return;
+    if (!folderBar.folder) return void say(tr.chat.needsFolder);
+    if (current) return void say(tr.chat.busy);
+    fill("");
+    void send(text);
+  }
+
+  async function send(text: string) {
+    const run: Run = {
+      turn: createTurn(doc, { frame, openLink }),
+      question: userTurn(text),
+      text,
+      stopped: false,
+      ended: false,
+    };
+    current = latest = run;
+    examples.remove();
+    problems.replaceChildren();
+    log.appendChild(run.question);
+    log.appendChild(run.turn.element);
+    follow = true;
+    stick();
+    say("");
+    announcer.textContent = tr.chat.working;
+    setBusy(true);
+
+    try {
+      const { ended } = await bridge.chatSend(text, (message) => receive(run, message));
+      if (!run.stopped) finish(run, ended === "stopped");
+    } catch (error) {
+      if (!run.stopped) fail(run, error);
+    }
+    // A stopped run's command may end later, after it changed something.
+    if (latest === run) afterRun();
+  }
+
+  function receive(run: Run, message: ChatMessage) {
+    if (run !== latest || run.stopped) return;
+    switch (message.type) {
+      case "text":
+        run.turn.text(message.text);
+        break;
+      case "reasoning":
+        run.turn.reasoning(message.text);
+        break;
+      case "tool":
+        // A step that is over takes its question with it.
+        if (message.state !== "started" && approvals.open) approvals.withdraw(message.id);
+        run.turn.tool(message);
+        break;
+      case "approval":
+        if (!run.ended) approvals.ask(message);
+        return;
+      default:
+        return;
+    }
+    stick();
+  }
+
+  /** Common end of a run: nothing may stay open. */
+  function close(run: Run, stopped: boolean) {
+    run.ended = true;
+    current = null;
+    run.turn.end(stopped);
+    setBusy(false);
+    if (approvals.clear() && !stopped) say(tr.approval.invalid);
+    stick();
+  }
+
+  function finish(run: Run, stopped: boolean) {
+    close(run, stopped);
+    const text = run.turn.plain();
+    announcer.textContent = stopped
+      ? tr.chat.stopped
+      : tr.chat.announce(text.length > ANNOUNCE_CHARS ? text.slice(0, ANNOUNCE_CHARS) + tr.chat.more : text);
+  }
+
+  function fail(run: Run, error: unknown) {
+    close(run, false);
+    announcer.textContent = "";
+    // The text goes back into the field, unless something new was typed.
+    if (!field.value) fill(run.text);
+    problems.replaceChildren(
+      ...connectionError(doc, error, {
+        inline: { title: tr.chat.failed },
+        onChangeKey: options.onChangeKey,
+        onReadTerms: options.onReadTerms,
+        retry: () => {
+          if (current) return Promise.reject({ code: "busy_chat" });
+          if (!folderBar.folder) return Promise.reject({ code: "no_folder" });
+          if (field.value === run.text) fill("");
+          if (run.turn.empty) {
+            run.question.remove();
+            run.turn.element.remove();
+          }
+          void send(run.text);
+          return Promise.resolve();
+        },
+      }),
+    );
+  }
+
+  function stop() {
+    const run = current;
+    if (!run) return;
+    run.stopped = true;
+    close(run, true);
+    announcer.textContent = tr.chat.stopped;
+    const ask = (): Promise<void> =>
+      bridge.chatStop().then(
+        () => {
+          problems.replaceChildren();
+          afterRun();
+        },
+        () => {
+          problems.replaceChildren(notice(doc, tr.chat.stopFailed, "error"), button(doc, tr.chat.stopAgain, ask));
+        },
+      );
+    void ask();
+  }
+
+  // Undo.
+  let peek = 0;
+  async function peekUndo() {
+    const mine = ++peek;
+    let change: { target: string } | null = null;
+    try {
+      change = await bridge.undoPeek();
+    } catch {
+      // Without an answer no undo is offered.
+    }
+    if (mine !== peek) return;
+    undoLine.replaceChildren();
+    if (!change || current) return void undoLine.setAttribute("hidden", "");
+    undoLine.appendChild(el(doc, "span", {}, tr.chat.changed(spell(change.target))));
+    undoLine.appendChild(
+      button(doc, tr.chat.undo, async () => {
+        if (current) return say(tr.chat.busy);
+        try {
+          const undone = await bridge.undo();
+          say(tr.chat.undone(spell(undone.target)));
+          field.focus();
+        } catch (error) {
+          failed(error);
+        }
+        await peekUndo();
+      }),
+    );
+    undoLine.removeAttribute("hidden");
+  }
+
+  function afterRun() {
+    options.onAnswered();
+    if (!current) void peekUndo();
+  }
+
+  const keep = createKeepPanel(doc, {
+    bridge,
+    busy: () => current !== null,
+    hasTurns: () => latest !== null,
+    restore: (turns: SavedTurn[]) => {
+      log.replaceChildren();
+      problems.replaceChildren();
+      latest = null;
+      for (const turn of turns) {
+        if (turn.role === "user") {
+          log.appendChild(userTurn(turn.text));
+        } else {
+          const answer = createTurn(doc, { frame, openLink });
+          answer.text(turn.text);
+          answer.end(false);
+          log.appendChild(answer.element);
+        }
+      }
+      follow = true;
+      stick();
+    },
+    note: say,
+    failed,
+  });
+
+  enable();
+
+  const element = el(
+    doc,
+    "section",
+    { id: "chat", "aria-label": tr.start.chat },
+    folderBar.element,
+    log,
+    problems,
+    undoLine,
+    note,
+    el(
+      doc,
+      "div",
+      { class: "composer" },
+      el(doc, "label", { for: id }, tr.chat.label),
+      field,
+      el(doc, "div", { class: "composer-row" }, hint, sendButton, stopButton),
+    ),
+    keep,
+    announcer,
+  );
+  return { element };
+}

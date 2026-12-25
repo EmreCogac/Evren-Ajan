@@ -1,5 +1,6 @@
-/** The screen after setup. The chat goes into the `chat` section. */
-import type { Bridge, Status } from "../bridge.ts";
+/** The screen after setup, with the chat in the middle. */
+import type { Bridge, ChatBridge, Status } from "../bridge.ts";
+import { createChat } from "../chat/chat.ts";
 import { button } from "../components/button.ts";
 import { el } from "../components/dom.ts";
 import { notice } from "../components/notice.ts";
@@ -8,7 +9,14 @@ import { createStatusBar } from "../status/status-bar.ts";
 
 export function startScreen(
   doc: Document,
-  options: { bridge: Bridge; status: Status; onAbout: () => void; onChangeKey: () => void },
+  options: {
+    bridge: Bridge & ChatBridge;
+    status: Status;
+    onAbout: () => void;
+    onSettings: () => void;
+    onChangeKey: () => void;
+    onReadTerms: () => void;
+  },
 ): Node[] {
   const { bridge, status } = options;
   const version = el(doc, "p", { class: "hint", role: "status" });
@@ -18,16 +26,23 @@ export function startScreen(
   );
   const bar = createStatusBar(doc, bridge, status);
   void bar.refresh();
+  const chat = createChat(doc, {
+    bridge,
+    onAnswered: () => void bar.refresh(),
+    onChangeKey: options.onChangeKey,
+    onReadTerms: options.onReadTerms,
+  });
   return [
     el(doc, "h1", {}, tr.appName),
     bar.element,
     notice(doc, tr.unofficial),
     ...(status.policyProblem ? [notice(doc, status.policyProblem, "warning")] : []),
-    el(doc, "section", { id: "chat", "aria-label": tr.start.chat }, el(doc, "p", {}, tr.start.done)),
+    chat.element,
     el(
       doc,
       "div",
       { class: "actions" },
+      button(doc, tr.settings.open, options.onSettings),
       button(doc, tr.about.open, options.onAbout),
       button(doc, tr.start.changeKey, options.onChangeKey),
     ),
