@@ -7,6 +7,8 @@ fn main() {
             "settings_set",
             "link_open",
             "portal_open",
+            "clipboard_key_find",
+            "clipboard_key_save",
             "key_save",
             "key_delete",
             "terms",

@@ -8,6 +8,8 @@
     "allow-settings-set",
     "allow-link-open",
     "allow-portal-open",
+    "allow-clipboard-key-find",
+    "allow-clipboard-key-save",
     "allow-key-save",
     "allow-key-delete",
     "allow-terms",

@@ -3,6 +3,7 @@
 //! No command takes a path or a host, the only address is the one `link_open`
 //! checks, and the key only travels inwards.
 
+mod clipboard;
 mod host;
 mod links;
 mod settings;
@@ -21,6 +22,7 @@ use evren_policy::audit::{ACCEPT_TERMS_TOOL, AuditLog, Outcome, terms_target};
 use evren_policy::config::{AdminPolicyError, PolicyConfig};
 use evren_policy::settings::{UserSettings, data_dir};
 
+pub use clipboard::KeyFound;
 use host::Host;
 pub use host::Keys;
 use serde::Serialize;
@@ -237,7 +239,10 @@ impl Bridge {
     /// Checks the form of the key and keeps it. `terms` is the first call that
     /// shows whether EVREN accepts it.
     pub async fn key_save(&self, key: Zeroizing<String>) -> Result<(), CommandError> {
-        let key = parse_key(&key)?;
+        self.store_key(parse_key(&key)?).await
+    }
+
+    async fn store_key(&self, key: ApiKey) -> Result<(), CommandError> {
         drop(lock(&self.shown).take());
         let keys = Arc::clone(&self.keys);
         Ok(blocking(move || keys.save(&key)).await??)

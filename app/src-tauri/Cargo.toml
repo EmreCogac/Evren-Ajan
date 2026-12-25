@@ -10,6 +10,8 @@ name = "evren-ajan-app"
 path = "src/main.rs"
 
 [dependencies]
+# Text only; read for the two clipboard commands.
+arboard = { version = "3.7.0", default-features = false }
 evren-client = { path = "../../crates/evren-client" }
 evren-policy = { path = "../../crates/policy" }
 # Opens a checked address in the browser, on Windows without a shell.

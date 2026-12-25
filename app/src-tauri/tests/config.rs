@@ -10,12 +10,14 @@ const CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self'; \
                    connect-src ipc: http://ipc.localhost; base-uri 'none'; \
                    form-action 'none'; frame-ancestors 'none'";
 
-const COMMANDS: [&str; 11] = [
+const COMMANDS: [&str; 13] = [
     "app_info",
     "status",
     "settings_set",
     "link_open",
     "portal_open",
+    "clipboard_key_find",
+    "clipboard_key_save",
     "key_save",
     "key_delete",
     "terms",
@@ -219,6 +221,7 @@ fn rust_dependencies_are_the_expected_ones() {
     assert_eq!(
         dependencies,
         [
+            "arboard",
             "evren-client",
             "evren-policy",
             "open",

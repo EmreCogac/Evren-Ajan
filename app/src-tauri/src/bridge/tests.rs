@@ -74,6 +74,12 @@ impl Drop for Folder {
     }
 }
 
+impl App {
+    pub(super) fn saved_key(&self) -> Option<String> {
+        lock(&self.keys.saved).clone()
+    }
+}
+
 fn switch(explanation: &'static str, choice: Option<bool>) -> SwitchState {
     SwitchState {
         enabled: choice.unwrap_or(true),
@@ -88,11 +94,15 @@ pub(super) struct App {
     pub folder: Folder,
     /// Every address handed to the browser.
     pub opened: Arc<Mutex<Vec<String>>>,
+    /// What the fake clipboard holds, and how often it was read.
+    pub clipboard: Arc<Mutex<Option<String>>>,
+    pub clipboard_reads: Arc<AtomicU32>,
 }
 
 fn host(opened: &Arc<Mutex<Vec<String>>>) -> Host {
     let opened = Arc::clone(opened);
     Host {
+        clipboard: Arc::new(|| None),
         open: Arc::new(move |address| {
             lock(&opened).push(address.to_owned());
             Ok(())
@@ -107,8 +117,16 @@ pub(super) fn app(server: &MockServer) -> App {
     let folder = Folder::new();
     let url = format!("{}/v1", server.uri());
     let opened = Arc::default();
+    let clipboard: Arc<Mutex<Option<String>>> = Arc::default();
+    let clipboard_reads: Arc<AtomicU32> = Arc::default();
+    let mut host = host(&opened);
+    let (content, reads) = (Arc::clone(&clipboard), Arc::clone(&clipboard_reads));
+    host.clipboard = Arc::new(move || {
+        reads.fetch_add(1, Ordering::Relaxed);
+        lock(&content).clone().map(Zeroizing::new)
+    });
     let bridge = Bridge {
-        host: host(&opened),
+        host,
         keys: Arc::clone(&keys) as Arc<dyn Keys>,
         connect: Arc::new(move |key| {
             Ok(EvrenClient::for_loopback(&url, key).expect("loopback mock"))
@@ -127,6 +145,8 @@ pub(super) fn app(server: &MockServer) -> App {
         keys,
         folder,
         opened,
+        clipboard,
+        clipboard_reads,
     }
 }
 
@@ -172,7 +192,7 @@ async fn accepts(server: &MockServer) -> usize {
         .count()
 }
 
-fn json_of(value: impl Serialize) -> Value {
+pub(super) fn json_of(value: impl Serialize) -> Value {
     serde_json::to_value(value).unwrap()
 }
 

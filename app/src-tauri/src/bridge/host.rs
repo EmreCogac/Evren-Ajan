@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use evren_client::auth::ApiKey;
 use evren_client::keystore::{KeyStore, KeyStoreError};
+use zeroize::Zeroizing;
 
 /// The operating system's credential store, or a fake in tests.
 pub trait Keys: Send + Sync {
@@ -33,14 +34,22 @@ impl Keys for NativeKeys {
 /// Opens an address in the user's browser.
 pub(super) type OpenAddress = dyn Fn(&str) -> io::Result<()> + Send + Sync;
 
+/// The text on the clipboard, if there is any.
+pub(super) type ReadClipboard = dyn Fn() -> Option<Zeroizing<String>> + Send + Sync;
+
 pub(super) struct Host {
     pub open: Arc<OpenAddress>,
+    pub clipboard: Arc<ReadClipboard>,
 }
 
 impl Host {
     pub(super) fn native() -> Self {
         Self {
             open: Arc::new(|address| open::that_detached(address)),
+            clipboard: Arc::new(|| {
+                let text = arboard::Clipboard::new().ok()?.get_text().ok()?;
+                Some(Zeroizing::new(text))
+            }),
         }
     }
 }

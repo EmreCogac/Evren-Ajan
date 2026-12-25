@@ -3,7 +3,7 @@
 mod bridge;
 mod startup;
 
-use bridge::{Bridge, CommandError, ModelInfo, QuotaInfo, Status, Terms};
+use bridge::{Bridge, CommandError, KeyFound, ModelInfo, QuotaInfo, Status, Terms};
 use tauri::State;
 use tauri::webview::{DownloadEvent, NewWindowResponse};
 use tauri::{App, Url, WebviewWindowBuilder};
@@ -43,6 +43,16 @@ async fn link_open(bridge: State<'_, Bridge>, url: String) -> Result<(), Command
 #[tauri::command]
 async fn portal_open(bridge: State<'_, Bridge>) -> Result<(), CommandError> {
     bridge.portal_open().await
+}
+
+#[tauri::command]
+async fn clipboard_key_find(bridge: State<'_, Bridge>) -> Result<KeyFound, CommandError> {
+    bridge.clipboard_key_find().await
+}
+
+#[tauri::command]
+async fn clipboard_key_save(bridge: State<'_, Bridge>) -> Result<(), CommandError> {
+    bridge.clipboard_key_save().await
 }
 
 #[tauri::command]
@@ -114,6 +124,8 @@ pub fn run() {
             settings_set,
             link_open,
             portal_open,
+            clipboard_key_find,
+            clipboard_key_save,
             key_save,
             key_delete,
             terms,
