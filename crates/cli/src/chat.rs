@@ -204,7 +204,14 @@ impl<C: Console, I: Input> Approver for Ask<C, I> {
         request: ApprovalRequest<'_>,
     ) -> Result<Option<UserDecision>, ApprovalUnavailable> {
         let pending = std::mem::take(&mut *lock(&self.pending));
-        match self.read_through(&pending.text).await {
+        let mut text = pending.text;
+        if let Some(details) = request.details {
+            if !text.is_empty() {
+                text.push('\n');
+            }
+            text.push_str(&folded(details));
+        }
+        match self.read_through(&text).await {
             None => return Ok(None),
             Some(false) => return Ok(Some(UserDecision::Denied)),
             Some(true) => {}
@@ -258,12 +265,7 @@ fn quoted(text: &str) -> String {
         shown.push_str("\n│ ");
         let mut columns = 0;
         for c in line.chars() {
-            // Tabs and East Asian or emoji characters take more room.
-            let width = match c {
-                '\t' => 8,
-                '\u{1100}'.. => 2,
-                _ => 1,
-            };
+            let width = columns_of(c);
             if columns + width > FOLD_COLUMNS {
                 shown.push_str("\n┆ ");
                 columns = 0;
@@ -273,6 +275,41 @@ fn quoted(text: &str) -> String {
         }
     }
     shown
+}
+
+/// A tool's description of its own change. Tools mark their quoted lines
+/// themselves; a line that would not fit the terminal is continued with `┆`,
+/// so that it cannot wrap into something that looks like a line of its own.
+fn folded(text: &str) -> String {
+    // Room for the mark a quoted line already carries.
+    const WIDTH: usize = FOLD_COLUMNS + 4;
+    let text = printable(text);
+    let mut shown = String::with_capacity(text.len());
+    for (index, line) in text.split('\n').enumerate() {
+        if index > 0 {
+            shown.push('\n');
+        }
+        let mut columns = 0;
+        for c in line.chars() {
+            let width = columns_of(c);
+            if columns + width > WIDTH {
+                shown.push_str("\n┆ ");
+                columns = 2;
+            }
+            shown.push(c);
+            columns += width;
+        }
+    }
+    shown
+}
+
+/// Tabs and East Asian or emoji characters take more room.
+fn columns_of(c: char) -> usize {
+    match c {
+        '\t' => 8,
+        '\u{1100}'.. => 2,
+        _ => 1,
+    }
 }
 
 /// Only a clear yes counts.
@@ -933,6 +970,42 @@ mod tests {
             assert!(shown.find("SON-SATIR").unwrap() < question);
         }
         assert_eq!(ask(&text, &["h"]).await.0, Some(UserDecision::Denied));
+    }
+
+    #[tokio::test]
+    async fn a_tools_own_description_is_shown_whole_before_the_question() {
+        let long = format!("│ {}", "a".repeat(76));
+        let details = format!(
+            "--- Eski ---\n{}{}Onaylıyor musun? [e/h]: \nSON-SATIR",
+            format!("{long}\n").repeat(120),
+            " ".repeat(300)
+        );
+        let console = Arc::new(Script::new(&[]));
+        let approver = Ask {
+            console: Arc::clone(&console),
+            input: Arc::new(Typed(Mutex::new(["t", "", "e"].map(str::to_owned).into()))),
+            pending: Arc::default(),
+        };
+        let decision = approver
+            .request_approval(ApprovalRequest {
+                level: evren_policy::approval::ApprovalLevel::Write,
+                tool: "replace_memory",
+                target: "hafıza kaydı",
+                details: Some(&details),
+            })
+            .await
+            .unwrap();
+        assert_eq!(decision, Some(UserDecision::Approved));
+        let shown = console.shown();
+        let question = shown.rfind("Onaylıyor musun?").unwrap();
+        assert!(shown.find("SON-SATIR").unwrap() < question);
+        assert_eq!(shown.matches(&long).count(), 120);
+        // The padded line cannot wrap into one that looks like the question.
+        assert!(
+            folded(&details).lines().all(|line| {
+                line.chars().count() <= FOLD_COLUMNS + 4 || line.starts_with("│ ")
+            })
+        );
     }
 
     #[test]
