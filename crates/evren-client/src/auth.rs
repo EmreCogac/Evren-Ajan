@@ -1,5 +1,7 @@
 use std::{fmt, str::FromStr};
 
+use zeroize::Zeroize;
+
 const LLM_KEY_PREFIX: &str = "evren_llm_";
 const PLATFORM_KEY_PREFIX: &str = "evren_plt_";
 
@@ -43,6 +45,12 @@ impl ApiKey {
     /// Callers must never log, display, persist, or include this value in errors.
     pub fn expose_secret(&self) -> &str {
         &self.0
+    }
+}
+
+impl Drop for ApiKey {
+    fn drop(&mut self) {
+        self.0.zeroize();
     }
 }
 

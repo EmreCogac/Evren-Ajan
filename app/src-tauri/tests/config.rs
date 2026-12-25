@@ -10,6 +10,17 @@ const CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self'; \
                    connect-src ipc: http://ipc.localhost; base-uri 'none'; \
                    form-action 'none'; frame-ancestors 'none'";
 
+const COMMANDS: [&str; 8] = [
+    "app_info",
+    "status",
+    "key_save",
+    "key_delete",
+    "terms",
+    "terms_accept",
+    "models",
+    "quota",
+];
+
 fn read(path: &str) -> String {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(path);
     fs::read_to_string(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()))
@@ -110,6 +121,7 @@ fn the_single_window_is_created_by_the_guarded_code() {
         ".on_navigation(is_app_page)",
         "NewWindowResponse::Deny",
         ".on_download(",
+        "if open_windows(app).is_err()",
     ] {
         assert!(source.contains(guard), "{guard}");
     }
@@ -117,7 +129,7 @@ fn the_single_window_is_created_by_the_guarded_code() {
 }
 
 #[test]
-fn the_window_may_only_ask_for_app_info() {
+fn the_window_may_only_call_the_listed_commands() {
     assert_eq!(names_in("capabilities"), ["main.json"]);
     let capability = read_json("capabilities/main.json");
     assert_eq!(
@@ -126,8 +138,45 @@ fn the_window_may_only_ask_for_app_info() {
         "no `remote` or `webviews`"
     );
     assert_eq!(capability["windows"], json!(["main"]));
-    assert_eq!(capability["permissions"], json!(["allow-app-info"]));
-    assert!(read("build.rs").contains(r#"commands(&["app_info"])"#));
+    let permissions: Vec<_> = COMMANDS
+        .iter()
+        .map(|command| format!("allow-{}", command.replace('_', "-")))
+        .collect();
+    assert_eq!(capability["permissions"], json!(permissions));
+
+    // The build script and the handler name exactly the same commands.
+    let names = |text: &str, open: &str| -> Vec<String> {
+        let list = text.split_once(open).expect(open).1;
+        let list = list.split_once(']').unwrap().0;
+        list.split(',')
+            .map(|name| name.trim().trim_matches('"').to_owned())
+            .filter(|name| !name.is_empty())
+            .collect()
+    };
+    let build = read("build.rs");
+    let source = read("src/lib.rs");
+    assert_eq!(names(&build, "commands(&["), COMMANDS);
+    assert_eq!(names(&source, "generate_handler!["), COMMANDS);
+    assert_eq!(source.matches("#[tauri::command]").count(), COMMANDS.len());
+    assert_eq!(source.matches("generate_handler!").count(), 1);
+}
+
+#[test]
+fn no_command_takes_a_url_a_path_or_a_host() {
+    let source = read("src/lib.rs").replace('\r', "");
+    for command in source.split("#[tauri::command]").skip(1) {
+        let signature = command.split_once('{').unwrap().0;
+        let parameters = signature.split_once('(').unwrap().1;
+        let parameters = parameters.split_once(')').unwrap().0;
+        // The only type with a comma of its own.
+        let others = parameters.replace("bridge: State<'_, Bridge>", "");
+        for parameter in others.split(',').map(str::trim) {
+            assert!(
+                ["", "key: String", "version: u64"].contains(&parameter),
+                "{parameter}"
+            );
+        }
+    }
 }
 
 #[test]
@@ -160,7 +209,19 @@ fn rust_dependencies_are_the_expected_ones() {
     }
     assert_eq!(
         dependencies,
-        ["serde", "tauri", "tauri-build", "serde_json"]
+        [
+            "evren-client",
+            "evren-policy",
+            "rfd",
+            "serde",
+            "tauri",
+            "zeroize",
+            "tauri-build",
+            "evren-client",
+            "serde_json",
+            "tokio",
+            "wiremock"
+        ]
     );
     // No `devtools` feature, no `dynamic-acl`, no tray, no protocol extras.
     let features = r#"tauri = { version = "2.13", default-features = false, features = [

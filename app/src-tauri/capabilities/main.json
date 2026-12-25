@@ -1,6 +1,15 @@
 {
   "identifier": "main",
-  "description": "The only window may ask for the application version and nothing else.",
+  "description": "The only window may call the listed commands of the app and nothing else.",
   "windows": ["main"],
-  "permissions": ["allow-app-info"]
+  "permissions": [
+    "allow-app-info",
+    "allow-status",
+    "allow-key-save",
+    "allow-key-delete",
+    "allow-terms",
+    "allow-terms-accept",
+    "allow-models",
+    "allow-quota"
+  ]
 }
