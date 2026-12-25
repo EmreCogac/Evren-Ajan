@@ -29,6 +29,8 @@ const AMBIGUOUS_TEXT: &str = "Değiştirilecek metin dosyada birden fazla yerde 
 const CONTROL_CHARACTERS: &str =
     "Yeni metinde görünmeyen denetim karakterleri olduğu için dosya yazılmadı.";
 const UNENCODABLE: &str = "Yeni metin dosyanın karakter kodlamasıyla kaydedilemiyor.";
+const CHANGED_WHILE_ASKING: &str =
+    "Onay beklenirken dosyanın durumu değiştiği için yazılmadı. İşlemi yeniden dene.";
 
 impl From<SnapshotError> for ToolError {
     fn from(error: SnapshotError) -> Self {
@@ -49,12 +51,25 @@ impl From<SnapshotError> for ToolError {
 pub struct WriteContext {
     files: FileContext,
     snapshots: Arc<Mutex<Snapshots>>,
+    asked: Arc<Mutex<Option<Asked>>>,
+}
+
+/// The file an approval question described.
+struct Asked {
+    path: String,
+    /// What it held then (`Some(None)`: it did not exist), or `None` when it
+    /// could not be read.
+    old: Option<Option<Vec<u8>>>,
 }
 
 impl WriteContext {
     pub fn new(files: FileContext) -> Self {
         let snapshots = Arc::new(Mutex::new(Snapshots::new(files.workspace().clone())));
-        Self { files, snapshots }
+        Self {
+            files,
+            snapshots,
+            asked: Arc::default(),
+        }
     }
 
     /// Takes back the newest change. Returns the path, or `None` when there is
@@ -99,14 +114,28 @@ impl WriteContext {
     /// The size of the existing file (`None` when the call creates one) and of
     /// the file after the call, for the approval question. `None` when the
     /// call would not write anything.
+    ///
+    /// The next write is refused if the file is no longer as described here.
     pub fn size_change(&self, tool: &str, arguments: &Value) -> Option<(Option<usize>, usize)> {
         let planned = match tool {
             "write_file" => self.planned_write(arguments),
             "edit_file" => self.planned_edit(arguments),
             _ => return None,
-        }
-        .ok()?;
-        Some((planned.old, planned.bytes.len()))
+        };
+        let path = match &planned {
+            Ok(planned) => Some(planned.target.relative().to_owned()),
+            Err(_) => self.target_of(arguments).ok(),
+        };
+        let planned = planned.ok();
+        *self.asked() = path.map(|path| Asked {
+            path,
+            old: planned.as_ref().map(|planned| planned.old.clone()),
+        });
+        planned.map(|planned| (planned.old.map(|old| old.len()), planned.bytes.len()))
+    }
+
+    fn asked(&self) -> std::sync::MutexGuard<'_, Option<Asked>> {
+        self.asked.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     fn planned_write(&self, arguments: &Value) -> Result<Planned, ToolError> {
@@ -121,7 +150,7 @@ impl WriteContext {
             let bytes = decode(&old)?
                 .encode(content)
                 .map_err(|error| ToolError::Refused(refusal(error)))?;
-            (Some(old.len()), bytes)
+            (Some(old), bytes)
         } else if has_disallowed_controls(content) {
             return Err(ToolError::Refused(CONTROL_CHARACTERS));
         } else {
@@ -169,9 +198,10 @@ impl WriteContext {
         let encoded = decoded
             .encode(&edited)
             .map_err(|error| ToolError::Refused(refusal(error)))?;
+        drop(decoded);
         Ok(Planned {
             target,
-            old: Some(bytes.len()),
+            old: Some(bytes),
             bytes: encoded,
         })
     }
@@ -203,6 +233,12 @@ impl WriteContext {
     }
 
     fn save(&self, planned: &Planned) -> Result<(), ToolError> {
+        if let Some(asked) = self.asked().take()
+            && asked.path == planned.target.relative()
+            && asked.old.as_ref() != Some(&planned.old)
+        {
+            return Err(ToolError::Refused(CHANGED_WHILE_ASKING));
+        }
         Ok(self
             .lock()
             .write(planned.target.relative(), &planned.bytes)?)
@@ -212,7 +248,7 @@ impl WriteContext {
 /// A change worked out but not yet written.
 struct Planned {
     target: ResolvedPath,
-    old: Option<usize>,
+    old: Option<Vec<u8>>,
     bytes: Vec<u8>,
 }
 
@@ -486,6 +522,39 @@ mod tests {
         sandbox.write("b.txt", b"&lt;think&gt; <think>");
         let arguments = json!({"path": "b.txt", "content": "&lt;think&gt;"});
         assert_eq!(WriteFile(context).restore(&arguments), arguments);
+    }
+
+    #[test]
+    fn a_file_that_changed_while_the_user_read_is_not_overwritten() {
+        let sandbox = Sandbox::new();
+        let context = WriteContext::new(sandbox.context.clone());
+        let arguments = json!({"path": "a.txt", "content": "ajan"});
+        let tool = WriteFile(context.clone());
+        let changed = Err(ToolError::Refused(CHANGED_WHILE_ASKING));
+
+        // Offered as a new file, but one appears.
+        assert_eq!(
+            context.size_change("write_file", &arguments),
+            Some((None, 4))
+        );
+        sandbox.write("a.txt", b"kullanici");
+        assert_eq!(tool.run(&arguments), changed);
+
+        // Offered as a replacement of other content.
+        context.size_change("write_file", &arguments);
+        sandbox.write("a.txt", b"yine degisti");
+        assert_eq!(tool.run(&arguments), changed);
+
+        // Could not be read when asked, readable afterwards.
+        sandbox.write("a.txt", &[0]);
+        assert_eq!(context.size_change("write_file", &arguments), None);
+        sandbox.write("a.txt", b"metin");
+        assert_eq!(tool.run(&arguments), changed);
+        assert_eq!(fs::read(sandbox.path("a.txt")).unwrap(), b"metin");
+
+        context.size_change("write_file", &arguments);
+        tool.run(&arguments).unwrap();
+        assert_eq!(fs::read(sandbox.path("a.txt")).unwrap(), b"ajan");
     }
 
     #[test]

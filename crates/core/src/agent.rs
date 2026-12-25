@@ -222,6 +222,7 @@ impl<M: ChatModel, A: Approver + Sync> Agent<M, A> {
             observer.on_event(AgentEvent::History(&self.messages[1..]));
             for call in &answer.tool_calls {
                 let content = if turn == self.max_turns {
+                    self.registry.record_refused(&call.name);
                     NOT_RUN.to_owned()
                 } else {
                     self.run_tool(call, observer).await
@@ -540,5 +541,7 @@ mod tests {
         assert_eq!(results.len(), 3);
         assert_eq!(results[0], "Hata: İstenen araç bulunamadı.");
         assert_eq!(results[2], NOT_RUN);
+        // The call that was not run is on record too.
+        assert_eq!(sandbox.audit_text().matches("\"refused\"").count(), 3);
     }
 }

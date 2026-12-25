@@ -79,36 +79,51 @@ impl RegisteredTool {
 /// Make a caller-supplied target safe to show in an approval prompt: line
 /// breaks and other whitespace become single spaces, hidden and
 /// bidirectional characters are spelled out as `<U+202E>`, and the text is cut
-/// to `MAX_TARGET_CHARS`. `None` if nothing visible remains.
+/// to `MAX_TARGET_CHARS` in the middle, so that the file name at the end stays.
+/// `None` if nothing visible remains.
 fn clean_target(target: &str) -> Option<String> {
-    let mut cleaned = String::new();
-    let mut chars = 0;
+    // Each piece is one character as it will be shown, never cut apart.
+    let mut pieces: Vec<String> = Vec::new();
     let mut pending_space = false;
     let mut visible = false;
     for c in target.chars() {
         if c.is_whitespace() {
-            pending_space = !cleaned.is_empty();
+            pending_space = !pieces.is_empty();
             continue;
         }
-        let piece = if is_hidden(c) {
+        if std::mem::take(&mut pending_space) {
+            pieces.push(" ".to_owned());
+        }
+        pieces.push(if is_hidden(c) {
             format!("<U+{:04X}>", u32::from(c))
         } else {
             visible = true;
             c.to_string()
-        };
-        let needed = chars + usize::from(pending_space);
-        if needed + piece.chars().count() > MAX_TARGET_CHARS {
-            cleaned.push('…');
-            break;
-        }
-        if pending_space {
-            cleaned.push(' ');
-            pending_space = false;
-        }
-        cleaned.push_str(&piece);
-        chars = needed + piece.chars().count();
+        });
     }
-    visible.then_some(cleaned)
+    if !visible {
+        return None;
+    }
+    if pieces.iter().map(|p| p.chars().count()).sum::<usize>() <= MAX_TARGET_CHARS {
+        return Some(pieces.concat());
+    }
+    let fitting = |pieces: &mut dyn Iterator<Item = &String>, mut room: usize| {
+        pieces
+            .take_while(|piece| {
+                let length = piece.chars().count();
+                let fits = length <= room;
+                room = if fits { room - length } else { 0 };
+                fits
+            })
+            .count()
+    };
+    let head = fitting(&mut pieces.iter(), MAX_TARGET_CHARS / 2);
+    let tail = fitting(&mut pieces.iter().rev(), MAX_TARGET_CHARS / 2);
+    Some(format!(
+        "{}…{}",
+        pieces[..head].concat(),
+        pieces[pieces.len() - tail..].concat()
+    ))
 }
 
 /// Records how a call ended. A call dropped while it waits or runs (the user
@@ -365,6 +380,10 @@ mod tests {
             self.level
         }
 
+        fn audit_log(&self) -> Option<&AuditLog> {
+            None
+        }
+
         fn execute<'a>(&'a self, _arguments: &'a Value) -> ToolFuture<'a> {
             self.runs.fetch_add(1, Ordering::SeqCst);
             Box::pin(async { Ok(ToolOutput::new("ran")) })
@@ -454,6 +473,10 @@ mod tests {
             } else {
                 ApprovalLevel::Read
             }
+        }
+
+        fn audit_log(&self) -> Option<&AuditLog> {
+            None
         }
 
         fn execute<'a>(&'a self, _arguments: &'a Value) -> ToolFuture<'a> {
@@ -653,20 +676,18 @@ mod tests {
     }
 
     #[test]
-    fn long_targets_are_cut() {
-        let long = "ş".repeat(MAX_TARGET_CHARS + 50);
+    fn long_targets_are_cut_in_the_middle() {
+        let long = format!("{}/gercek-ad.txt", "ş".repeat(MAX_TARGET_CHARS + 50));
 
         let shown = clean_target(&long).unwrap();
 
         assert_eq!(shown.chars().count(), MAX_TARGET_CHARS + 1);
-        assert!(shown.ends_with('…'));
+        assert!(shown.contains('…') && shown.ends_with("/gercek-ad.txt"));
         let exact = "a".repeat(MAX_TARGET_CHARS);
         assert_eq!(clean_target(&exact).unwrap(), exact);
-        let spaced = format!("{} b", "a".repeat(MAX_TARGET_CHARS - 1));
-        assert_eq!(
-            clean_target(&spaced).unwrap(),
-            format!("{}…", "a".repeat(MAX_TARGET_CHARS - 1))
-        );
+        // A spelled out character is never cut apart.
+        let hidden = clean_target(&format!("a{}b", "\u{202E}".repeat(100))).unwrap();
+        assert_eq!(hidden.matches('<').count(), hidden.matches('>').count());
     }
 
     #[test]

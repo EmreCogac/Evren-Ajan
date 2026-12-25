@@ -39,6 +39,9 @@ use crate::console::{Console, Terminal, printable};
 
 const PAGE_LINES: usize = 30;
 const PAGE_CHARS: usize = 2000;
+/// Columns of file content per preview line, so an 80 column terminal never
+/// wraps one onto a line that lacks its mark.
+const FOLD_COLUMNS: usize = 76;
 /// What the audit log names when saved conversations are touched.
 const HISTORY_TARGET: &str = "kayıtlı sohbetler";
 const HELP: &str = "\
@@ -226,22 +229,50 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// Splits `text` into screenfuls. Joined together they are `text` again.
+/// Splits `text` into screenfuls at line ends. Joined together they are
+/// `text` again.
 fn pages(text: &str) -> Vec<String> {
     let mut pages = Vec::new();
     let mut page = String::new();
     let (mut lines, mut chars) = (0, 0);
-    for c in text.chars() {
-        if lines == PAGE_LINES || chars == PAGE_CHARS {
+    for line in text.split_inclusive('\n') {
+        let length = line.chars().count();
+        if lines > 0 && (lines == PAGE_LINES || chars + length > PAGE_CHARS) {
             pages.push(std::mem::take(&mut page));
             (lines, chars) = (0, 0);
         }
-        page.push(c);
-        chars += 1;
-        lines += usize::from(c == '\n');
+        page.push_str(line);
+        chars += length;
+        lines += 1;
     }
     pages.push(page);
     pages
+}
+
+/// Marks every line of file content, so that nothing in it can pass for a line
+/// of this program. `│` starts a line of the text, `┆` continues a long one.
+fn quoted(text: &str) -> String {
+    let text = printable(text);
+    let mut shown = String::with_capacity(text.len() + 8);
+    for line in text.split('\n') {
+        shown.push_str("\n│ ");
+        let mut columns = 0;
+        for c in line.chars() {
+            // Tabs and East Asian or emoji characters take more room.
+            let width = match c {
+                '\t' => 8,
+                '\u{1100}'.. => 2,
+                _ => 1,
+            };
+            if columns + width > FOLD_COLUMNS {
+                shown.push_str("\n┆ ");
+                columns = 0;
+            }
+            shown.push(c);
+            columns += width;
+        }
+    }
+    shown
 }
 
 /// Only a clear yes counts.
@@ -261,14 +292,12 @@ fn action_name(tool: &str) -> &str {
 
 /// Everything a write is about to put in the file, shown before the question.
 fn preview(writes: &WriteContext, tool: &str, arguments: &Value) -> Pending {
-    let text = |name: &str| arguments.get(name).and_then(Value::as_str).map(printable);
+    let text = |name: &str| arguments.get(name).and_then(Value::as_str).map(quoted);
     let body = match tool {
-        "write_file" => {
-            text("content").map(|content| format!("--- Yazılacak içerik ---\n{content}"))
-        }
+        "write_file" => text("content").map(|content| format!("--- Yazılacak içerik ---{content}")),
         "edit_file" => text("old_text")
             .zip(text("new_text"))
-            .map(|(old, new)| format!("--- Eski ---\n{old}\n--- Yeni ---\n{new}")),
+            .map(|(old, new)| format!("--- Eski ---{old}\n--- Yeni ---{new}")),
         _ => None,
     };
     let Some(body) = body else {
@@ -283,7 +312,7 @@ fn preview(writes: &WriteContext, tool: &str, arguments: &Value) -> Pending {
             Some(" (yeni dosya)"),
             format!("Yeni dosya oluşturulacak: {new} bayt.\n"),
         ),
-        None => (None, String::new()),
+        None => (Some(" (dosyanın şu anki durumu okunamadı)"), String::new()),
     };
     Pending {
         note,
@@ -412,9 +441,20 @@ async fn delete_history(
     let outcome = |outcome| {
         let _ = audit.record("delete_history", HISTORY_TARGET, outcome);
     };
+    console.say("Kayıtlı bütün sohbetler kalıcı olarak silinecek.");
+    // As before an approval: this Enter takes anything half typed.
     input.discard_pending();
-    console.show("Kayıtlı bütün sohbetler kalıcı olarak silinecek. Emin misin? [e/h]: ");
-    if !input.line().await.is_some_and(|answer| is_yes(&answer)) {
+    console.show("Onay sorusuna geçmek için Enter'a bas (vazgeçmek için h): ");
+    let go_on = input
+        .line()
+        .await
+        .is_some_and(|answer| !matches!(answer.as_str(), "h" | "H"));
+    let confirmed = go_on && {
+        input.discard_pending();
+        console.show("Emin misin? [e/h]: ");
+        input.line().await.is_some_and(|answer| is_yes(&answer))
+    };
+    if !confirmed {
         outcome(Outcome::Denied);
         console.say("Silinmedi.");
         return false;
@@ -777,7 +817,7 @@ mod tests {
         let (shown, server) = run(&sandbox, &["notu 85 yap", "", "e"]).await;
         assert_eq!(fs::read_to_string(&file).unwrap(), "Ali: 85\n");
         assert!(shown.contains("arac-modeli") && !shown.contains("metin-only"));
-        assert!(shown.contains("--- Yeni ---\n85"), "{shown}");
+        assert!(shown.contains("--- Yeni ---\n│ 85"), "{shown}");
         assert!(shown.contains("4321"));
         assert!(!shown.contains('\u{1b}'));
         let sent = server.received_requests().await.unwrap();
@@ -804,10 +844,16 @@ mod tests {
 
     #[tokio::test]
     async fn saved_conversations_are_deleted_only_after_a_clear_yes() {
-        for typed in [&["/sil", "h"][..], &["/sil", ""], &["/sil"]] {
+        for typed in [
+            &["/sil", "h"][..],
+            &["/sil", "", "h"],
+            &["/sil", "", ""],
+            &["/sil", "e"],
+            &["/sil"],
+        ] {
             let sandbox = Sandbox::new();
             let (shown, _server) = run(&sandbox, typed).await;
-            assert!(shown.contains("Emin misin?"), "{shown}");
+            assert!(shown.contains("kalıcı olarak silinecek"), "{shown}");
             assert!(shown.contains("Silinmedi."), "{shown}");
         }
     }
@@ -850,7 +896,7 @@ mod tests {
 
     #[test]
     fn pages_hold_all_of_the_text() {
-        let text = format!("{}{}", "satır\n".repeat(100), "a".repeat(5000));
+        let text = quoted(&format!("{}{}", "satır\n".repeat(100), "a".repeat(5000)));
         let shown = pages(&text);
         assert!(shown.len() > 3);
         assert_eq!(shown.concat(), text);
@@ -900,6 +946,34 @@ mod tests {
         assert_eq!(ask(&text, &["h"]).await.0, Some(UserDecision::Denied));
     }
 
+    #[test]
+    fn content_cannot_pass_for_a_line_of_the_program() {
+        let forged = format!(
+            "x\nYeni dosya oluşturulacak: 1 bayt.\r\n--- Yeni ---\r{}Onaylıyor musun? [e/h]: ",
+            " ".repeat(200)
+        );
+        let shown = quoted(&forged);
+        for line in shown.lines().skip(1) {
+            assert!(line.starts_with("│ ") || line.starts_with("┆ "), "{line:?}");
+            assert!(line.chars().count() <= FOLD_COLUMNS + 2, "{line:?}");
+        }
+        assert!(!shown.contains('\r'));
+        let unfolded = shown.replace("\n┆ ", "").replace("\n│ ", "\n");
+        assert_eq!(unfolded, format!("\n{}", printable(&forged)));
+    }
+
+    #[tokio::test]
+    async fn queued_lines_are_dropped_before_a_question() {
+        let (sender, lines) = tokio::sync::mpsc::unbounded_channel();
+        let input = StdinLines {
+            lines: tokio::sync::Mutex::new(lines),
+        };
+        sender.send("e".to_owned()).unwrap();
+        input.discard_pending();
+        sender.send("h".to_owned()).unwrap();
+        assert_eq!(input.line().await.as_deref(), Some("h"));
+    }
+
     #[tokio::test]
     async fn text_half_typed_before_the_question_is_not_a_yes() {
         // "e" was typed while the model answered; Enter now completes it.
@@ -944,6 +1018,8 @@ mod tests {
         fs::write(&file, "Ali: 70\n").unwrap();
         run(&sandbox, &["notu 85 yap", "", "h"]).await;
         run(&sandbox, &["notu 85 yap", "", "e", "/geri", "/sil", "h"]).await;
+        // "e" typed ahead of the question is not a yes.
+        run(&sandbox, &["/sil", "e", ""]).await;
         assert_eq!(
             audit_lines(&sandbox),
             [
@@ -953,6 +1029,8 @@ mod tests {
                 "edit_file not.txt done",
                 "undo not.txt requested",
                 "undo not.txt done",
+                "delete_history kayıtlı sohbetler requested",
+                "delete_history kayıtlı sohbetler denied",
                 "delete_history kayıtlı sohbetler requested",
                 "delete_history kayıtlı sohbetler denied",
             ]

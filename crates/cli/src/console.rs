@@ -115,6 +115,10 @@ pub(crate) mod testing {
             printable("x\ry\u{200B}\u{200F}\u{061C}"),
             "x<U+000D>y<U+200B><U+200F><U+061C>"
         );
+        assert_eq!(
+            printable("a\u{FE0F}\u{E0100}\u{E0041}"),
+            "a<U+FE0F><U+E0100><U+E0041>"
+        );
         let turkish = "Çağrı İşçi: öğüt, şüphe.\n\tSatır";
         assert_eq!(printable(turkish), turkish);
     }

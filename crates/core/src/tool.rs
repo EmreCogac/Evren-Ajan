@@ -67,10 +67,9 @@ pub trait Tool: Send + Sync {
         arguments.clone()
     }
 
-    /// Where calls to this tool are recorded.
-    fn audit_log(&self) -> Option<&AuditLog> {
-        None
-    }
+    /// Where calls to this tool are recorded. There is no default: a tool
+    /// must say so itself when it keeps no record, which only fakes should.
+    fn audit_log(&self) -> Option<&AuditLog>;
 
     fn execute<'a>(&'a self, arguments: &'a Value) -> ToolFuture<'a>;
 }
