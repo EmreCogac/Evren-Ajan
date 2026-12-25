@@ -58,18 +58,22 @@ impl WriteContext {
         Ok(self.lock().undo()?)
     }
 
-    fn lock(&self) -> std::sync::MutexGuard<'_, Snapshots> {
+    pub(crate) fn workspace(&self) -> &crate::paths::Workspace {
+        self.files.workspace()
+    }
+
+    pub(crate) fn lock(&self) -> std::sync::MutexGuard<'_, Snapshots> {
         self.snapshots
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn resolve(&self, input: &str) -> Result<ResolvedPath, ToolError> {
+    pub(crate) fn resolve(&self, input: &str) -> Result<ResolvedPath, ToolError> {
         Ok(self.files.workspace().resolve(input, Existence::MayBeNew)?)
     }
 
     /// The target of a call, recorded before anything is touched.
-    fn recorded(&self, tool: &str, input: &str) -> Result<ResolvedPath, ToolError> {
+    pub(crate) fn recorded(&self, tool: &str, input: &str) -> Result<ResolvedPath, ToolError> {
         match self.resolve(input) {
             Ok(target) => {
                 self.files.record(tool, target.relative())?;

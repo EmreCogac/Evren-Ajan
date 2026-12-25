@@ -1,0 +1,409 @@
+//! The client of the built-in office server, and the only MCP client there is.
+//!
+//! The server runs inside this program and is reached through function calls
+//! carrying MCP messages. No other server can be added: [`builtin_tools`]
+//! takes no address, command or configuration.
+//!
+//! Every server tool becomes an ordinary [`Tool`], so approval, the audit log
+//! and output limits apply as for built-in tools. Nothing the server says
+//! decides how much it may do: levels come from [`LEVELS`], and each call gets
+//! access to the one file the user was shown, writable only if its level is.
+
+use std::{
+    io::Read,
+    sync::{Arc, Mutex, MutexGuard, PoisonError},
+    thread,
+    time::Duration,
+};
+
+use evren_mcp_office::{
+    limits::{self, RunError},
+    server::{Failure, OfficeFiles, Server},
+};
+use evren_policy::approval::ApprovalLevel;
+use serde_json::{Value, json};
+use thiserror::Error;
+use tokio::sync::oneshot;
+
+use crate::{
+    message::ToolOutput,
+    paths::{Existence, FileAccess, PathError},
+    tool::{Tool, ToolError, ToolFuture},
+    tools::write::WriteContext,
+};
+
+/// The approval level of every office tool. A tool not listed here is refused.
+const LEVELS: &[(&str, ApprovalLevel)] = &[
+    ("excel_read", ApprovalLevel::Read),
+    ("excel_write_cells", ApprovalLevel::Write),
+    ("excel_add_column", ApprovalLevel::Write),
+    ("excel_set_formula", ApprovalLevel::Write),
+    ("excel_format", ApprovalLevel::Write),
+    ("excel_add_sheet", ApprovalLevel::Write),
+    ("excel_rename_sheet", ApprovalLevel::Write),
+    ("excel_delete_sheet", ApprovalLevel::Delete),
+    ("ods_read", ApprovalLevel::Read),
+    ("ods_write", ApprovalLevel::Write),
+    ("word_read", ApprovalLevel::Read),
+    ("word_create", ApprovalLevel::Write),
+    ("word_edit", ApprovalLevel::Write),
+    ("pdf_read", ApprovalLevel::Read),
+];
+
+const CALL_TIMEOUT: Duration = Duration::from_secs(60);
+const MAX_REPLY_BYTES: usize = 1024 * 1024;
+const MAX_PATH_CHARS: usize = 80;
+
+const BROKEN: &str = "Ofis aracı beklenmedik biçimde durdu ve işlemi tamamlayamadı.";
+const BAD_REPLY: &str = "Ofis aracından anlaşılır bir yanıt alınamadı.";
+const TOO_LARGE_REPLY: &str =
+    "Ofis aracının yanıtı çok büyük olduğu için alınmadı. Daha küçük bir bölüm iste.";
+const TOO_SLOW: &str = "Ofis işlemi çok uzun sürdüğü için durduruldu.";
+const BUSY: &str = "Önceki ofis işlemleri hâlâ sürüyor. Biraz bekle ya da programı yeniden başlat.";
+const CHANGED_THEN_FAILED: &str = "Ofis aracı dosyayı değiştirdikten sonra hata verdi. Dosyayı \
+                                   kontrol et; değişikliği /geri ile geri alabilirsin.";
+
+const OTHER_FILE: &str = "Bu işlem yalnızca onayda gösterilen dosyayla çalışabilir.";
+const READ_ONLY: &str = "Okuma işlemi dosyayı değiştiremez.";
+const ONE_WRITE: &str = "Bir işlem dosyayı yalnızca bir kez yazabilir.";
+const STOPPED: &str = "İşlem durdurulduğu için dosya değiştirilmedi.";
+const TOO_BIG_FILE: &str = "Dosya çok büyük olduğu için açılmadı.";
+const HAS_MACROS: &str = "Dosyada makro olduğu için üzerine yazılmadı. Makrosuz bir kopyayla \
+                          devam edebilirsin.";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+pub enum McpError {
+    #[error("Ofis araçları başlatılamadı.")]
+    Handshake,
+    #[error("Onay seviyesi tanımlanmamış bir ofis aracı olduğu için ofis araçları açılmadı.")]
+    UnlistedTool,
+}
+
+/// Carries one message to the server and returns its reply.
+type Transport = dyn Fn(&[u8], &mut dyn OfficeFiles) -> Option<Vec<u8>> + Send + Sync;
+
+/// The office tools of this program, ready to register. They share the undo
+/// history of `writes`.
+pub fn builtin_tools(writes: WriteContext) -> Result<Vec<Box<dyn Tool>>, McpError> {
+    let server = Server::builtin();
+    connect(
+        Arc::new(move |message, files| server.handle(message, files)),
+        writes,
+        LEVELS,
+        CALL_TIMEOUT,
+    )
+}
+
+fn connect(
+    transport: Arc<Transport>,
+    writes: WriteContext,
+    levels: &[(&str, ApprovalLevel)],
+    timeout: Duration,
+) -> Result<Vec<Box<dyn Tool>>, McpError> {
+    let link = Link { transport, timeout };
+    let ask = |method: &str, params: Value| {
+        link.ask(method, params, Box::new(NoFiles))
+            .map_err(|_| McpError::Handshake)
+    };
+    ask(
+        "initialize",
+        json!({
+            "protocolVersion": "2025-06-18",
+            "capabilities": {},
+            "clientInfo": { "name": "evren-ajan", "version": env!("CARGO_PKG_VERSION") },
+        }),
+    )?;
+    let listed = ask("tools/list", json!({}))?;
+    let listed = listed["tools"].as_array().ok_or(McpError::Handshake)?;
+
+    let mut tools: Vec<Box<dyn Tool>> = Vec::new();
+    for definition in listed {
+        let text = |key: &str| definition[key].as_str().ok_or(McpError::Handshake);
+        let name = text("name")?.to_owned();
+        let level = levels
+            .iter()
+            .find(|(listed, _)| *listed == name)
+            .map(|(_, level)| *level)
+            .ok_or(McpError::UnlistedTool)?;
+        tools.push(Box::new(OfficeProxy {
+            description: text("description")?.to_owned(),
+            parameters: definition["inputSchema"].clone(),
+            name,
+            level,
+            link: link.clone(),
+            writes: writes.clone(),
+        }));
+    }
+    Ok(tools)
+}
+
+#[derive(Clone)]
+struct Link {
+    transport: Arc<Transport>,
+    timeout: Duration,
+}
+
+impl Link {
+    /// Sends one request and returns its `result`. Blocks for at most the
+    /// timeout; a panic or a hang in the server ends here.
+    fn ask(
+        &self,
+        method: &str,
+        params: Value,
+        mut files: Box<dyn OfficeFiles + Send>,
+    ) -> Result<Value, &'static str> {
+        let request = json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params })
+            .to_string()
+            .into_bytes();
+        let transport = Arc::clone(&self.transport);
+        let reply = limits::run_bounded(self.timeout, move || transport(&request, files.as_mut()))
+            .map_err(|error| match error {
+                RunError::TimedOut => TOO_SLOW,
+                RunError::Busy => BUSY,
+                _ => BROKEN,
+            })?
+            .ok_or(BAD_REPLY)?;
+        if reply.len() > MAX_REPLY_BYTES {
+            return Err(TOO_LARGE_REPLY);
+        }
+        let mut reply: Value = serde_json::from_slice(&reply).map_err(|_| BAD_REPLY)?;
+        if reply["jsonrpc"] != "2.0" || reply["id"] != 1 {
+            return Err(BAD_REPLY);
+        }
+        match reply.get_mut("result") {
+            Some(result) if result.is_object() => Ok(result.take()),
+            _ => Err(BAD_REPLY),
+        }
+    }
+}
+
+/// The text of a tool result and whether it reports a failure.
+fn tool_text(result: &Value) -> Result<(String, bool), &'static str> {
+    let is_error = result["isError"].as_bool().ok_or(BAD_REPLY)?;
+    let parts = result["content"].as_array().ok_or(BAD_REPLY)?;
+    let mut text = String::new();
+    for part in parts {
+        text.push_str(part["text"].as_str().ok_or(BAD_REPLY)?);
+    }
+    Ok((text, is_error))
+}
+
+struct NoFiles;
+
+impl OfficeFiles for NoFiles {
+    fn read(&mut self, _path: &str) -> Result<Vec<u8>, Failure> {
+        Err(OTHER_FILE.into())
+    }
+
+    fn write(&mut self, _path: &str, _content: &[u8]) -> Result<(), Failure> {
+        Err(OTHER_FILE.into())
+    }
+}
+
+#[derive(Default)]
+struct CallState {
+    /// Nobody waits for the call any more; it must not change anything.
+    stopped: bool,
+    written: bool,
+}
+
+fn lock(state: &Mutex<CallState>) -> MutexGuard<'_, CallState> {
+    state.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// The workspace as one call sees it.
+struct CallFiles {
+    writes: WriteContext,
+    /// Workspace-relative path the user was shown.
+    target: String,
+    level: ApprovalLevel,
+    state: Arc<Mutex<CallState>>,
+}
+
+impl CallFiles {
+    fn check(&self, path: &str) -> Result<(), Failure> {
+        let resolved = self
+            .writes
+            .resolve(path)
+            .map_err(|error| Failure(error.to_string()))?;
+        if resolved.relative() == self.target {
+            Ok(())
+        } else {
+            Err(OTHER_FILE.into())
+        }
+    }
+
+    /// The content of the target, or `None` when there is no such file.
+    fn current(&self, limit: u64) -> Result<Option<Vec<u8>>, Failure> {
+        let failure = |error: PathError| Failure(error.to_string());
+        let workspace = self.writes.workspace();
+        let target = self
+            .writes
+            .resolve(&self.target)
+            .map_err(|error| Failure(error.to_string()))?;
+        if !target.exists() {
+            return Ok(None);
+        }
+        let file = workspace
+            .open_file(&target, FileAccess::Read)
+            .map_err(failure)?;
+        let mut content = Vec::new();
+        file.take(limit + 1)
+            .read_to_end(&mut content)
+            .map_err(|error| failure(PathError::Io(error.kind())))?;
+        if content.len() as u64 > limit {
+            return Err(TOO_BIG_FILE.into());
+        }
+        Ok(Some(content))
+    }
+}
+
+impl OfficeFiles for CallFiles {
+    fn read(&mut self, path: &str) -> Result<Vec<u8>, Failure> {
+        self.check(path)?;
+        self.current(limits::Limits::default().max_file_bytes)?
+            .ok_or_else(|| Failure(PathError::NotFound.to_string()))
+    }
+
+    fn write(&mut self, path: &str, content: &[u8]) -> Result<(), Failure> {
+        if !matches!(self.level, ApprovalLevel::Write | ApprovalLevel::Delete) {
+            return Err(READ_ONLY.into());
+        }
+        self.check(path)?;
+        // A file that is not a plain office document is never replaced.
+        if let Some(old) = self.current(limits::Limits::default().max_file_bytes)? {
+            let info = limits::inspect(&old).map_err(|error| Failure(error.to_string()))?;
+            if info.has_macros {
+                return Err(HAS_MACROS.into());
+            }
+        }
+        // Held during the write, so that a call cannot be given up halfway.
+        let mut state = lock(&self.state);
+        if state.stopped {
+            return Err(STOPPED.into());
+        }
+        if state.written {
+            return Err(ONE_WRITE.into());
+        }
+        let result = self.writes.lock().write(&self.target, content);
+        state.written = result.is_ok();
+        result.map_err(|error| Failure(error.to_string()))
+    }
+}
+
+/// Stops the call's writing when the caller goes away, also by cancellation.
+struct StopOnDrop(Arc<Mutex<CallState>>);
+
+impl Drop for StopOnDrop {
+    fn drop(&mut self) {
+        lock(&self.0).stopped = true;
+    }
+}
+
+struct OfficeProxy {
+    name: String,
+    description: String,
+    parameters: Value,
+    level: ApprovalLevel,
+    link: Link,
+    writes: WriteContext,
+}
+
+fn path_argument(arguments: &Value) -> Result<&str, ToolError> {
+    arguments
+        .get("path")
+        .and_then(Value::as_str)
+        .ok_or(ToolError::InvalidArguments)
+}
+
+/// Keeps the end of a long path, so the file name and the summary both fit in
+/// the prompt.
+fn short_path(path: &str) -> String {
+    let count = path.chars().count();
+    if count <= MAX_PATH_CHARS {
+        return path.to_owned();
+    }
+    let tail: String = path.chars().skip(count - MAX_PATH_CHARS).collect();
+    format!("…{tail}")
+}
+
+impl OfficeProxy {
+    async fn run(&self, arguments: &Value) -> Result<ToolOutput, ToolError> {
+        let input = path_argument(arguments)?;
+        let target = self.writes.recorded(&self.name, input)?;
+        let state = Arc::new(Mutex::new(CallState::default()));
+        let guard = StopOnDrop(Arc::clone(&state));
+        let files = CallFiles {
+            writes: self.writes.clone(),
+            target: target.relative().to_owned(),
+            level: self.level,
+            state: Arc::clone(&state),
+        };
+
+        let link = self.link.clone();
+        let params = json!({ "name": self.name, "arguments": arguments });
+        let (sender, receiver) = oneshot::channel();
+        // Parsing is slow and blocking, so it stays off the async runtime.
+        thread::Builder::new()
+            .spawn(move || {
+                let _ = sender.send(link.ask("tools/call", params, Box::new(files)));
+            })
+            .map_err(|_| ToolError::ExecutionFailed)?;
+        let outcome = receiver.await.unwrap_or(Err(BROKEN));
+        drop(guard);
+
+        let written = lock(&state).written;
+        match outcome.and_then(|result| tool_text(&result)) {
+            Ok((text, false)) => Ok(ToolOutput::new(text)),
+            _ if written => Err(ToolError::Refused(CHANGED_THEN_FAILED)),
+            // The server's own words, so that the model can correct the call.
+            Ok((text, true)) => Ok(ToolOutput::new(format!("Hata: {text}"))),
+            Err(message) => Err(ToolError::Refused(message)),
+        }
+    }
+}
+
+impl Tool for OfficeProxy {
+    fn name(&self) -> &str {
+        &self.name
+    }
+
+    fn description(&self) -> &str {
+        &self.description
+    }
+
+    fn parameters(&self) -> Value {
+        self.parameters.clone()
+    }
+
+    fn approval_level(&self) -> ApprovalLevel {
+        self.level
+    }
+
+    /// The file and, for a change, what will happen to it. A change that
+    /// cannot be described is not offered for approval.
+    fn target(&self, arguments: &Value) -> Result<String, ToolError> {
+        let resolved = self.writes.resolve(path_argument(arguments)?)?;
+        let path = short_path(resolved.relative());
+        if self.level == ApprovalLevel::Read {
+            return Ok(path);
+        }
+        let params = json!({ "name": self.name, "arguments": arguments });
+        let summary = self
+            .link
+            .ask("evren/summary", params, Box::new(NoFiles))
+            .and_then(|result| tool_text(&result))
+            .map_err(ToolError::Refused)?;
+        match summary {
+            (summary, false) if !summary.trim().is_empty() => Ok(format!("{path} — {summary}")),
+            _ => Err(ToolError::InvalidArguments),
+        }
+    }
+
+    fn execute<'a>(&'a self, arguments: &'a Value) -> ToolFuture<'a> {
+        Box::pin(self.run(arguments))
+    }
+}
+
+#[cfg(test)]
+mod tests;

@@ -490,6 +490,7 @@ dependencies = [
  "chacha20poly1305",
  "encoding_rs",
  "evren-client",
+ "evren-mcp-office",
  "evren-policy",
  "getrandom 0.4.3",
  "rustix",
@@ -514,6 +515,7 @@ name = "evren-mcp-office"
 version = "0.1.0"
 dependencies = [
  "flate2",
+ "serde_json",
  "thiserror",
  "zip",
 ]

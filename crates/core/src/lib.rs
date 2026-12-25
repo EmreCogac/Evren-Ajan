@@ -3,6 +3,7 @@ pub mod canonical;
 pub mod context;
 pub mod evren;
 pub mod history;
+pub mod mcp;
 pub mod message;
 pub mod output;
 pub mod paths;
