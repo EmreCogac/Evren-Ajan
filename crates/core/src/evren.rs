@@ -1,6 +1,9 @@
 //! [`ChatModel`] on top of the EVREN gateway.
 
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{
+    Arc,
+    atomic::{AtomicU64, Ordering},
+};
 
 use evren_client::{
     chat::{ChatMessage, ChatRequest, ChatToolCall},
@@ -19,15 +22,16 @@ const BAD_REQUEST: &str = "İstek hazırlanamadı. Lütfen tekrar deneyin.";
 const FILTERED: &str = "EVREN içerik kuralları nedeniyle yanıtı durdurdu.";
 
 pub struct EvrenModel {
-    client: EvrenClient,
+    client: Arc<EvrenClient>,
     model: String,
     remaining_tokens: AtomicU64,
 }
 
 impl EvrenModel {
-    pub fn new(client: EvrenClient, model: impl Into<String>) -> Self {
+    /// Takes a client or a shared one, which the `ocr` tool also uses.
+    pub fn new(client: impl Into<Arc<EvrenClient>>, model: impl Into<String>) -> Self {
         Self {
-            client,
+            client: client.into(),
             model: model.into(),
             remaining_tokens: AtomicU64::new(UNKNOWN_QUOTA),
         }
