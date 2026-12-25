@@ -51,6 +51,9 @@ impl SheetDoc {
                 let Node::Element(mut element) = node else {
                     continue;
                 };
+                if !element.is("row") {
+                    return Err(ExcelError::Corrupt);
+                }
                 row_number = element.number("r").unwrap_or(row_number + 1).min(MAX_ROW);
                 element.set("r", row_number.to_string());
                 let children = std::mem::take(&mut element.children);
@@ -77,7 +80,9 @@ impl SheetDoc {
                             {
                                 arrays.extend(range_of(f));
                             }
-                            row.cells.insert(col, cell);
+                            if row.cells.insert(col, cell).is_some() {
+                                return Err(ExcelError::Corrupt);
+                            }
                         }
                         other => row.element.children.push(other),
                     }
@@ -253,6 +258,7 @@ impl SheetDoc {
         own.set("max", col.to_string());
         own.set("width", width.to_string());
         own.set("customWidth", "1");
+        own.unset("hidden");
         match found {
             Some(at) => {
                 let (min, max) = bounds(&entries[at]);
@@ -281,10 +287,12 @@ impl SheetDoc {
         cols.children = entries.into_iter().map(Node::Element).collect();
     }
 
+    /// Whether the column has a width of its own and can be seen.
     pub fn has_width(&self, col: u32) -> bool {
         self.doc.root.child("cols").is_some_and(|cols| {
             cols.elements().any(|e| {
                 (e.number("min").unwrap_or(0)..=e.number("max").unwrap_or(0)).contains(&col)
+                    && !e.flag("hidden")
             })
         })
     }
