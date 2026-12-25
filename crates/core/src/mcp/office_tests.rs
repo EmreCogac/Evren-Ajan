@@ -75,9 +75,10 @@ impl Approver for Person {
 }
 
 struct Office {
-    sandbox: Sandbox,
     writes: WriteContext,
     registry: ToolRegistry,
+    // Dropped last: the folder cannot be removed while a tool holds it open.
+    sandbox: Sandbox,
 }
 
 fn office() -> Office {

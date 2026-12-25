@@ -115,9 +115,10 @@ fn server_transport() -> Arc<Transport> {
 }
 
 struct Setup {
-    sandbox: Sandbox,
     writes: WriteContext,
     registry: ToolRegistry,
+    // Dropped last: the folder cannot be removed while a tool holds it open.
+    sandbox: Sandbox,
 }
 
 fn setup_with(transport: Arc<Transport>, timeout: Duration) -> Setup {
