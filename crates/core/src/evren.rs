@@ -37,6 +37,11 @@ impl EvrenModel {
         }
     }
 
+    /// Asks another model from the next request on.
+    pub fn set_model_id(&mut self, model: impl Into<String>) {
+        self.model = model.into();
+    }
+
     pub fn model_id(&self) -> &str {
         &self.model
     }

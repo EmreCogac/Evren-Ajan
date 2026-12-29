@@ -102,6 +102,11 @@ pub enum EvrenError {
     #[error("could not connect to EVREN")]
     Connection,
 
+    /// The corporate proxy answered `407`: its user name and password are
+    /// missing or wrong. EVREN was never reached.
+    #[error("proxy authentication required")]
+    ProxyAuthRequired,
+
     /// The administrator's settings cannot be used, so nothing connects.
     #[error("machine policy unusable")]
     Policy(evren_policy::config::AdminPolicyError),

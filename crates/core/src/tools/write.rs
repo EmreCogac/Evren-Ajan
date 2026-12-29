@@ -19,8 +19,12 @@ use crate::{
     paths::{Existence, FileAccess, ResolvedPath},
     snapshot::{SnapshotError, Snapshots},
     text::{TextError, has_disallowed_controls},
-    tool::{Tool, ToolError, ToolFuture},
+    tool::{Rejection, Tool, ToolError, ToolFuture},
+    tools::memory::quoted,
 };
+
+/// How the approval details of a write that creates a file begin.
+pub const NEW_FILE: &str = "Yeni dosya oluşturulacak";
 
 const NOT_FOUND_TEXT: &str = "Değiştirilecek metin dosyada bulunamadı. Dosyayı yeniden okuyup \
                               metni birebir ver.";
@@ -57,9 +61,8 @@ pub struct WriteContext {
 /// The file an approval question described.
 struct Asked {
     path: String,
-    /// What it held then (`Some(None)`: it did not exist), or `None` when it
-    /// could not be read.
-    old: Option<Option<Vec<u8>>>,
+    /// What it held then, `None` when it did not exist.
+    old: Option<Vec<u8>>,
 }
 
 impl WriteContext {
@@ -119,27 +122,30 @@ impl WriteContext {
         Ok(target.relative().to_owned())
     }
 
-    /// The size of the existing file (`None` when the call creates one) and of
-    /// the file after the call, for the approval question. `None` when the
-    /// call would not write anything.
-    ///
-    /// The next write is refused if the file is no longer as described here.
-    pub fn size_change(&self, tool: &str, arguments: &Value) -> Option<(Option<usize>, usize)> {
-        let planned = match tool {
-            "write_file" => self.planned_write(arguments),
-            "edit_file" => self.planned_edit(arguments),
-            _ => return None,
+    /// The path of the change that [`Self::undo`] would take back.
+    pub fn newest(&self) -> Option<String> {
+        self.lock().newest().map(str::to_owned)
+    }
+
+    /// Says how big the file is and will be, for the approval question, and
+    /// remembers what it holds: the write that follows is refused if the file
+    /// is no longer as described. A call that cannot be worked out is not
+    /// offered for approval at all.
+    fn describe(&self, planned: Result<Planned, ToolError>) -> Result<String, ToolError> {
+        let planned = planned?;
+        let new = planned.bytes.len();
+        let size = match &planned.old {
+            Some(old) => format!(
+                "Var olan dosyanın üzerine yazılacak: {} bayt → {new} bayt.",
+                old.len()
+            ),
+            None => format!("{NEW_FILE}: {new} bayt."),
         };
-        let path = match &planned {
-            Ok(planned) => Some(planned.target.relative().to_owned()),
-            Err(_) => self.target_of(arguments).ok(),
-        };
-        let planned = planned.ok();
-        *self.asked() = path.map(|path| Asked {
-            path,
-            old: planned.as_ref().map(|planned| planned.old.clone()),
+        *self.asked() = Some(Asked {
+            path: planned.target.relative().to_owned(),
+            old: planned.old,
         });
-        planned.map(|planned| (planned.old.map(|old| old.len()), planned.bytes.len()))
+        Ok(size)
     }
 
     fn asked(&self) -> std::sync::MutexGuard<'_, Option<Asked>> {
@@ -243,7 +249,7 @@ impl WriteContext {
     fn save(&self, planned: &Planned) -> Result<(), ToolError> {
         if let Some(asked) = self.asked().take()
             && asked.path == planned.target.relative()
-            && asked.old.as_ref() != Some(&planned.old)
+            && asked.old != planned.old
         {
             return Err(ToolError::Refused(CHANGED_WHILE_ASKING));
         }
@@ -307,6 +313,14 @@ impl Tool for WriteFile {
         self.0.target_of(arguments)
     }
 
+    fn approval_details(&self, arguments: &Value) -> Result<Option<String>, Rejection> {
+        let size = self.0.describe(self.0.planned_write(arguments))?;
+        Ok(Some(format!(
+            "{size}\n--- Yazılacak içerik ---{}",
+            quoted(text_argument(arguments, "content")?)
+        )))
+    }
+
     fn restore(&self, arguments: &Value) -> Value {
         self.0.restore_tags(arguments, &["content"])
     }
@@ -358,6 +372,15 @@ impl Tool for EditFile {
 
     fn target(&self, arguments: &Value) -> Result<String, ToolError> {
         self.0.target_of(arguments)
+    }
+
+    fn approval_details(&self, arguments: &Value) -> Result<Option<String>, Rejection> {
+        let size = self.0.describe(self.0.planned_edit(arguments))?;
+        Ok(Some(format!(
+            "{size}\n--- Eski ---{}\n--- Yeni ---{}",
+            quoted(text_argument(arguments, "old_text")?),
+            quoted(text_argument(arguments, "new_text")?)
+        )))
     }
 
     fn restore(&self, arguments: &Value) -> Value {
@@ -541,26 +564,31 @@ mod tests {
         let changed = Err(ToolError::Refused(CHANGED_WHILE_ASKING));
 
         // Offered as a new file, but one appears.
-        assert_eq!(
-            context.size_change("write_file", &arguments),
-            Some((None, 4))
+        let asked = |tool: &WriteFile| tool.approval_details(&arguments);
+        let details = asked(&tool).unwrap().unwrap();
+        assert!(
+            details.starts_with("Yeni dosya oluşturulacak: 4 bayt.")
+                && details.ends_with("\n│ ajan"),
+            "{details}"
         );
         sandbox.write("a.txt", b"kullanici");
         assert_eq!(tool.run(&arguments), changed);
 
         // Offered as a replacement of other content.
-        context.size_change("write_file", &arguments);
+        let details = asked(&tool).unwrap().unwrap();
+        assert!(
+            details.contains("üzerine yazılacak: 9 bayt → 4 bayt"),
+            "{details}"
+        );
         sandbox.write("a.txt", b"yine degisti");
         assert_eq!(tool.run(&arguments), changed);
 
-        // Could not be read when asked, readable afterwards.
+        // A file that is not text is not even offered.
         sandbox.write("a.txt", &[0]);
-        assert_eq!(context.size_change("write_file", &arguments), None);
+        assert!(asked(&tool).is_err());
         sandbox.write("a.txt", b"metin");
-        assert_eq!(tool.run(&arguments), changed);
-        assert_eq!(fs::read(sandbox.path("a.txt")).unwrap(), b"metin");
 
-        context.size_change("write_file", &arguments);
+        asked(&tool).unwrap();
         tool.run(&arguments).unwrap();
         assert_eq!(fs::read(sandbox.path("a.txt")).unwrap(), b"ajan");
     }
