@@ -739,7 +739,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
 
 ### Kolay
 
-- [ ] **T6.1** — SBOM üretimi
+- [~] **T6.1** — SBOM üretimi — Ajan: claude-code/sonnet-5.6 · 2026-12-29
   - Yer: `.github/workflows/sbom.yml`
   - Bağımlı: T6.6
   - Bitti sayılır: Her sürüme SBOM ekleniyor; Rust ve arayüz bağımlılıkları dahil.
@@ -783,7 +783,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
 
 ### Orta
 
-- [ ] **T6.9** — Sigstore / cosign imzası ve SLSA provenance
+- [~] **T6.9** — Sigstore / cosign imzası ve SLSA provenance — Ajan: claude-code/sonnet-5.6 · 2026-12-29
   - Yer: `.github/workflows/release.yml`
   - Bağımlı: T6.7, T6.8
   - Bitti sayılır: İmza ve provenance belgelenen komutla doğrulanıyor; iş akışı en az yetkiyle.
