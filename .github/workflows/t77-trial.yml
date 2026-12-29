@@ -75,4 +75,10 @@ jobs:
           flatpak install --user -y --noninteractive flathub org.gnome.Calculator
           sudo snap install gnome-calculator
       - name: Try
-        run: dbus-run-session -- bash trial/sandboxes.sh
+        run: |
+          # Snap needs a systemd user session for its cgroup.
+          sudo loginctl enable-linger "$USER"
+          sleep 5
+          export XDG_RUNTIME_DIR=/run/user/$(id -u)
+          export DBUS_SESSION_BUS_ADDRESS=unix:path=$XDG_RUNTIME_DIR/bus
+          systemd-run --user --scope --quiet bash trial/sandboxes.sh

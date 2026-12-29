@@ -12,6 +12,8 @@ sleep 25
 tail -5 /tmp/fp.log
 $P apps
 $P dump | grep -E '^==|push button|button' | head -15
+echo "flatpak info seen through the proxy process:"
+for pr in $(pgrep -x xdg-dbus-proxy); do grep -E '^name=|^\[' /proc/$pr/root/.flatpak-info 2>&1 | head -4; done
 echo "processes:"; ps -eo pid,user,comm,args | grep -E 'xdg-dbus-proxy|gnome-calculator|bwrap' | grep -v grep | cut -c1-220
 flatpak kill org.gnome.Calculator
 sleep 3

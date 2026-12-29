@@ -120,7 +120,8 @@ async fn walk(c: &Connection, app: &Node, limit: usize) -> R<Vec<(usize, Node)>>
                 continue;
             }
         };
-        if depth < 30 {
+        let skip = std::env::var("PROBE_SKIP").unwrap_or_default();
+        if depth < 30 && !skip.split(',').any(|r| r == n.role) {
             let mut kids = children(c, &n).await.unwrap_or_default();
             // Long containers: keep the first few so that the rest of the window is still shown.
             if kids.len() > 40 {
@@ -174,7 +175,7 @@ async fn describe(c: &Connection, app: &Node, n: &Node) -> R<String> {
         let v = proxy!(ValueProxy, c, n);
         s += &format!(" value={:?}", v.current_value().await.ok());
     }
-    if has("Component") && matches!(n.role.as_str(), "frame" | "push button" | "button" | "dialog") {
+    if has("Component") && matches!(n.role.as_str(), "frame" | "push button" | "button" | "dialog" | "alert") {
         let k = proxy!(ComponentProxy, c, n);
         s += &format!(
             " screen={:?} window={:?}",
@@ -258,6 +259,62 @@ async fn run(args: &[String]) -> R<()> {
                     }
                 }
                 println!("== {} nodes in {:?}", nodes.len(), t.elapsed());
+            }
+        }
+        "fields" => {
+            for a in apps(&c).await? {
+                let id = identify(&c, &a.bus).await;
+                if !(a.name.contains(&args[1]) || id.contains(&args[1])) {
+                    continue;
+                }
+                for (_, n) in walk(&c, &a, 250).await? {
+                    let x = proxy!(AccessibleProxy, &c, n);
+                    let named = ["Ad", "Parola", "Parola2", "Acik parola"].contains(&n.name.as_str());
+                    if !named {
+                        continue;
+                    }
+                    println!("field {:?} role={:?}", n.name, n.role);
+                    println!("  states={:?}", x.get_state().await);
+                    println!("  attributes={:?}", x.get_attributes().await);
+                    let t = proxy!(TextProxy, &c, n);
+                    let count = t.character_count().await.unwrap_or(0);
+                    println!("  count={count}");
+                    println!("  GetText(0,-1)={:?}", t.get_text(0, -1).await.map(|v| short(&v)));
+                    println!("  GetText(0,count)={:?}", t.get_text(0, count).await.map(|v| short(&v)));
+                    println!("  CharacterAtOffset(0)={:?}", t.get_character_at_offset(0).await);
+                    println!("  StringAtOffset(0,word)={:?}", t.get_string_at_offset(0, 1).await);
+                    println!("  TextAtOffset(0,word)={:?}", t.get_text_at_offset(0, 1).await);
+                }
+            }
+        }
+        "count" => {
+            let n = find(&c, &args[1], &args[2], "*").await?;
+            let a = proxy!(AccessibleProxy, &c, n);
+            let t = Instant::now();
+            let declared = a.child_count().await;
+            println!("{} declares {declared:?} children ({:?})", n.role, t.elapsed());
+            let t = Instant::now();
+            println!("GetChildren returned {:?} in {:?}", a.get_children().await.map(|v| v.len()), t.elapsed());
+        }
+        "roles" => {
+            for a in apps(&c).await? {
+                let id = identify(&c, &a.bus).await;
+                if !(a.name.contains(&args[1]) || id.contains(&args[1])) {
+                    continue;
+                }
+                let t = Instant::now();
+                let nodes = walk(&c, &a, 1500).await?;
+                let mut paragraphs = 0;
+                for (_, n) in &nodes {
+                    if n.role == "paragraph" {
+                        paragraphs += 1;
+                        let x = proxy!(TextProxy, &c, n);
+                        if paragraphs <= 3 {
+                            println!("paragraph {:?}", x.get_text(0, -1).await.map(|v| short(&v)));
+                        }
+                    }
+                }
+                println!("{} nodes, {paragraphs} paragraphs, in {:?}", nodes.len(), t.elapsed());
             }
         }
         "press" => press(&c, &find(&c, &args[1], &args[2], &args[3]).await?).await?,

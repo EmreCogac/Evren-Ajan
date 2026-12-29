@@ -7,7 +7,7 @@ apt-get install -y -qq --no-install-recommends \
   at-spi2-core dbus dbus-daemon dbus-user-session xvfb xauth x11-xserver-utils xdotool xinput openbox \
   sway mutter wtype jq sudo procps python3 python3-gi gir1.2-gtk-3.0 gir1.2-gtk-4.0 \
   python3-pyqt6 qt6-wayland default-jdk libatk-wrapper-java libatk-wrapper-java-jni \
-  libreoffice-writer libreoffice-calc libreoffice-gtk3 gsettings-desktop-schemas fonts-dejavu-core \
+  libreoffice-writer libreoffice-calc libreoffice-gtk3 gsettings-desktop-schemas libglib2.0-bin fonts-dejavu-core \
   >/dev/null
 echo "## versions"
 dpkg-query -W -f '${Package} ${Version}\n' at-spi2-core libgtk-3-0* libgtk-4-1 python3-pyqt6 libreoffice-core mutter sway dbus

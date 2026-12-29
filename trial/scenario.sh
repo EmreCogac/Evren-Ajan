@@ -32,7 +32,7 @@ focused() {
   case $server in
   x11) echo "focused window: $(xdotool getactivewindow getwindowname 2>&1)";;
   sway) echo "focused window: $(swaymsg -t get_tree | jq -r '.. | objects | select(.focused == true) | .name')";;
-  mutter) echo "active frames: $($P dump 2>/dev/null | grep -E '^ *(frame|window|dialog) .* active' | cut -c1-60 | tr '\n' ';')";;
+  mutter) echo "active frames: $($P dump 2>/dev/null | grep -E '^ *(frame|window|dialog|filler|alert) .* active' | cut -c1-60 | tr '\n' ';')";;
   esac
 }
 declare -A PID
@@ -53,6 +53,7 @@ all_apps() {
 
 step "window manager log"; tail -3 $L/wm.log
 step "accessibility switched off (session default)"
+gsettings reset org.gnome.desktop.interface toolkit-accessibility
 gsettings get org.gnome.desktop.interface toolkit-accessibility
 all_apps
 p enable false
@@ -61,6 +62,7 @@ step "switched on while the programs already run"
 p enable true
 sleep 3
 p apps
+echo "saved user setting now: $(gsettings get org.gnome.desktop.interface toolkit-accessibility)"
 stopall
 
 step "switched on before the programs start; full trees"
@@ -69,6 +71,8 @@ p apps
 p dump gtk3app
 p dump gtk4app
 p dump qtapp
+step "what text fields give away"
+for app in gtk3app gtk4app qtapp; do echo "--- $app"; p fields $app; done
 
 for app in gtk3 gtk4 qt; do
   step "actions on $app"
@@ -85,14 +89,30 @@ done
 step "button removed from the window, old reference pressed"
 p stale gtk3app Gecici Kaldir; applog gtk3
 
-step "button that opens a modal box (gtk3)"
-time p press gtk3app '*' Kutu
-p dump gtk3app | grep -E 'dialog|alert|OK|Tamam|took|nodes|timed'
-p press gtk3app '*' OK; sleep 1; applog gtk3
-step "button that opens a modal box (qt)"
-time p press qtapp '*' Kutu
-p apps
+fresh() { stopall; all_apps; }
+step "modal box: opened through AT-SPI, blocking dialog.run()"
+fresh
+p press gtk3app '*' Kutu
+p dump gtk3app | grep -E 'dialog|alert|Onay|nodes|timed'
+applog gtk3
+step "modal box: same button, opened from the keyboard"
+fresh
+if [ $server != mutter ]; then
+  p focus gtk3app '*' Kutu; sleep 1
+  if [ $server = x11 ]; then xdotool windowactivate --sync $(xdotool search --name 'Deneme GTK3' | head -1) key Return; else wtype -k Return; fi
+  sleep 2; applog gtk3
+  p dump gtk3app | grep -E 'dialog|alert|Onay|nodes|timed'
+fi
+step "modal box: non-blocking dialog opened through AT-SPI"
+fresh
+p press gtk3app '*' Kutu2; sleep 1
+p dump gtk3app | grep -E 'dialog|alert|Onay|button "|nodes|timed'
+p press gtk3app '*' OK; p press gtk3app '*' Tamam; sleep 1; applog gtk3
+step "modal box (qt)"
+p press qtapp '*' Kutu
+p dump qtapp | grep -E 'dialog|alert|Onay|button "|nodes|timed'
 p press qtapp '*' OK; sleep 1; applog qt
+fresh
 
 step "stale coordinates and raw input"
 if [ $server = x11 ]; then
@@ -112,6 +132,7 @@ time p apps
 time PROBE_TIMEOUT=0 timeout 30 $P apps; echo "without a timeout: exit $?"
 kill -CONT ${PID[gtk3]}
 
+fresh
 step "hostile program: borrows another program's window and name"
 victim=$($P apps | grep -A1 'gtk3app' | awk '/window/{print $2, $3; exit}')
 echo "victim window: $victim"
@@ -158,26 +179,36 @@ if [ $server = x11 ]; then
   stopall
 fi
 
-step "LibreOffice Writer"
-cat > $L/belge.fodt <<'DOC'
-<?xml version="1.0" encoding="UTF-8"?>
-<office:document xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" office:version="1.2" office:mimetype="application/vnd.oasis.opendocument.text">
-<office:body><office:text><text:p>Birinci paragraf: deneme metni</text:p><text:p>Ikinci paragraf</text:p></office:text></office:body></office:document>
-DOC
+export PROBE_SKIP='menu bar,tool bar,status bar'
+step "LibreOffice Writer, 300 paragraphs"
+{
+  echo '<?xml version="1.0" encoding="UTF-8"?><office:document xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" office:version="1.2" office:mimetype="application/vnd.oasis.opendocument.text"><office:body><office:text>'
+  for i in $(seq 1 300); do echo "<text:p>Paragraf $i deneme metni</text:p>"; done
+  echo '</office:text></office:body></office:document>'
+} > $L/belge.fodt
 WAIT=15 start lo soffice --norestore --nologo -env:UserInstallation=file://$L/lo $L/belge.fodt
-p apps
-p dump soffice | head -90
-p dump soffice | grep -E 'paragraph|nodes|timed|Save|Kaydet' | head
-p settext soffice paragraph '*' x
+p roles soffice
+p dump soffice | grep -vE 'menu|separator' | head -30
+p settext soffice paragraph '*' 'Yeni metin'
+p roles soffice
 WAIT=1
 stopall
 pkill -f soffice.bin; sleep 3
 
 step "LibreOffice Calc (a sheet has about a billion cells)"
 printf 'ad,tutar\nAli,5\n' > $L/tablo.csv
-printf 'ad;tutar\n' > /dev/null
 WAIT=20 start calc soffice --norestore --nologo -env:UserInstallation=file://$L/lo2 --calc
-p dump soffice | grep -E 'table|children|nodes|timed|error' | head -20
+p count soffice table
+p dump soffice | grep -E 'table|children|nodes|timed|error|cell' | head -20
 ps -o rss=,comm= -C soffice.bin
 pkill -f soffice.bin
+unset PROBE_SKIP
+
+if [ $server = mutter ]; then
+  step "GNOME: can idle time be read, and does injected pointer motion reset it?"
+  idle() { gdbus call --session -d org.gnome.Mutter.IdleMonitor -o /org/gnome/Mutter/IdleMonitor/Core -m org.gnome.Mutter.IdleMonitor.GetIdletime 2>&1; }
+  echo "idle ms: $(idle)"; sleep 2; echo "idle ms: $(idle)"
+  python3 /tmp/a/move.py
+  echo "idle ms after injected motion: $(idle)"
+fi
 true

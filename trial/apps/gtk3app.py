@@ -46,6 +46,14 @@ def open_dialog(*_):
 
 opener = labelled("Kutu", Gtk.Button(label="Kutu"))
 opener.connect("clicked", open_dialog)
+def open_plain(*_):
+    d = Gtk.MessageDialog(transient_for=w, modal=True, buttons=Gtk.ButtonsType.OK, text="Onay kutusu 2")
+    d.connect("response", lambda *_: (log("dialog2 closed"), d.destroy()))
+    d.show()
+    log("dialog2 open")
+
+opener2 = labelled("Kutu2", Gtk.Button(label="Kutu2"))
+opener2.connect("clicked", open_plain)
 store = Gtk.ListStore(str)
 for i in range(1000):
     store.append([f"Kayit {i}"])
