@@ -530,7 +530,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T3.9, T3.15
   - Bitti sayılır: Son değişiklik hangi dosya olduğu gösterilerek tek tıkla geri alınıyor; testli.
 
-- [ ] **T3.22** — Kurum proxy'si için kullanıcı adı ve parola girişi
+- [~] **T3.22** — Kurum proxy'si için kullanıcı adı ve parola girişi — Ajan: claude-code/sonnet-5.6 · 2026-12-29
   - Yer: `app/src/`, `crates/policy/src/http.rs`, `crates/evren-client/src/client.rs`
   - Bağımlı: T3.13
   - Bitti sayılır: Kimlik doğrulama isteyen proxy'de bilgiler gizli alandan alınıyor, yalnızca anahtar zincirinde duruyor ve yalnızca `https` proxy'ye gidiyor; hata ayrı ve anlaşılır; testli.
@@ -752,17 +752,17 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T5.9
   - Bitti sayılır: Uyumsuz lisans ve bilinen açık CI'ı kırıyor.
 
-- [ ] **T6.6** — GitHub Actions ile sürüm derleme
+- [~] **T6.6** — GitHub Actions ile sürüm derleme — Ajan: claude-code/sonnet-5.6 · 2026-12-29
   - Yer: `.github/workflows/release.yml`
   - Bağımlı: T6.5
   - Bitti sayılır: Etiketle Windows ve Linux çıktıları üretiliyor; kamu derlemesi `open-providers` olmadan.
 
-- [ ] **T6.7** — Windows MSI paketi
+- [~] **T6.7** — Windows MSI paketi — Ajan: claude-code/sonnet-5.6 · 2026-12-29
   - Yer: `app/src-tauri/`
   - Bağımlı: T6.6
   - Bitti sayılır: Temiz Windows'ta kurulup kaldırılıyor; yönetici `policy.toml` dosyası korunuyor.
 
-- [ ] **T6.8** — Pardus / Debian `.deb` paketi
+- [~] **T6.8** — Pardus / Debian `.deb` paketi — Ajan: claude-code/sonnet-5.6 · 2026-12-29
   - Yer: `app/src-tauri/`
   - Bağımlı: T6.6
   - Bitti sayılır: Temiz Pardus'ta kurulup kaldırılıyor; anahtar zinciri çalışıyor.
@@ -826,7 +826,7 @@ Kullanıcı isteği (2026-12-25). Ekran görüntüsü modele **gönderilmez**; y
   - Bağımlı: T7.1, T7.3
   - Bitti sayılır: Yalnızca izinli uygulamanın penceresi okunuyor; ekran görüntüsü alınmıyor; şifre alanları hiç okunmuyor; çıktı sınırlı ve maskelemeden geçiyor; içerik talimat değil veri sayılıyor. Okuma ayrı, süre sınırlı ve öldürülebilen bir süreçte (takılan pencere programı bekletmiyor); çıktı eksik olabileceğini söylüyor; `docs/SCREEN_HELPER_TRIAL.md` önerilerine uyuyor; testli.
 
-- [ ] **T7.3** — Uygulama izin listesi, yasaklar ve yönetici kilidi
+- [~] **T7.3** — Uygulama izin listesi, yasaklar ve yönetici kilidi — Ajan: claude-code/sonnet-5.6 · 2026-12-29
   - Yer: `crates/policy/`
   - Bağımlı: T7.1, T2.24
   - Bitti sayılır: Varsayılan kapalı; uygulamayı yalnızca kullanıcı seçiyor; ilk sürümde tarayıcılar tümden (e-Devlet, banka ve giriş sayfaları güvenle ayırt edilemiyor), parola yöneticileri, sistem ayarları ve yönetici olarak çalışan pencereler her zaman yasak; uygulama pencere başlığıyla değil program yoluyla tanınıyor; yönetici kilidi kazanıyor; bozuk ayarda kapalı; testli.
