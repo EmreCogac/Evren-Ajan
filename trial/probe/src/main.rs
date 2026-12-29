@@ -142,6 +142,9 @@ async fn describe(c: &Connection, app: &Node, n: &Node) -> R<String> {
     let states = format!("{:?}", a.get_state().await?);
     let ifaces = format!("{:?}", a.get_interfaces().await?);
     let mut s = format!("{} {:?}", n.role, n.name);
+    if matches!(a.get_role().await, Ok(atspi::Role::PasswordText)) {
+        s += " [GetRole=PasswordText]";
+    }
     if n.bus != app.bus {
         s += &format!(" !!FOREIGN bus={}", n.bus);
     }
@@ -273,7 +276,7 @@ async fn run(args: &[String]) -> R<()> {
                     if !named {
                         continue;
                     }
-                    println!("field {:?} role={:?}", n.name, n.role);
+                    println!("field {:?} rolename={:?} GetRole={:?}", n.name, n.role, x.get_role().await);
                     println!("  states={:?}", x.get_state().await);
                     println!("  attributes={:?}", x.get_attributes().await);
                     let t = proxy!(TextProxy, &c, n);
@@ -282,7 +285,7 @@ async fn run(args: &[String]) -> R<()> {
                     println!("  GetText(0,-1)={:?}", t.get_text(0, -1).await.map(|v| short(&v)));
                     println!("  GetText(0,count)={:?}", t.get_text(0, count).await.map(|v| short(&v)));
                     println!("  CharacterAtOffset(0)={:?}", t.get_character_at_offset(0).await);
-                    println!("  StringAtOffset(0,word)={:?}", t.get_string_at_offset(0, 1).await);
+                    println!("  StringAtOffset(0,word)={:?}", t.get_string_at_offset(0, atspi::Granularity::Word).await);
                     println!("  TextAtOffset(0,word)={:?}", t.get_text_at_offset(0, 1).await);
                 }
             }
