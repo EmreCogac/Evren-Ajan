@@ -623,7 +623,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T4.7
   - Bitti sayılır: Özel nitelikli veri uyarısı var (bkz. Ö9). Yükleyici hatasız okuyor; örneklerde gerçek kişisel veri yok; belge resmi ürün izlenimi vermiyor.
 
-- [ ] **T4.13** — Hazır skill: beni tanı
+- [~] **T4.13** — Hazır skill: beni tanı — Ajan: opencode/glm-5.3 · 2026-12-29
   - Yer: `skills/beni-tani/SKILL.md`
   - Bağımlı: T4.7, T2.22
   - Bitti sayılır: Kısa sorularla görev, hitap ve yazım tercihlerini öğreniyor; her kayıt onaylı; sağlık, siyasi görüş gibi hassas bilgi sorulmuyor. Yükleyici hatasız okuyor; örneklerde gerçek kişisel veri yok.
