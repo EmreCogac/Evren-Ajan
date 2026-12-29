@@ -8,13 +8,16 @@ import { spell } from "./hidden.ts";
 
 export type VNode = { tag: string; attrs: Record<string, string>; children: (VNode | string)[] };
 export type Block = { node: VNode; line: number };
+/** Cells still to be drawn for the whole message; shared by nested blocks. */
+type Budget = { cells: number };
 
 const MAX_BLOCK_DEPTH = 8;
 const MAX_INLINE_DEPTH = 12;
 const MAX_COLUMNS = 64;
-// Cells of one table, header included. Every row gets one node per column, so
-// without a cap a 64-column table of thousands of lines grows far beyond its text.
-const MAX_TABLE_CELLS = 2000;
+// Table cells drawn for one message, header cells included. Every row gets one
+// node per column, so without a cap a 64-column table of thousands of lines
+// grows far beyond its text. Rows past the cap are shown as plain text.
+const MAX_TABLE_CELLS = 4000;
 const MAX_URL = 8000;
 
 const h = (tag: string, children: (VNode | string)[] = [], attrs: Record<string, string> = {}): VNode => ({
@@ -82,7 +85,11 @@ function startsBlock(lines: string[], i: number): boolean {
   return tableAt(lines, i) !== null;
 }
 
-export function parseBlocks(lines: string[], depth = 0): Block[] {
+export function parseBlocks(
+  lines: string[],
+  depth = 0,
+  budget: Budget = { cells: MAX_TABLE_CELLS },
+): Block[] {
   const blocks: Block[] = [];
   let i = 0;
   const push = (line: number, node: VNode) => blocks.push({ node, line });
@@ -132,12 +139,12 @@ export function parseBlocks(lines: string[], depth = 0): Block[] {
     if (depth < MAX_BLOCK_DEPTH && QUOTE.test(line)) {
       const inner: string[] = [];
       for (; i < lines.length && QUOTE.test(lines[i]); i++) inner.push(lines[i].replace(QUOTE, ""));
-      push(start, h("blockquote", parseBlocks(inner, depth + 1).map((block) => block.node)));
+      push(start, h("blockquote", parseBlocks(inner, depth + 1, budget).map((block) => block.node)));
       continue;
     }
 
     if (depth < MAX_BLOCK_DEPTH && ITEM.test(line)) {
-      const parsed = list(lines, i, depth);
+      const parsed = list(lines, i, depth, budget);
       push(start, parsed.node);
       i = parsed.next;
       continue;
@@ -160,13 +167,12 @@ export function parseBlocks(lines: string[], depth = 0): Block[] {
       const body: VNode[] = [];
       // Rows past the cell limit are kept as their own plain text, not dropped.
       const rest: string[] = [];
-      let cellCount = align.length;
+      budget.cells -= align.length;
       for (i += 2; i < lines.length && !isBlank(lines[i]) && lines[i].includes("|"); i++) {
-        if (cellCount + align.length > MAX_TABLE_CELLS) rest.push(lines[i]);
-        else {
+        if (budget.cells >= align.length) {
           body.push(row("td", lines[i]));
-          cellCount += align.length;
-        }
+          budget.cells -= align.length;
+        } else rest.push(lines[i]);
       }
       const table = h("table", [h("thead", [row("th", line)]), h("tbody", body)]);
       // A wide table scrolls by itself, also with the keyboard.
@@ -182,7 +188,12 @@ export function parseBlocks(lines: string[], depth = 0): Block[] {
   return blocks;
 }
 
-function list(lines: string[], from: number, depth: number): { node: VNode; next: number } {
+function list(
+  lines: string[],
+  from: number,
+  depth: number,
+  budget: Budget,
+): { node: VNode; next: number } {
   const first = ITEM.exec(lines[from])!;
   const ordered = /\d/.test(first[2]);
   const items: VNode[] = [];
@@ -221,7 +232,7 @@ function list(lines: string[], from: number, depth: number): { node: VNode; next
       else break;
       next++;
     }
-    const parsed = parseBlocks(own, depth + 1);
+    const parsed = parseBlocks(own, depth + 1, budget);
     if (gap && parsed.length > 1) loose = true;
     contents.push(parsed);
     i = next;

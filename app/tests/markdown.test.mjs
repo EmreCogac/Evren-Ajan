@@ -281,7 +281,10 @@ test("a table with too many cells is cut, and every line of it is still shown", 
 
   const blocks = parseBlocks(text.split("\n"));
   const nodes = blocks.reduce((sum, block) => sum + count(block.node), 0);
-  assert.ok(nodes < 2500, `${nodes} nodes`);
+  assert.ok(nodes < 4500, `${nodes} nodes`);
+  // The cap is for the whole message, so more tables do not add up without limit.
+  const many = parseBlocks([text, "", text, "", text].join("\n").split("\n"));
+  assert.ok(many.reduce((sum, block) => sum + count(block.node), 0) < 4500 + 3 * 64 + 10);
 
   const [scroll, rest] = blocks.map((block) => block.node);
   const drawn = scroll.children[0].children[1].children.length;
