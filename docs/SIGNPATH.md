@@ -21,7 +21,7 @@ Durum: **Karşılanıyor** = kanıtı var; **Karşılanmıyor** = eksik; **Bilin
 | 5 | İmzalanacak biçimde sürümlenmiş (released) | **Karşılanmıyor** | `gh release list` boş; `git tag` boş. Henüz sürüm yok. |
 | 6 | İşlevsellik indirme sayfasında veya mağaza girişinde belgeli | **Karşılanmıyor** | `README.md`: "Bugün çalıştırılabilir bir uygulama yoktur." İndirme sayfası yok. |
 | 7 | Ekip projenin kaynak deposunu yönetir; yalnızca kendi kaynaktan derlenen ikilileri imzalar | Karşılanıyor (büyük ölçüde) | Depo `EmreCogac/Evren-Ajan`, herkese açık. Yönetici yetkisi `EmreCogac`'ta. |
-| 8 | Derleme CI'dan doğrulanabilir biçimde yapılır | **Kısmen** | `.github/workflows/ci.yml` yalnızca fmt, clippy, test ve audit çalıştırır; sürüm derlemesi yok. `release.yml` yok (T6.10). |
+| 8 | Derleme CI'dan doğrulanabilir biçimde yapılır | **Kısmen** | `.github/workflows/release.yml` (T6.6) paketleri GitHub'da derler ve taslak sürüm hazırlar; imza adımı ve ilk sürüm henüz yok. |
 | 9 | Ekipteki tüm üyeler için çok faktörlü doğrulama (MFA) | Bilinemez | Ekipte iki hesap var: biri yönetici, biri yazma yetkili. MFA ayarı yalnızca GitHub hesap ayarlarında görülür. |
 | 10 | Roller tanımlı: Yazarlar, Gözden geçirenler, Onaylayanlar | **Karşılanmıyor** | Yazılı rol tanımı yok. Commit'lerin 355/356'sı tek kişiden. İkinci bir gözden geçiren/onaylayan gerekir veya sahip bunu açıkça yazmalı. |
 | 11 | Ana sayfada ve sürüm sayfasında "Code signing policy" bölümü, izin verilen cümle ile | **Karşılanmıyor** | `README.md` içinde bu bölüm yok. Taslak bölüm 3'te. |
@@ -48,7 +48,7 @@ Alanlar `<...>` ile işaretli. Bunları yalnızca sahip doldurur.
 > **Team roles:** Authors: `<names/GitHub logins>`; Reviewers: `<names>`; Approvers: `<names>`
 > **Privacy statement:** `<URL to privacy policy>`
 > **Code signing policy:** `<URL to the policy section>`
-> **Build:** GitHub Actions workflow `.github/workflows/release.yml` (to be added, task T6.10)
+> **Build:** GitHub Actions workflow `.github/workflows/release.yml`
 
 Türkçe anlamı:
 - Proje adı: Evren AI Ajan (gayriresmi).
@@ -58,7 +58,7 @@ Türkçe anlamı:
 - İletişim: `<ad>`, `<e-posta>`.
 - Roller: yazarlar, gözden geçirenler, onaylayanlar (bölüm 3'te tanımlı).
 - Gizlilik politikası ve imza politikasının bağlantıları.
-- Derleme: GitHub Actions, `release.yml` (T6.10 ile eklenecek).
+- Derleme: GitHub Actions, `release.yml` (T6.6).
 
 ## 3. Kod imzalama politikası — TASLAK
 
@@ -92,7 +92,7 @@ Türkçe anlamı:
 1. **Sahip:** Ekip rollerini yaz (bölüm 3). İkinci bir gözden geçiren/onaylayan kişi belirle; tek kişiyse bunu açıkça yaz.
 2. **Sahip:** GitHub hesaplarında ve SignPath'te MFA'yı aç (tüm ekip üyeleri için).
 3. **Sahip:** Gizlilik politikası yaz. Güvenli Mod ile EVREN'e giden verileri anlat (`docs/PLAN.md` ve `README.md` ilkelerine uygun).
-4. **Sahip + geliştirici:** İlk sürümü hazırla: `release.yml` (T6.10), indirme sayfası ve sürüm etiketi. Bu, koşul 5, 6 ve 8'i karşılar. T6.10, T6.4 ve T6.7'ye bağlıdır.
+4. **Sahip + geliştirici:** İlk sürümü hazırla: `release.yml` (T6.6, `docs/SURUM.md`), indirme sayfası ve sürüm etiketi. Bu, koşul 5, 6 ve 8'i karşılar.
 5. **Sahip:** İmza politikasını ana sayfaya ve sürüm sayfasına ekle (bölüm 3).
 6. **Sahip:** `https://signpath.org/apply` sayfasından başvuruyu kendisi gönder. Kaynaklarda başvuru adımları görünmedi; sayfadaki adımları oku.
 7. **Kabul edilirse:** SignPath projesini kur; ardından `release.yml` içine imza adımı eklenir (T6.10). Bu adımın SignPath belgesindeki ayrıntıları bu görevde açılıp doğrulanmadı.

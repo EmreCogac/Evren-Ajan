@@ -31,9 +31,31 @@
   "bundle": {
     "active": false,
     "icon": ["icons/icon.png", "icons/icon.ico"],
+    "publisher": "Evren Ajan gayriresmi projesi",
+    "homepage": "https://github.com/EmreCogac/Evren-Ajan",
+    "category": "Productivity",
+    "shortDescription": "Gayriresmi yapay zekâ ofis yardımcısı",
+    "longDescription": "Evren Ajan resmi bir ürün DEĞİLDİR: devletin, SSB'nin ya da EVREN platformunun\nürünü değildir. Excel, Word ve yazışma işlerinde yardım eden, açık kaynaklı ve\nücretsiz bir yapay zekâ yardımcısıdır.",
     "windows": {
+      "allowDowngrades": false,
       "webviewInstallMode": {
         "type": "skip"
+      },
+      "wix": {
+        "language": "tr-TR",
+        "template": "packaging/main.wxs",
+        "upgradeCode": "135cab38-a79d-4676-881e-760cccb7df2f"
+      }
+    },
+    "linux": {
+      "deb": {
+        "depends": [
+          "libdbus-1-3"
+        ],
+        "recommends": [
+          "gnome-keyring"
+        ],
+        "section": "utils"
       }
     }
   }

@@ -145,7 +145,7 @@ pub fn apply(bytes: &[u8], changes: &[Change]) -> Result<Written, ExcelError> {
     Ok(written)
 }
 
-fn check_text(text: &str) -> Result<String, ExcelError> {
+pub(super) fn check_text(text: &str) -> Result<String, ExcelError> {
     let text = text.replace("\r\n", "\n");
     if text.encode_utf16().count() > MAX_TEXT {
         return Err(Refused("Metin bir hücreye sığmayacak kadar uzun."));

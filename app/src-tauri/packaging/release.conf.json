@@ -1,0 +1,6 @@
+{
+  "productName": "Evren Ajan (gayriresmi)",
+  "bundle": {
+    "externalBin": ["packaging/bin/evren-ajan"]
+  }
+}
