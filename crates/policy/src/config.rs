@@ -216,6 +216,15 @@ impl PolicyConfig {
         Self::resolve(None, Err(AdminPolicyError::Invalid))
     }
 
+    /// Parse policy text with the machine trust rules, for documentation
+    /// tests. A `ca_file` path is checked against the machine location; no
+    /// file is opened here.
+    #[cfg(all(feature = "test-util", any(windows, target_os = "linux")))]
+    pub fn from_text_for_tests(contents: &str) -> Self {
+        let trust = Trust::machine();
+        Self::resolve(None, parse_admin_policy(contents, &trust).map(Some))
+    }
+
     /// Whether the screen helper may be used. Pass the user's saved choice,
     /// `None` if there is none.
     pub fn screen(&self, user_choice: Option<bool>) -> SwitchState {
@@ -371,6 +380,14 @@ impl NetworkConfig {
     #[cfg(test)]
     pub(crate) fn from_toml(contents: &str, trust: &Trust) -> Result<Self, AdminPolicyError> {
         Self::from_admin(parse_admin_policy(contents, trust).map(Some), trust)
+    }
+
+    /// Parse network settings from policy text with the machine trust rules,
+    /// for documentation tests. No file is opened here.
+    #[cfg(all(feature = "test-util", any(windows, target_os = "linux")))]
+    pub fn from_text_for_tests(contents: &str) -> Result<Self, AdminPolicyError> {
+        let trust = Trust::machine();
+        Self::from_admin(parse_admin_policy(contents, &trust).map(Some), &trust)
     }
 }
 

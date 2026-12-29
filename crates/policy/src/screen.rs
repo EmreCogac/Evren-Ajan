@@ -542,6 +542,13 @@ impl ScreenControl {
         }
     }
 
+    /// Program folders that are not on this computer, for tests of other crates.
+    #[cfg(feature = "test-util")]
+    pub fn with_folder_listing(mut self, list: fn(&str) -> Option<Vec<String>>) -> Self {
+        self.list_folder = list;
+        self
+    }
+
     pub fn state(&self) -> SwitchState {
         self.policy
             .screen(UserSettings::load(&self.data_dir).screen)

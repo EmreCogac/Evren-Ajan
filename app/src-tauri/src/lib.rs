@@ -3,12 +3,14 @@
 mod bridge;
 mod startup;
 
+use std::sync::Arc;
+
 use bridge::{
-    Bridge, CommandError, Dropped, Folder, KeyFound, ModelInfo, QuotaInfo, Record, SkillList,
-    SkillPreview, Status, Terms,
+    Bridge, ChatEnd, ChatEvent, ChatLine, CommandError, Dropped, Folder, HideAdded, HideList,
+    KeyFound, ModelInfo, QuotaInfo, Record, Sink, SkillList, SkillPreview, Status, Target, Terms,
 };
 use tauri::ipc::Channel;
-use tauri::webview::{DownloadEvent, NewWindowResponse};
+use tauri::webview::{DownloadEvent, NewWindowResponse, PageLoadEvent};
 use tauri::{App, Url, WebviewWindowBuilder};
 use tauri::{DragDropEvent, Manager, State, WebviewWindow, WindowEvent};
 use zeroize::Zeroizing;
@@ -69,6 +71,7 @@ async fn folder_pick(
     window: WebviewWindow,
     bridge: State<'_, Bridge>,
 ) -> Result<Option<Folder>, CommandError> {
+    bridge.may_change_folder()?;
     let picked = rfd::AsyncFileDialog::new()
         .set_parent(&window)
         .pick_folder()
@@ -178,6 +181,81 @@ async fn quota(bridge: State<'_, Bridge>) -> Result<QuotaInfo, CommandError> {
     bridge.quota().await
 }
 
+#[tauri::command]
+async fn model_set(bridge: State<'_, Bridge>, id: String) -> Result<(), CommandError> {
+    bridge.model_set(id)
+}
+
+#[tauri::command]
+async fn chat_new(bridge: State<'_, Bridge>) -> Result<(), CommandError> {
+    bridge.chat_new().await
+}
+
+#[tauri::command]
+async fn chat_send(
+    bridge: State<'_, Bridge>,
+    text: String,
+    channel: Channel<ChatEvent>,
+) -> Result<ChatEnd, CommandError> {
+    let sink: Sink = Arc::new(move |event| channel.send(event).is_ok());
+    bridge.chat_send(Zeroizing::new(text), sink).await
+}
+
+#[tauri::command]
+async fn chat_stop(bridge: State<'_, Bridge>) -> Result<Option<String>, CommandError> {
+    Ok(bridge.chat_stop().await)
+}
+
+#[tauri::command]
+async fn approval_answer(
+    bridge: State<'_, Bridge>,
+    id: u64,
+    allow: bool,
+) -> Result<(), CommandError> {
+    bridge.approval_answer(id, allow)
+}
+
+#[tauri::command]
+async fn undo_peek(bridge: State<'_, Bridge>) -> Result<Option<Target>, CommandError> {
+    Ok(bridge.undo_peek())
+}
+
+#[tauri::command]
+async fn undo(bridge: State<'_, Bridge>) -> Result<Target, CommandError> {
+    bridge.undo().await
+}
+
+#[tauri::command]
+async fn chat_keep(bridge: State<'_, Bridge>) -> Result<(), CommandError> {
+    bridge.chat_keep().await
+}
+
+#[tauri::command]
+async fn chat_continue(bridge: State<'_, Bridge>) -> Result<Vec<ChatLine>, CommandError> {
+    bridge.chat_continue().await
+}
+
+#[tauri::command]
+async fn chat_forget(bridge: State<'_, Bridge>) -> Result<(), CommandError> {
+    bridge.chat_forget().await
+}
+
+#[tauri::command]
+async fn hide_list(bridge: State<'_, Bridge>) -> Result<HideList, CommandError> {
+    Ok(bridge.hide_list())
+}
+
+#[tauri::command]
+async fn hide_add(bridge: State<'_, Bridge>, entry: String) -> Result<HideAdded, CommandError> {
+    bridge.hide_add(&Zeroizing::new(entry))
+}
+
+#[tauri::command]
+async fn hide_remove(bridge: State<'_, Bridge>, entry: String) -> Result<(), CommandError> {
+    bridge.hide_remove(&Zeroizing::new(entry));
+    Ok(())
+}
+
 /// The window may only ever show the bundled start page.
 fn is_app_page(url: &Url) -> bool {
     let (scheme, host) = if cfg!(windows) {
@@ -236,10 +314,43 @@ pub fn run() {
             terms,
             terms_accept,
             models,
-            quota
+            quota,
+            model_set,
+            chat_new,
+            chat_send,
+            chat_stop,
+            approval_answer,
+            undo_peek,
+            undo,
+            chat_keep,
+            chat_continue,
+            chat_forget,
+            hide_list,
+            hide_add,
+            hide_remove
         ])
+        // A page that was loaded again owns neither the run nor its questions.
+        .on_page_load(|webview, payload| {
+            if matches!(payload.event(), PageLoadEvent::Started)
+                && let Some(bridge) = webview.try_state::<Bridge>()
+            {
+                bridge.page_reset();
+            }
+        })
         // The paths of a drop stay in Rust; the page is only told about them.
         .on_window_event(|window, event| {
+            // Closing stops the run first, so a write ends whole or not at all.
+            if let WindowEvent::CloseRequested { api, .. } = event
+                && window.state::<Bridge>().is_working()
+            {
+                api.prevent_close();
+                let window = window.clone();
+                tauri::async_runtime::spawn(async move {
+                    window.state::<Bridge>().chat_stop().await;
+                    // Fails only when the window is already gone.
+                    let _ = window.destroy();
+                });
+            }
             if let WindowEvent::DragDrop(DragDropEvent::Drop { paths, .. }) = event {
                 let (app, paths) = (window.app_handle().clone(), paths.clone());
                 tauri::async_runtime::spawn_blocking(move || {

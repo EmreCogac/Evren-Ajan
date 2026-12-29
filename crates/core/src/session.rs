@@ -19,6 +19,7 @@ use std::{
 };
 
 use evren_client::{
+    chat::ChatError,
     client::EvrenClient,
     keystore::{HistoryKey, HistoryKeyStore, KeyStoreError},
 };
@@ -398,6 +399,38 @@ impl<A: Approver + Sync> AgentSession<A> {
         self.agent.model().inner().remaining_tokens()
     }
 
+    /// Why the model request of the latest run failed.
+    pub fn take_model_failure(&self) -> Option<ChatError> {
+        self.agent.model().inner().take_failure()
+    }
+
+    /// Takes over choices that were saved elsewhere, under the same rules as
+    /// [`Self::set_masking`] and [`Self::set_memory`]: more protection works at
+    /// once, less only from an empty or the next conversation.
+    pub async fn apply_settings(&mut self, settings: UserSettings) -> Result<(), SessionError> {
+        self.settings = settings;
+        if self.masking().enabled {
+            self.agent.model_mut().set_enabled(true);
+        }
+        if !self.memory().enabled {
+            self.drop_memory();
+        }
+        let differs = self.masking_active() != self.masking().enabled
+            || self.memory_active() != self.memory().enabled;
+        if differs && self.agent.history().is_empty() {
+            self.begin(Vec::new()).await?;
+        }
+        Ok(())
+    }
+
+    fn drop_memory(&mut self) {
+        self.agent.change_tools(|registry| {
+            registry.retain(|name| !name.ends_with(MEMORY_TOOL_SUFFIX));
+        });
+        self.agent.set_session_context(None);
+        self.memory_in_use = false;
+    }
+
     /// The names of the tools of this conversation.
     pub fn tool_names(&self) -> Vec<String> {
         self.agent.registry().names().map(str::to_owned).collect()
@@ -479,11 +512,14 @@ impl<A: Approver + Sync> AgentSession<A> {
     pub async fn resume_latest(&mut self) -> Result<usize, SessionError> {
         let (store, id, history) = audited(&self.audit, || {
             let store = self.history_store()?;
-            let Some(id) = self.newest(&store)? else {
-                return Err(SessionError::NoSavedChat);
-            };
-            let history = store.load(&id)?;
-            Ok((store, id, history))
+            for id in self.newest_first(&store)? {
+                let history = store.load(&id)?;
+                // Saving switched on before the first message leaves an empty one.
+                if !history.is_empty() {
+                    return Ok((store, id, history));
+                }
+            }
+            Err(SessionError::NoSavedChat)
         })?;
         let count = history.len();
         self.begin(history).await?;
@@ -510,13 +546,17 @@ impl<A: Approver + Sync> AgentSession<A> {
         )?)
     }
 
-    fn newest(&self, store: &HistoryStore) -> Result<Option<SessionId>, SessionError> {
+    fn newest_first(&self, store: &HistoryStore) -> Result<Vec<SessionId>, SessionError> {
         let folder = self.data_dir.join(HISTORY_DIR);
-        Ok(store.list()?.into_iter().max_by_key(|id| {
-            fs::metadata(folder.join(format!("session-{}.evh", id.as_str())))
-                .and_then(|metadata| metadata.modified())
-                .ok()
-        }))
+        let mut ids = store.list()?;
+        ids.sort_by_cached_key(|id| {
+            std::cmp::Reverse(
+                fs::metadata(folder.join(format!("session-{}.evh", id.as_str())))
+                    .and_then(|metadata| metadata.modified())
+                    .ok(),
+            )
+        });
+        Ok(ids)
     }
 
     /// Masking as the policy and the user's choice have it now. A change to
@@ -562,11 +602,7 @@ impl<A: Approver + Sync> AgentSession<A> {
         }
         self.save_choice("set_memory", on, |settings| settings.memory = Some(on))?;
         if !on {
-            self.agent.change_tools(|registry| {
-                registry.retain(|name| !name.ends_with(MEMORY_TOOL_SUFFIX));
-            });
-            self.agent.set_session_context(None);
-            self.memory_in_use = false;
+            self.drop_memory();
             return Ok(Applied::Now);
         }
         self.apply_if_empty(!self.memory_active()).await

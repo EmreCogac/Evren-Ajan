@@ -1,0 +1,530 @@
+//! The chat commands end to end, against a scripted fake EVREN.
+
+use std::collections::{HashMap, VecDeque};
+use std::fs;
+use std::time::Duration;
+
+use evren_client::keystore::{HistoryKey, KeyStoreError};
+use evren_core::history::KeyVault;
+use serde_json::{Value, json};
+use tokio::sync::mpsc::unbounded_channel;
+use wiremock::matchers::{method, path};
+use wiremock::{Mock, MockServer, Request, ResponseTemplate};
+
+use super::*;
+use crate::bridge::tests::{App, Folder, app};
+
+type Keys = Arc<Mutex<HashMap<String, [u8; 32]>>>;
+
+struct MemoryVault(Keys);
+
+impl KeyVault for MemoryVault {
+    fn load(&self, id: &str) -> Result<Option<HistoryKey>, KeyStoreError> {
+        Ok(lock(&self.0).get(id).copied().map(HistoryKey::from_bytes))
+    }
+
+    fn save(&self, id: &str, key: &HistoryKey) -> Result<(), KeyStoreError> {
+        lock(&self.0).insert(id.to_owned(), *key.expose_bytes());
+        Ok(())
+    }
+
+    fn delete(&self, id: &str) -> Result<(), KeyStoreError> {
+        lock(&self.0).remove(id);
+        Ok(())
+    }
+}
+
+/// The next answers of the gateway, in order. With none left it echoes the
+/// question, placeholders and all.
+type Script = Arc<Mutex<VecDeque<ResponseTemplate>>>;
+
+fn stream(delta: Value, finish: &str) -> ResponseTemplate {
+    let chunk = json!({"choices": [{"index": 0, "delta": delta, "finish_reason": null}]});
+    let end = json!({"choices": [{"index": 0, "delta": {}, "finish_reason": finish}]});
+    ResponseTemplate::new(200)
+        .insert_header("x-evren-daily-remaining-tokens", "4321")
+        .set_body_raw(
+            format!("data: {chunk}\n\ndata: {end}\n\ndata: [DONE]\n\n"),
+            "text/event-stream",
+        )
+}
+
+fn says(text: &str) -> ResponseTemplate {
+    stream(json!({ "content": text }), "stop")
+}
+
+fn calls(tool: &str, arguments: Value) -> ResponseTemplate {
+    let call = json!({"index": 0, "id": "call-1", "type": "function",
+        "function": {"name": tool, "arguments": arguments.to_string()}});
+    stream(json!({ "tool_calls": [call] }), "tool_calls")
+}
+
+fn writes(name: &str, content: &str) -> ResponseTemplate {
+    calls("write_file", json!({"path": name, "content": content}))
+}
+
+fn fails(status: u16, code: &str) -> ResponseTemplate {
+    ResponseTemplate::new(status)
+        .insert_header("retry-after", "1")
+        .set_body_json(json!({"error": {"code": code, "message": "gizli sunucu metni"}}))
+}
+
+struct Chatting {
+    app: App,
+    server: MockServer,
+    script: Script,
+    folder: Folder,
+}
+
+async fn chatting() -> Chatting {
+    let server = MockServer::start().await;
+    let script = Script::default();
+    Mock::given(method("GET"))
+        .and(path("/v1/models"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(json!({"data": [{"id": "m", "capabilities": {"tools": true}}]})),
+        )
+        .mount(&server)
+        .await;
+    let next = Arc::clone(&script);
+    Mock::given(method("POST"))
+        .and(path("/v1/chat/completions"))
+        .respond_with(move |request: &Request| {
+            lock(&next).pop_front().unwrap_or_else(|| {
+                let body: Value = serde_json::from_slice(&request.body).unwrap();
+                let question = body["messages"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .rev()
+                    .find(|message| message["role"] == "user")
+                    .and_then(|message| message["content"].as_str())
+                    .unwrap_or_default();
+                says(question)
+            })
+        })
+        .mount(&server)
+        .await;
+    let mut app = app(&server);
+    let keys = Keys::default();
+    app.bridge.host.vault =
+        Arc::new(move || Ok(Box::new(MemoryVault(Arc::clone(&keys))) as Box<dyn KeyVault>));
+    let folder = Folder::new();
+    fs::create_dir_all(&folder.0).unwrap();
+    app.bridge.folder_set(folder.0.clone()).await.unwrap();
+    Chatting {
+        app,
+        server,
+        script,
+        folder,
+    }
+}
+
+impl Chatting {
+    fn bridge(&self) -> &Bridge {
+        &self.app.bridge
+    }
+
+    fn plan(&self, answers: impl IntoIterator<Item = ResponseTemplate>) {
+        lock(&self.script).extend(answers);
+    }
+
+    /// Sends and lets `act` react to each message while the run goes on.
+    async fn send(
+        &self,
+        text: &str,
+        mut act: impl AsyncFnMut(&Bridge, &Value),
+    ) -> (Result<&'static str, CommandError>, Vec<Value>) {
+        let (sender, mut receiver) = unbounded_channel();
+        let sink: Sink =
+            Arc::new(move |event| sender.send(serde_json::to_value(event).unwrap()).is_ok());
+        let run = self
+            .bridge()
+            .chat_send(Zeroizing::new(text.to_owned()), sink);
+        tokio::pin!(run);
+        let mut events = Vec::new();
+        let result = loop {
+            tokio::select! {
+                biased;
+                Some(event) = receiver.recv() => {
+                    act(self.bridge(), &event).await;
+                    events.push(event);
+                }
+                result = &mut run => break result,
+            }
+        };
+        while let Ok(event) = receiver.try_recv() {
+            events.push(event);
+        }
+        (result.map(|end| end.ended), events)
+    }
+
+    async fn ask(&self, text: &str) -> (Result<&'static str, CommandError>, Vec<Value>) {
+        self.send(text, async |_, _| {}).await
+    }
+
+    async fn answer(
+        &self,
+        text: &str,
+        allow: bool,
+    ) -> (Result<&'static str, CommandError>, Vec<Value>) {
+        self.send(text, async |bridge, event| {
+            if event["type"] == "approval" {
+                bridge
+                    .approval_answer(event["id"].as_u64().unwrap(), allow)
+                    .unwrap();
+            }
+        })
+        .await
+    }
+
+    /// The bodies of every request for an answer.
+    async fn requests(&self) -> Vec<String> {
+        self.server
+            .received_requests()
+            .await
+            .unwrap()
+            .iter()
+            .filter(|request| request.url.path() == "/v1/chat/completions")
+            .map(|request| String::from_utf8_lossy(&request.body).into_owned())
+            .collect()
+    }
+
+    fn file(&self, name: &str) -> Option<String> {
+        fs::read_to_string(self.folder.0.join(name)).ok()
+    }
+}
+
+fn states(events: &[Value]) -> Vec<&str> {
+    events
+        .iter()
+        .filter(|event| event["type"] == "tool")
+        .map(|event| event["state"].as_str().unwrap())
+        .collect()
+}
+
+fn text_of(events: &[Value]) -> String {
+    events
+        .iter()
+        .filter(|event| event["type"] == "text")
+        .filter_map(|event| event["text"].as_str())
+        .collect()
+}
+
+fn code<T>(result: Result<T, CommandError>) -> &'static str {
+    result.err().expect("an error").code
+}
+
+/// A made-up identity number whose check digits are right.
+fn identity_number() -> String {
+    let mut digits = [1, 2, 3, 4, 5, 6, 7, 8, 9, 0, 0];
+    let odd: u32 = digits[..9].iter().step_by(2).sum();
+    let even: u32 = digits[1..8].iter().step_by(2).sum();
+    digits[9] = (odd * 7 + 10 - even % 10) % 10;
+    digits[10] = digits[..10].iter().sum::<u32>() % 10;
+    digits.iter().map(ToString::to_string).collect()
+}
+
+#[tokio::test]
+async fn a_change_is_asked_made_shown_and_undone() {
+    let chat = chatting().await;
+    assert!(chat.bridge().undo_peek().is_none());
+    chat.plan([writes("a.txt", "merhaba"), says("Yazdım.")]);
+    let mut asked = None;
+    let (result, events) = chat
+        .send("Yaz", async |bridge, event| {
+            if event["type"] == "approval" {
+                assert_eq!(event["level"], "write");
+                assert_eq!(event["target"], "a.txt");
+                assert!(event["details"].as_str().unwrap().contains("merhaba"));
+                let id = event["id"].as_u64().unwrap();
+                assert_eq!(code(bridge.approval_answer(id + 100, true)), "not_found");
+                bridge.approval_answer(id, true).unwrap();
+                assert_eq!(code(bridge.approval_answer(id, true)), "not_found");
+                asked = Some(event["id"].clone());
+            }
+        })
+        .await;
+    assert_eq!(result.unwrap(), "done");
+    assert_eq!(states(&events), ["started", "done"]);
+    let step = events.iter().find(|event| event["type"] == "tool").unwrap();
+    assert_eq!(Some(step["id"].clone()), asked);
+    assert!(events.contains(&json!({"type": "quota", "remainingTokens": 4321})));
+    assert_eq!(text_of(&events), "Yazdım.");
+    assert_eq!(chat.file("a.txt").as_deref(), Some("merhaba"));
+
+    assert_eq!(chat.bridge().undo_peek().unwrap().target, "a.txt");
+    assert_eq!(chat.bridge().undo().await.unwrap().target, "a.txt");
+    assert_eq!(chat.file("a.txt"), None);
+    assert_eq!(code(chat.bridge().undo().await), "not_found");
+}
+
+#[tokio::test]
+async fn a_no_and_a_file_changed_meanwhile_write_nothing() {
+    let chat = chatting().await;
+    chat.plan([writes("a.txt", "x"), says("Peki.")]);
+    let (result, events) = chat.answer("Yaz", false).await;
+    assert_eq!(result.unwrap(), "done");
+    assert_eq!(states(&events), ["started", "denied"]);
+    assert_eq!(chat.file("a.txt"), None);
+
+    fs::write(chat.folder.0.join("b.txt"), "eski").unwrap();
+    chat.plan([writes("b.txt", "yeni"), says("Peki.")]);
+    let target = chat.folder.0.join("b.txt");
+    let (_, events) = chat
+        .send("Değiştir", async |bridge, event| {
+            if event["type"] == "approval" {
+                fs::write(&target, "kullanıcının yazdığı uzun metin").unwrap();
+                bridge
+                    .approval_answer(event["id"].as_u64().unwrap(), true)
+                    .unwrap();
+            }
+        })
+        .await;
+    assert_eq!(states(&events), ["started", "failed"]);
+    assert_eq!(
+        chat.file("b.txt").as_deref(),
+        Some("kullanıcının yazdığı uzun metin")
+    );
+}
+
+#[tokio::test]
+async fn a_stop_at_a_question_writes_nothing_and_the_next_message_works() {
+    let chat = chatting().await;
+    chat.plan([writes("a.txt", "x")]);
+    let mut id = 0;
+    let (result, _) = chat
+        .send("Yaz", async |bridge, event| {
+            if event["type"] == "approval" {
+                id = event["id"].as_u64().unwrap();
+                // Everything that would pull the ground away is refused.
+                let sink: Sink = Arc::new(|_| true);
+                let second = bridge.chat_send(Zeroizing::new("x".into()), sink).await;
+                assert_eq!(code(second), "busy_chat");
+                assert_eq!(code(bridge.model_set("n".into())), "busy_chat");
+                assert_eq!(code(bridge.may_change_folder()), "busy_chat");
+                assert_eq!(code(bridge.chat_new().await), "busy_chat");
+                assert_eq!(code(bridge.undo().await), "busy_chat");
+                assert_eq!(code(bridge.chat_forget().await), "busy_chat");
+                assert_eq!(
+                    code(bridge.settings_set(Some(false), None).await),
+                    "busy_chat"
+                );
+                assert!(bridge.is_working());
+                bridge.chat.gate.stop();
+            }
+        })
+        .await;
+    assert_eq!(result.unwrap(), "stopped");
+    assert_eq!(code(chat.bridge().approval_answer(id, true)), "not_found");
+    assert!(chat.bridge().chat_stop().await.is_none());
+    assert!(!chat.bridge().is_working());
+    assert_eq!(chat.file("a.txt"), None);
+
+    let (result, events) = chat.ask("Devam").await;
+    assert_eq!(result.unwrap(), "done");
+    assert_eq!(text_of(&events), "Devam");
+}
+
+#[tokio::test]
+async fn a_stop_while_a_tool_starts_writes_nothing() {
+    let chat = chatting().await;
+    chat.plan([writes("a.txt", "x")]);
+    let gate = chat.bridge().chat.gate.clone();
+    let asked = Arc::new(AtomicBool::new(false));
+    let seen = Arc::clone(&asked);
+    let sink: Sink = Arc::new(move |event| {
+        match event {
+            ChatEvent::Tool { .. } => gate.stop(),
+            ChatEvent::Approval { .. } => seen.store(true, Ordering::SeqCst),
+            _ => {}
+        }
+        true
+    });
+    let end = chat
+        .bridge()
+        .chat_send(Zeroizing::new("Yaz".into()), sink)
+        .await
+        .unwrap();
+    assert_eq!(end.ended, "stopped");
+    assert!(!asked.load(Ordering::SeqCst));
+    assert_eq!(chat.file("a.txt"), None);
+}
+
+#[tokio::test]
+async fn a_stop_during_an_answer_ends_at_once() {
+    let chat = chatting().await;
+    chat.plan([says("geç").set_delay(Duration::from_secs(30))]);
+    let sink: Sink = Arc::new(|_| true);
+    let run = chat
+        .bridge()
+        .chat_send(Zeroizing::new("Selam".into()), sink);
+    let stop = async {
+        while chat.requests().await.is_empty() {
+            tokio::task::yield_now().await;
+        }
+        chat.bridge().chat_stop().await
+    };
+    let (result, notice) = tokio::join!(run, stop);
+    assert_eq!(result.unwrap().ended, "stopped");
+    assert!(notice.is_none());
+    assert_eq!(chat.ask("Devam").await.0.unwrap(), "done");
+}
+
+#[tokio::test]
+async fn failures_carry_a_code_and_no_server_text() {
+    let chat = chatting().await;
+    for (answer, expected, times) in [
+        (fails(401, "x"), "key_rejected", 1),
+        (fails(402, "insufficient_credits"), "no_credit", 1),
+        (fails(403, "terms_not_accepted"), "terms_required", 1),
+        (fails(503, "execution_unknown"), "refused", 1),
+        (fails(429, "rate_limited"), "busy", 4),
+    ] {
+        let before = chat.requests().await.len();
+        chat.plan(std::iter::repeat_n(answer, times));
+        let error = chat.ask("Selam").await.0.unwrap_err();
+        assert_eq!(error.code, expected);
+        assert!(!error.message.contains("gizli"), "{}", error.message);
+        // Never more than the retry rules allow; `execution_unknown` once.
+        assert_eq!(chat.requests().await.len() - before, times, "{expected}");
+        lock(&chat.script).clear();
+    }
+}
+
+#[tokio::test]
+async fn no_personal_value_leaves_and_the_page_gets_it_back() {
+    let chat = chatting().await;
+    let number = identity_number();
+    // Before the first message there is no session yet.
+    chat.bridge().hide_add("Zümrüt Projesi").unwrap();
+    assert!(chat.bridge().hide_list().active);
+    assert_eq!(chat.bridge().hide_list().entries, ["Zümrüt Projesi"]);
+
+    let question = format!("Kimlik {number}, konu Zümrüt Projesi.");
+    let (_, events) = chat.ask(&question).await;
+    assert_eq!(text_of(&events), question);
+    let status = chat.bridge().settings_set(Some(false), None).await.unwrap();
+    // Less protection waits for the next conversation.
+    assert!(status.masking.next_chat);
+    assert!(chat.bridge().hide_list().active);
+    chat.ask(&question).await.0.unwrap();
+    for request in chat.requests().await {
+        assert!(!request.contains(&number), "{request}");
+        assert!(!request.contains("Zümrüt"), "{request}");
+    }
+
+    chat.bridge().chat_new().await.unwrap();
+    chat.ask(&question).await.0.unwrap();
+    assert!(chat.requests().await.last().unwrap().contains(&number));
+}
+
+#[tokio::test]
+async fn a_saved_conversation_goes_on_and_can_be_forgotten() {
+    let chat = chatting().await;
+    assert_eq!(code(chat.bridge().chat_continue().await), "not_found");
+    chat.bridge().chat_keep().await.unwrap();
+    chat.ask("ilk soru").await.0.unwrap();
+    chat.bridge().chat_new().await.unwrap();
+    // Switched on again before a message: the older one is still found.
+    chat.bridge().chat_keep().await.unwrap();
+
+    let lines = chat.bridge().chat_continue().await.unwrap();
+    let shown: Vec<_> = lines.iter().map(|line| (line.role, &*line.text)).collect();
+    assert_eq!(shown, [("user", "ilk soru"), ("assistant", "ilk soru")]);
+    // Continuing keeps saving.
+    chat.ask("ikinci soru").await.0.unwrap();
+    assert_eq!(chat.bridge().chat_continue().await.unwrap().len(), 4);
+
+    chat.bridge().chat_forget().await.unwrap();
+    chat.ask("üçüncü soru").await.0.unwrap();
+    assert_eq!(code(chat.bridge().chat_continue().await), "not_found");
+    assert!(chat.app.folder.audit().contains("delete_history"));
+}
+
+#[tokio::test]
+async fn forgetting_works_without_a_conversation() {
+    let chat = chatting().await;
+    chat.bridge().chat_forget().await.unwrap();
+    assert!(chat.app.folder.audit().contains("delete_history"));
+}
+
+#[tokio::test]
+async fn a_reloaded_page_owns_nothing() {
+    let chat = chatting().await;
+    chat.ask("eski soru").await.0.unwrap();
+    chat.plan([writes("a.txt", "x")]);
+    let (result, _) = chat
+        .send("Yaz", async |bridge, event| {
+            if event["type"] == "approval" {
+                bridge.page_reset();
+            }
+        })
+        .await;
+    assert_eq!(result.unwrap(), "stopped");
+    assert_eq!(chat.file("a.txt"), None);
+
+    chat.ask("yeni soru").await.0.unwrap();
+    assert!(!chat.requests().await.last().unwrap().contains("eski soru"));
+}
+
+#[tokio::test]
+async fn a_new_folder_starts_over_and_the_same_one_does_not() {
+    let chat = chatting().await;
+    chat.ask("eski soru").await.0.unwrap();
+    chat.bridge()
+        .folder_set(chat.folder.0.clone())
+        .await
+        .unwrap();
+    chat.ask("ikinci").await.0.unwrap();
+    assert!(chat.requests().await.last().unwrap().contains("eski soru"));
+
+    let other = Folder::new();
+    fs::create_dir_all(&other.0).unwrap();
+    chat.bridge().folder_set(other.0.clone()).await.unwrap();
+    chat.ask("üçüncü").await.0.unwrap();
+    assert!(!chat.requests().await.last().unwrap().contains("eski soru"));
+}
+
+#[tokio::test]
+async fn removing_the_key_ends_the_run_and_the_conversation() {
+    let chat = chatting().await;
+    chat.plan([writes("a.txt", "x")]);
+    let sink_gate = chat.bridge().chat.gate.clone();
+    let delete = async {
+        while !lock(&sink_gate.0)
+            .run
+            .as_ref()
+            .is_some_and(|run| !run.waiting.is_empty())
+        {
+            tokio::task::yield_now().await;
+        }
+        chat.bridge().key_delete().await.unwrap();
+    };
+    let ((result, _), ()) = tokio::join!(chat.ask("Yaz"), delete);
+    assert_eq!(result.unwrap(), "stopped");
+    assert_eq!(chat.file("a.txt"), None);
+    assert_eq!(code(chat.ask("Selam").await.0), "not_signed_in");
+}
+
+#[tokio::test]
+async fn bad_input_is_refused_before_anything_is_sent() {
+    let chat = chatting().await;
+    assert_eq!(code(chat.ask("   ").await.0), "refused");
+    assert_eq!(
+        code(chat.ask(&"a".repeat(MAX_TEXT_BYTES + 1)).await.0),
+        "refused"
+    );
+    assert_eq!(code(chat.bridge().model_set("a\nb".into())), "refused");
+    assert!(chat.requests().await.is_empty());
+
+    let server = MockServer::start().await;
+    let empty = app(&server);
+    let sink: Sink = Arc::new(|_| true);
+    let result = empty
+        .bridge
+        .chat_send(Zeroizing::new("x".into()), sink)
+        .await;
+    assert_eq!(code(result), "no_folder");
+}

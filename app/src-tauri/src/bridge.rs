@@ -3,6 +3,7 @@
 //! No command takes a path or a host, the only address is the one `link_open`
 //! checks, and the key only travels inwards.
 
+mod chat;
 mod clipboard;
 mod folder;
 mod host;
@@ -25,6 +26,7 @@ use evren_policy::audit::{ACCEPT_TERMS_TOOL, AuditLog, Outcome, terms_target};
 use evren_policy::config::{AdminPolicyError, PolicyConfig};
 use evren_policy::settings::{UserSettings, data_dir};
 
+pub use chat::{ChatEnd, ChatEvent, ChatLine, HideAdded, HideList, Sink, Target};
 pub use clipboard::KeyFound;
 pub use folder::{Dropped, Folder};
 use host::Host;
@@ -144,6 +146,7 @@ pub struct Bridge {
     keys: Arc<dyn Keys>,
     connect: Arc<Connect>,
     /// Policy and the user's choices are read once, at start.
+    policy: PolicyConfig,
     policy_problem: Option<AdminPolicyError>,
     rules: settings::Rules,
     choices: Mutex<UserSettings>,
@@ -152,6 +155,7 @@ pub struct Bridge {
     previewed: Mutex<Option<skills::Previewed>>,
     /// The terms text last handed to the interface: the only one that can be accepted.
     shown: Mutex<Option<TermsPrompt>>,
+    chat: chat::Chat,
 }
 
 /// Records what the terms flow showed and never accepts.
@@ -237,6 +241,7 @@ impl Bridge {
             host,
             keys,
             connect,
+            policy: policy.clone(),
             policy_problem: policy.admin_error(),
             rules: settings::Rules::new(policy),
             choices: Mutex::new(settings),
@@ -244,6 +249,7 @@ impl Bridge {
             folders: folder::Folders::default(),
             previewed: Mutex::new(None),
             shown: Mutex::new(None),
+            chat: chat::Chat::default(),
         }
     }
 
@@ -255,12 +261,14 @@ impl Bridge {
 
     async fn store_key(&self, key: ApiKey) -> Result<(), CommandError> {
         drop(lock(&self.shown).take());
+        self.end_session().await;
         let keys = Arc::clone(&self.keys);
         Ok(blocking(move || keys.save(&key)).await??)
     }
 
     pub async fn key_delete(&self) -> Result<(), CommandError> {
         drop(lock(&self.shown).take());
+        self.end_session().await;
         let keys = Arc::clone(&self.keys);
         Ok(blocking(move || keys.delete()).await??)
     }

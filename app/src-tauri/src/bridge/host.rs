@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use evren_client::auth::ApiKey;
-use evren_client::keystore::{HistoryKeyStore, KeyStore, KeyStoreError};
+use evren_client::keystore::{HistoryKey, HistoryKeyStore, KeyStore, KeyStoreError};
 use evren_core::history::KeyVault;
 use zeroize::Zeroizing;
 
@@ -41,6 +41,23 @@ pub(super) type ReadClipboard = dyn Fn() -> Option<Zeroizing<String>> + Send + S
 
 /// Where the key of the encrypted memory is kept.
 pub(super) type OpenVault = dyn Fn() -> Result<Box<dyn KeyVault>, KeyStoreError> + Send + Sync;
+
+/// Opens the store at each use, like [`NativeKeys`].
+pub(super) struct LazyVault(pub Arc<OpenVault>);
+
+impl KeyVault for LazyVault {
+    fn load(&self, store_id: &str) -> Result<Option<HistoryKey>, KeyStoreError> {
+        (self.0)()?.load(store_id)
+    }
+
+    fn save(&self, store_id: &str, key: &HistoryKey) -> Result<(), KeyStoreError> {
+        (self.0)()?.save(store_id, key)
+    }
+
+    fn delete(&self, store_id: &str) -> Result<(), KeyStoreError> {
+        (self.0)()?.delete(store_id)
+    }
+}
 
 pub(super) struct Host {
     pub vault: Arc<OpenVault>,

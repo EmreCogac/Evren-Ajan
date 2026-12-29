@@ -88,11 +88,13 @@ export function switchField(
   const error = alert(doc);
   const progress = live(doc);
   const extra = el(doc, "div");
+  const later = live(doc);
 
   const paint = () => {
     box.checked = current.enabled;
     state.textContent = current.enabled ? tr.settings.switchOn : tr.settings.switchOff;
     why.textContent = current.explanation;
+    later.textContent = current.nextChat ? tr.settings.nextChat : "";
     if (current.locked) {
       box.setAttribute("disabled", "");
       box.setAttribute("aria-describedby", `${why.id} ${lock.id}`);
@@ -132,6 +134,7 @@ export function switchField(
     el(doc, "p", { class: "check" }, box, el(doc, "label", { for: id }, options.label, " ", state)),
     why,
     extra,
+    later,
     error,
     progress,
   );

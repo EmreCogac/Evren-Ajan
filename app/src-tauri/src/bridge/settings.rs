@@ -32,6 +32,9 @@ pub struct Switch {
     pub enabled: bool,
     pub locked: bool,
     pub explanation: &'static str,
+    /// The change waits for the next conversation.
+    #[serde(rename = "nextChat", skip_serializing_if = "std::ops::Not::not")]
+    pub next_chat: bool,
 }
 
 impl From<SwitchState> for Switch {
@@ -40,6 +43,7 @@ impl From<SwitchState> for Switch {
             enabled: state.enabled,
             locked: state.locked,
             explanation: state.explanation,
+            next_chat: false,
         }
     }
 }
@@ -71,18 +75,24 @@ impl Bridge {
             Err(KeyStoreError::CorruptEntry) => false,
             Err(error) => return Err(error.into()),
         };
+        let (masking_waits, memory_waits) = self.chat.pending();
         Ok(Status {
             signed_in,
             mode: "secure",
-            masking: self.masking_state().into(),
-            memory: self.memory_state().into(),
+            masking: Switch {
+                next_chat: masking_waits,
+                ..self.masking_state().into()
+            },
+            memory: Switch {
+                next_chat: memory_waits,
+                ..self.memory_state().into()
+            },
             policy_problem: self.policy_problem.map(|problem| problem.to_string()),
         })
     }
 
-    /// Saves the choices; nothing is saved if one of them is locked. There is no
-    /// running conversation yet: the chat commands must hand a change to their
-    /// session as well.
+    /// Saves the choices and hands them to the open conversation; nothing is
+    /// saved if one of them is locked.
     pub async fn settings_set(
         &self,
         masking: Option<bool>,
@@ -97,7 +107,9 @@ impl Bridge {
             }
         }
         if masking.is_some() || memory.is_some() {
+            self.chat.gate.while_idle(|| ())?;
             self.save_choices(masking, memory).await?;
+            self.apply_to_session().await?;
         }
         self.status().await
     }

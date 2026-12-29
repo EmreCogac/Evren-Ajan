@@ -18,7 +18,7 @@ export function createKeepPanel(
     note: (text: string) => void;
     failed: (error: unknown) => void;
   },
-): HTMLElement {
+): { element: HTMLElement; reset: () => void } {
   const { bridge, note, failed } = options;
   const id = nextId("keep");
   const box = el(doc, "input", { type: "checkbox", id });
@@ -84,7 +84,13 @@ export function createKeepPanel(
     }
   });
 
-  return el(
+  /** A new conversation is not saved until the user asks again. */
+  const reset = () => {
+    box.checked = false;
+    reminder.replaceChildren();
+  };
+
+  const element = el(
     doc,
     "div",
     { class: "keep" },
@@ -99,4 +105,5 @@ export function createKeepPanel(
       el(doc, "div", { class: "actions" }, resume, button(doc, tr.keep.forget, () => forget())),
     ),
   );
+  return { element, reset };
 }
