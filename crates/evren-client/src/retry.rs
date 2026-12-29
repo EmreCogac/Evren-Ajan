@@ -275,6 +275,10 @@ pub(crate) async fn read_limited(body: &mut dyn BodyStream, limit: usize) -> Bod
     }
 }
 
+/// Total time for a request whose answer is small, so a connection that only
+/// trickles cannot hold it open for ever.
+pub(crate) const REQUEST_TIMEOUT: Duration = Duration::from_secs(120);
+
 /// Sends the status query once. Errors are classified from `error.code`; the
 /// body is read with a size limit and never copied into an error.
 pub(crate) async fn fetch_status(
@@ -282,39 +286,43 @@ pub(crate) async fn fetch_status(
     url: String,
     headers: HeaderMap,
 ) -> Result<RequestStatus, EvrenError> {
-    let mut response = transport
-        .send_stream(TransportRequest {
-            method: Method::GET,
-            url,
-            headers,
-            body: None,
-        })
-        .await
-        .map_err(EvrenError::from)?;
-    let status = response.status;
-    let body = read_limited(response.body.as_mut(), MAX_STATUS_BODY_BYTES).await;
+    timeout(REQUEST_TIMEOUT, async {
+        let mut response = transport
+            .send_stream(TransportRequest {
+                method: Method::GET,
+                url,
+                headers,
+                body: None,
+            })
+            .await
+            .map_err(EvrenError::from)?;
+        let status = response.status;
+        let body = read_limited(response.body.as_mut(), MAX_STATUS_BODY_BYTES).await;
 
-    if !(200..300).contains(&status) {
-        let retry_after = response
-            .headers
-            .get(RETRY_AFTER)
-            .and_then(|value: &HeaderValue| value.to_str().ok())
-            .and_then(RetryAfter::parse);
-        let bytes = match &body {
-            BodyRead::Complete(bytes) | BodyRead::TooLarge(bytes) => bytes.as_slice(),
-            BodyRead::Failed => &[],
-        };
-        let code = error_code(bytes);
-        return Err(EvrenError::classify(status, code.as_deref(), retry_after));
-    }
+        if !(200..300).contains(&status) {
+            let retry_after = response
+                .headers
+                .get(RETRY_AFTER)
+                .and_then(|value: &HeaderValue| value.to_str().ok())
+                .and_then(RetryAfter::parse);
+            let bytes = match &body {
+                BodyRead::Complete(bytes) | BodyRead::TooLarge(bytes) => bytes.as_slice(),
+                BodyRead::Failed => &[],
+            };
+            let code = error_code(bytes);
+            return Err(EvrenError::classify(status, code.as_deref(), retry_after));
+        }
 
-    match body {
-        BodyRead::Complete(bytes) => String::from_utf8(bytes)
-            .map(|body| RequestStatus { body })
-            .map_err(|_| EvrenError::Unexpected { status }),
-        BodyRead::TooLarge(_) => Err(EvrenError::Unexpected { status }),
-        BodyRead::Failed => Err(EvrenError::Connection),
-    }
+        match body {
+            BodyRead::Complete(bytes) => String::from_utf8(bytes)
+                .map(|body| RequestStatus { body })
+                .map_err(|_| EvrenError::Unexpected { status }),
+            BodyRead::TooLarge(_) => Err(EvrenError::Unexpected { status }),
+            BodyRead::Failed => Err(EvrenError::Connection),
+        }
+    })
+    .await
+    .map_err(|_| EvrenError::Connection)?
 }
 
 #[cfg(test)]
@@ -336,9 +344,7 @@ mod tests {
     use crate::chat::{ChatError, ChatMessage, ChatRequest};
     use crate::client::EvrenClient;
     use crate::transport::test_support::{ReqwestTransport, ScriptedBody, Step};
-    use crate::transport::{
-        PolicyTransport, StreamFuture, TransportError, TransportFuture, TransportStream,
-    };
+    use crate::transport::{PolicyTransport, StreamFuture, TransportError, TransportStream};
 
     const SECRET: &str = "evren_llm_test-secret_123";
     const BASE: &str = "https://evren.test/v1";
@@ -619,10 +625,6 @@ mod tests {
     }
 
     impl Transport for Gateway {
-        fn send<'a>(&'a self, _request: TransportRequest) -> TransportFuture<'a> {
-            Box::pin(async { Err(TransportError::Connection) })
-        }
-
         fn send_stream<'a>(&'a self, request: TransportRequest) -> StreamFuture<'a> {
             Box::pin(async move {
                 self.seen.lock().unwrap().push(Seen {

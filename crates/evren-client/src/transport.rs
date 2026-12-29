@@ -58,9 +58,6 @@ impl From<HttpError> for TransportError {
     }
 }
 
-pub(crate) type TransportFuture<'a> =
-    Pin<Box<dyn Future<Output = Result<TransportResponse, TransportError>> + Send + 'a>>;
-
 /// A response whose body has not been read yet.
 pub(crate) struct TransportStream {
     pub(crate) status: u16,
@@ -80,8 +77,6 @@ pub(crate) trait BodyStream: Send {
 }
 
 pub(crate) trait Transport: Send + Sync {
-    fn send<'a>(&'a self, request: TransportRequest) -> TransportFuture<'a>;
-
     /// Sends a request and returns as soon as the response headers arrive.
     fn send_stream<'a>(&'a self, request: TransportRequest) -> StreamFuture<'a>;
 }
@@ -110,28 +105,6 @@ impl PolicyTransport {
 }
 
 impl Transport for PolicyTransport {
-    fn send<'a>(&'a self, request: TransportRequest) -> TransportFuture<'a> {
-        Box::pin(async move {
-            let response = self
-                .client
-                .send(request.method, &request.url, request.headers, request.body)
-                .await
-                .map_err(TransportError::from)?;
-            let status = response.status().as_u16();
-            let headers = response.headers().clone();
-            let body = response
-                .bytes()
-                .await
-                .map_err(TransportError::from)?
-                .to_vec();
-            Ok(TransportResponse {
-                status,
-                headers,
-                body,
-            })
-        })
-    }
-
     fn send_stream<'a>(&'a self, request: TransportRequest) -> StreamFuture<'a> {
         Box::pin(async move {
             let response = self
@@ -187,25 +160,6 @@ pub(crate) mod loopback {
     }
 
     impl Transport for ReqwestTransport {
-        fn send<'a>(&'a self, request: TransportRequest) -> TransportFuture<'a> {
-            Box::pin(async move {
-                let TransportStream {
-                    status,
-                    headers,
-                    mut body,
-                } = reqwest_stream(&self.client, request).await?;
-                let mut bytes = Vec::new();
-                while let Some(chunk) = body.next_chunk().await? {
-                    bytes.extend_from_slice(&chunk);
-                }
-                Ok(TransportResponse {
-                    status,
-                    headers,
-                    body: bytes,
-                })
-            })
-        }
-
         fn send_stream<'a>(&'a self, request: TransportRequest) -> StreamFuture<'a> {
             reqwest_stream(&self.client, request)
         }
@@ -336,10 +290,6 @@ pub(crate) mod test_support {
     }
 
     impl Transport for ScriptedTransport {
-        fn send<'a>(&'a self, _request: TransportRequest) -> TransportFuture<'a> {
-            Box::pin(async { Err(TransportError::Connection) })
-        }
-
         fn send_stream<'a>(&'a self, request: TransportRequest) -> StreamFuture<'a> {
             Box::pin(async move {
                 self.seen.lock().expect("test lock").push(SeenRequest {

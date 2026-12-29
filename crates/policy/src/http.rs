@@ -211,13 +211,6 @@ impl HttpResponse {
         self.response.headers()
     }
 
-    pub async fn bytes(self) -> Result<Bytes, HttpError> {
-        self.response
-            .bytes()
-            .await
-            .map_err(|_| HttpError::ResponseRead)
-    }
-
     pub async fn chunk(&mut self) -> Result<Option<Bytes>, HttpError> {
         self.response
             .chunk()
