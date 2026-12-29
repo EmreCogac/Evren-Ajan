@@ -1,4 +1,5 @@
-//! Stores the EVREN API key in the operating system's credential store.
+//! Stores the EVREN API key and the other local secrets (history keys, proxy
+//! credentials) in the operating system's credential store.
 //!
 //! Backends are chosen explicitly per platform: Windows Credential Manager on
 //! Windows and the Secret Service (GNOME Keyring, KWallet) on Linux. There is no
@@ -7,6 +8,7 @@
 
 use std::{collections::HashMap, fmt, sync::Arc};
 
+use evren_policy::config::{NetworkConfig, ProxyCredentials};
 use keyring_core::{CredentialStore, Entry, Error as KeyringError};
 use zeroize::{Zeroize, Zeroizing};
 
@@ -18,6 +20,9 @@ const USER: &str = "evren-llm-api-key";
 /// none of them ever shares the API key item.
 const HISTORY_USER_PREFIX: &str = "evren-history-key-v1";
 const HISTORY_KEY_LEN: usize = 32;
+const PROXY_USER: &str = "evren-proxy-credentials";
+/// Keeps the item well under the 2560 byte limit of Windows Credential Manager.
+const MAX_PROXY_FIELD_CHARS: usize = 256;
 
 /// Failures of the credential store, carrying no key material or platform detail.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -244,6 +249,129 @@ impl fmt::Debug for HistoryKeyStore {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str("HistoryKeyStore { .. }")
     }
+}
+
+/// Failures around the saved proxy credentials, carrying neither the values nor
+/// platform detail.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ProxyStoreError {
+    /// The entered user name or password cannot be used.
+    Invalid,
+    /// The stored value could not be read back.
+    CorruptEntry,
+    /// The credential store failed.
+    Store(KeyStoreError),
+}
+
+impl fmt::Display for ProxyStoreError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(match self {
+            Self::Invalid => {
+                "Proxy kullanıcı adı ve parolası boş olamaz ve 256 karakteri geçemez. Kullanıcı adında iki nokta (:) bulunamaz."
+            }
+            Self::CorruptEntry | Self::Store(KeyStoreError::CorruptEntry) => {
+                "Kayıtlı proxy bilgileri okunamadı. Bilgileri silip yeniden gir."
+            }
+            Self::Store(KeyStoreError::BackendUnavailable) => {
+                "Bu bilgisayarda güvenli saklama alanı kullanılamıyor. Proxy bilgilerin başka bir yere kaydedilmedi. BT birimine bildir."
+            }
+            Self::Store(KeyStoreError::AccessDenied) => {
+                "Güvenli saklama alanı kilitli veya erişime kapalı. Kilidini açıp tekrar dene."
+            }
+            Self::Store(KeyStoreError::Failed) => {
+                "Proxy bilgileriyle ilgili işlem tamamlanamadı. Tekrar dene. Sorun sürerse BT birimine bildir."
+            }
+        })
+    }
+}
+
+impl std::error::Error for ProxyStoreError {}
+
+/// Whether this computer connects through a proxy that can take credentials,
+/// that is, an `https://` proxy named by the machine policy. An unusable policy
+/// answers `false`: nothing connects then, and building the client says why.
+pub fn needs_proxy_credentials() -> bool {
+    NetworkConfig::load().is_ok_and(|network| network.has_https_proxy())
+}
+
+/// Saves, loads and deletes the corporate proxy user name and password, as one
+/// credential item separate from the EVREN API key, in the same local-only
+/// backends.
+pub struct ProxyCredentialStore {
+    vault: Vault,
+}
+
+impl ProxyCredentialStore {
+    /// Opens the operating system's credential store; it never falls back to a file.
+    pub fn native() -> Result<Self, ProxyStoreError> {
+        native_backend()
+            .map(|keystore| Self {
+                vault: keystore.vault,
+            })
+            .map_err(ProxyStoreError::Store)
+    }
+
+    /// Stores the pair, replacing any previously saved one.
+    pub fn save(&self, username: &str, password: &str) -> Result<(), ProxyStoreError> {
+        if !is_usable(username, password) {
+            return Err(ProxyStoreError::Invalid);
+        }
+        // Sized up front so no half-written copy is left behind by a reallocation.
+        let mut value = Zeroizing::new(String::with_capacity(username.len() + 1 + password.len()));
+        value.push_str(username);
+        value.push(':');
+        value.push_str(password);
+        self.entry()?
+            .set_password(&value)
+            .map_err(|error| ProxyStoreError::Store(map_error(error)))
+    }
+
+    /// Reads the saved pair, or `None` when none has been saved.
+    pub fn load(&self) -> Result<Option<ProxyCredentials>, ProxyStoreError> {
+        let value = match self.entry()?.get_password() {
+            Ok(value) => Zeroizing::new(value),
+            Err(KeyringError::NoEntry) => return Ok(None),
+            Err(error) => return Err(ProxyStoreError::Store(map_error(error))),
+        };
+        value
+            .split_once(':')
+            .filter(|(username, password)| is_usable(username, password))
+            .map(|(username, password)| Some(ProxyCredentials::new(username, password)))
+            .ok_or(ProxyStoreError::CorruptEntry)
+    }
+
+    /// Whether usable credentials are saved, without handing them out.
+    pub fn is_saved(&self) -> Result<bool, ProxyStoreError> {
+        self.load().map(|credentials| credentials.is_some())
+    }
+
+    /// Deletes the pair, even a corrupt one. Succeeds when none was saved.
+    pub fn delete(&self) -> Result<(), ProxyStoreError> {
+        match self.entry()?.delete_credential() {
+            Ok(()) | Err(KeyringError::NoEntry) => Ok(()),
+            Err(error) => Err(ProxyStoreError::Store(map_error(error))),
+        }
+    }
+
+    fn entry(&self) -> Result<Entry, ProxyStoreError> {
+        self.vault.entry(PROXY_USER).map_err(ProxyStoreError::Store)
+    }
+}
+
+impl fmt::Debug for ProxyCredentialStore {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("ProxyCredentialStore { .. }")
+    }
+}
+
+/// Basic authentication splits at the first colon, so a user name cannot hold one.
+fn is_usable(username: &str, password: &str) -> bool {
+    let fits = |text: &str| {
+        !text.is_empty()
+            && text.chars().count() <= MAX_PROXY_FIELD_CHARS
+            && !text.chars().any(char::is_control)
+    };
+    fits(username) && fits(password) && !username.contains(':')
 }
 
 fn as_borrowed<'a>(
@@ -592,6 +720,103 @@ mod tests {
 
         assert_eq!(format!("{key:?}"), "HistoryKey(..)");
         assert_eq!(format!("{history:?}"), "HistoryKeyStore { .. }");
+    }
+
+    fn proxy_store() -> (ProxyCredentialStore, Arc<CredentialStore>) {
+        let backend: Arc<CredentialStore> = mock::Store::new().expect("mock store");
+        let store = ProxyCredentialStore {
+            vault: Vault::from_store(Ok(backend.clone()), HashMap::new()).expect("vault"),
+        };
+        (store, backend)
+    }
+
+    fn raw_proxy_item(backend: &Arc<CredentialStore>) -> Entry {
+        Entry::new_in_store(backend, SERVICE, PROXY_USER).expect("entry")
+    }
+
+    #[test]
+    fn proxy_credentials_round_trip_in_their_own_item() {
+        let (store, backend) = proxy_store();
+        assert!(!store.is_saved().expect("empty"));
+        assert!(store.load().expect("empty").is_none());
+
+        store.save("DOMAIN\\ayşe", "p:a s:s").expect("save");
+
+        assert!(store.is_saved().expect("saved"));
+        assert!(store.load().expect("load").is_some());
+        assert_eq!(
+            raw_proxy_item(&backend).get_password().expect("raw"),
+            "DOMAIN\\ayşe:p:a s:s"
+        );
+        let api = KeyStore::from_store(Ok(backend.clone()), HashMap::new()).expect("keystore");
+        assert!(api.load().expect("api").is_none());
+
+        store.delete().expect("delete");
+        store.delete().expect("delete again");
+        assert!(!store.is_saved().expect("deleted"));
+    }
+
+    #[test]
+    fn unusable_proxy_input_is_refused_and_keeps_the_saved_pair() {
+        let (store, backend) = proxy_store();
+        store.save("user", "secret-pass").expect("save");
+        let long = "a".repeat(MAX_PROXY_FIELD_CHARS + 1);
+        for (username, password) in [
+            ("", "secret-pass"),
+            ("user", ""),
+            ("us:er", "secret-pass"),
+            ("user\r\n", "secret-pass"),
+            ("user", "secret\0pass"),
+            (long.as_str(), "secret-pass"),
+            ("user", long.as_str()),
+        ] {
+            let error = store.save(username, password).unwrap_err();
+            assert_eq!(error, ProxyStoreError::Invalid);
+            assert!(!format!("{error} {error:?}").contains("secret"));
+        }
+        assert_eq!(
+            raw_proxy_item(&backend).get_password().expect("raw"),
+            "user:secret-pass"
+        );
+        store
+            .save(&"ğ".repeat(MAX_PROXY_FIELD_CHARS), "x")
+            .expect("the limit counts characters");
+    }
+
+    #[test]
+    fn a_damaged_proxy_item_is_corrupt_and_can_be_deleted() {
+        let (store, backend) = proxy_store();
+        let raw = raw_proxy_item(&backend);
+        for value in ["", "no-colon-secret", ":secret", "user:", "u\n:secret"] {
+            raw.set_password(value).expect("raw write");
+            let error = store.load().expect_err("corrupt");
+            assert_eq!(error, ProxyStoreError::CorruptEntry, "{value:?}");
+            assert!(store.is_saved().is_err());
+            assert!(!format!("{error} {error:?}").contains("secret"));
+        }
+        raw.set_secret(&[0xff, 0xfe]).expect("raw write");
+        assert!(store.load().is_err());
+
+        store.delete().expect("delete");
+        assert!(!store.is_saved().expect("deleted"));
+    }
+
+    #[test]
+    fn proxy_store_failures_and_debug_output_carry_no_detail() {
+        let (store, backend) = proxy_store();
+        store.save("user", "secret-pass").expect("save");
+        let item = raw_proxy_item(&backend);
+        let cred: &mock::Cred = item.as_any().downcast_ref().expect("mock credential");
+
+        cred.set_error(KeyringError::PlatformFailure("secret-pass".into()));
+        let error = store.load().expect_err("failed");
+        assert_eq!(error, ProxyStoreError::Store(KeyStoreError::Failed));
+        assert!(!format!("{error} {error:?} {store:?}").contains("secret-pass"));
+        cred.set_error(KeyringError::NoStorageAccess("locked".into()));
+        assert_eq!(
+            store.save("user", "other").unwrap_err(),
+            ProxyStoreError::Store(KeyStoreError::AccessDenied)
+        );
     }
 
     #[cfg(windows)]

@@ -143,10 +143,10 @@ Bu dosya projenin faz faz yol haritasıdır. Her faz bitmeden bir sonrakine geç
 
 **Amaç:** İmzalı, güvenilir ve kolay kurulum.
 
-- [ ] GitHub Actions ile sürüm derleme
+- [x] GitHub Actions ile sürüm derleme
 - [ ] Sigstore / cosign imzası, SLSA provenance
 - [ ] Windows kod imzası (SignPath Foundation başvurusu)
-- [ ] Windows MSI, Pardus / Debian `.deb`
+- [x] Windows MSI, Pardus / Debian `.deb`
 - [ ] İmza doğrulamalı otomatik güncelleme (yalnızca GitHub Releases)
 - [ ] SBOM üretimi
 - [ ] BT birimleri için kurulum ve `policy.toml` kılavuzu
@@ -162,7 +162,7 @@ Bu dosya projenin faz faz yol haritasıdır. Her faz bitmeden bir sonrakine geç
 - [ ] Varsayılan kapalı; yalnızca seçilen uygulama; e-Devlet, banka ve şifre alanları yasak; yönetici kilidi
 - [ ] Her tıklama ve yazma onaylı; fare hareketi veya Esc durdurur
 - [ ] Açıkken sürekli görünen gösterge
-- [ ] Pardus için araştırma
+- [x] Pardus için araştırma
 
 **Bitti sayılır:** Dosyası olmayan örnek bir programda onaylı bir iş uçtan uca yapılıyor; modele hiçbir ekran görüntüsü gitmiyor.
 
