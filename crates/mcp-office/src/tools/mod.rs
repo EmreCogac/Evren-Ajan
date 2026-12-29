@@ -22,7 +22,7 @@ pub(crate) fn builtin() -> Vec<Box<dyn OfficeTool>> {
     tools
 }
 
-type Summary = fn(&Value, bool) -> Result<String, Failure>;
+type Summary = fn(&Value, bool, &mut dyn OfficeFiles) -> Result<String, Failure>;
 type Call = fn(&Value, &mut dyn OfficeFiles) -> Result<String, Failure>;
 
 struct Tool {
@@ -65,9 +65,14 @@ impl OfficeTool for Tool {
         })
     }
 
-    fn summary(&self, arguments: &Value, exists: bool) -> Result<String, Failure> {
+    fn summary(
+        &self,
+        arguments: &Value,
+        exists: bool,
+        files: &mut dyn OfficeFiles,
+    ) -> Result<String, Failure> {
         self.check(arguments)?;
-        (self.summary)(arguments, exists)
+        (self.summary)(arguments, exists, files)
     }
 
     fn call(&self, arguments: &Value, files: &mut dyn OfficeFiles) -> Result<String, Failure> {

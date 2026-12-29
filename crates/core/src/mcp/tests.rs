@@ -68,7 +68,12 @@ impl OfficeTool for Fake {
         json!({ "type": "object", "properties": { "path": { "type": "string" } } })
     }
 
-    fn summary(&self, arguments: &Value, _exists: bool) -> Result<String, Failure> {
+    fn summary(
+        &self,
+        arguments: &Value,
+        _exists: bool,
+        _files: &mut dyn OfficeFiles,
+    ) -> Result<String, Failure> {
         match arguments["do"].as_str() {
             Some("no_summary") => Err("olmadı".into()),
             Some("summary_panic") => panic!("gizli-icerik"),

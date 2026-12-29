@@ -133,7 +133,11 @@ fn describe_table(table: &Table, lines: &mut Vec<String>) {
 }
 
 /// The whole new document, one item a line.
-fn describe_new(arguments: &Value, exists: bool) -> Result<String, Failure> {
+fn describe_new(
+    arguments: &Value,
+    exists: bool,
+    _files: &mut dyn OfficeFiles,
+) -> Result<String, Failure> {
     let document = new_document(arguments)?;
     let replace = optional_bool(arguments, "replace")?.unwrap_or(false);
     let path = one_line(text(arguments, "path")?);
@@ -402,15 +406,35 @@ fn describe_change(change: &Edit) -> String {
     }
 }
 
-fn describe_edit(arguments: &Value, exists: bool) -> Result<String, Failure> {
+fn describe_edit(
+    arguments: &Value,
+    exists: bool,
+    files: &mut dyn OfficeFiles,
+) -> Result<String, Failure> {
     if !exists {
         return Err(NO_FILE.into());
     }
     let changes = edits_of(arguments)?;
     let path = one_line(text(arguments, "path")?);
+    // Only a paragraph or cell change needs the file: its runs may differ in look.
+    let original = if changes
+        .iter()
+        .any(|change| matches!(change, Edit::SetParagraph { .. } | Edit::SetCell { .. }))
+    {
+        Some(read_file(arguments, files)?)
+    } else {
+        None
+    };
+    let loses_looks = |change: &Edit| match &original {
+        Some(bytes) => write::loses_looks(bytes, change).map_err(failure),
+        None => Ok(false),
+    };
     let mut lines = vec![format!("Var olan belge değiştirilecek: {path}")];
     if let [change] = changes.as_slice() {
         lines.push(describe_change(change));
+        if loses_looks(change)? {
+            lines.push(write::LOOKS_LOST.to_owned());
+        }
     } else {
         lines.push(format!(
             "{} değişiklik birlikte uygulanacak; biri yapılamazsa hiçbiri yapılmaz. \
@@ -419,6 +443,9 @@ fn describe_edit(arguments: &Value, exists: bool) -> Result<String, Failure> {
         ));
         for (number, change) in (1..).zip(&changes) {
             lines.push(format!("Değişiklik {number}: {}", describe_change(change)));
+            if loses_looks(change)? {
+                lines.push(write::LOOKS_LOST.to_owned());
+            }
         }
     }
     Ok(lines.join("\n"))
@@ -504,7 +531,7 @@ pub(super) fn tools() -> Vec<Box<dyn OfficeTool>> {
             description: "Word (.docx) belgesini okur. Her paragraf ve tablo [numara] ile başlar.",
             properties: || json!({ "start": { "type": "integer", "description": "Devam için karakter konumu." } }),
             required: &[],
-            summary: |_, _| Ok(String::new()),
+            summary: |_, _, _| Ok(String::new()),
             call: read_document,
         }),
         Box::new(Tool {

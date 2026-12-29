@@ -595,7 +595,11 @@ fn row_line(number: usize, row: &[Cell]) -> String {
 
 /// Everything the new file would hold. Building it first means a mistake is
 /// reported before the user is asked.
-fn describe_new(arguments: &Value, exists: bool) -> Result<String, Failure> {
+fn describe_new(
+    arguments: &Value,
+    exists: bool,
+    _files: &mut dyn OfficeFiles,
+) -> Result<String, Failure> {
     let (_, sheets) = new_file(arguments)?;
     let replace = optional_bool(arguments, "replace")?.unwrap_or(false);
     let path = one_line(text(arguments, "path")?);
@@ -672,7 +676,7 @@ fn format_property() -> Value {
 macro_rules! changing {
     ($build:ident) => {
         (
-            (|arguments, exists| describe(&$build(arguments)?, arguments, exists))
+            (|arguments, exists, _files| describe(&$build(arguments)?, arguments, exists))
                 as super::Summary,
             (|arguments, files| apply($build(arguments)?, arguments, files)) as super::Call,
         )
@@ -703,7 +707,7 @@ pub(super) fn tools() -> Vec<Box<dyn OfficeTool>> {
             },
             &[],
             (
-                (|_, _| Ok(String::new())) as super::Summary,
+                (|_, _, _| Ok(String::new())) as super::Summary,
                 read as super::Call,
             ),
         ),
