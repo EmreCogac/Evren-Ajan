@@ -92,7 +92,7 @@ jobs:
             "https://github.com/tauri-apps/tauri/releases/download/tauri-cli-v$TAURI_CLI_VERSION/cargo-tauri-x86_64-pc-windows-msvc.zip"
           echo "$SHA256  $archive" | sha256sum --check --strict
           mkdir -p "$RUNNER_TEMP/tauri-bin"
-          unzip -q "$archive" -d "$RUNNER_TEMP/tauri-bin"
+          7z x -y -o"$(cygpath -w "$RUNNER_TEMP/tauri-bin")" "$(cygpath -w "$archive")" > /dev/null
           cygpath -w "$RUNNER_TEMP/tauri-bin" >> "$GITHUB_PATH"
 
       - name: Build the frontend

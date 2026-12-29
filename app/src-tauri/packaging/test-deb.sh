@@ -88,6 +88,7 @@ apt-get remove --yes -q "$package"
 [[ ! -e /usr/bin/evren-ajan-app && ! -e /usr/bin/evren-ajan && ! -e $desktop_file ]] || die 'program files left behind'
 ok 'the program is gone'
 policy_kept remove
-apt-get purge --yes -q "$package"
+# apt no longer knows the package name after remove; dpkg accepts it either way.
+dpkg --purge "$package"
 [[ ! -e /usr/share/doc/$package ]] || die 'documentation left behind'
 policy_kept purge
