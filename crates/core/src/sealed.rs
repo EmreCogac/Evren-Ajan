@@ -19,7 +19,7 @@ use chacha20poly1305::{AeadInOut, KeyInit, XChaCha20Poly1305, XNonce};
 use evren_client::keystore::{HistoryKey, KeyStoreError};
 use zeroize::{Zeroize, Zeroizing};
 
-use crate::history::KeyVault;
+use crate::{history::KeyVault, retry};
 
 const MAGIC_LEN: usize = 8;
 const NONCE_LEN: usize = 24;
@@ -151,7 +151,7 @@ impl Format {
 
     /// The file's bytes, or `None` when there is no such file.
     pub(crate) fn read(&self, path: &Path) -> Result<Option<Vec<u8>>, SealError> {
-        let file = match File::open(path) {
+        let file = match retry::while_in_use(|| File::open(path)) {
             Ok(file) => file,
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
             Err(error) => return Err(error.into()),
@@ -213,19 +213,23 @@ impl SealedDir {
     /// Exclusive lock shared by every writer of this directory, in this
     /// process and others. Released when the returned file is dropped.
     pub(crate) fn lock(&self) -> Result<File, SealError> {
-        let file = private_options()
-            .read(true)
-            .write(true)
-            .create(true)
-            .truncate(false)
-            .open(self.path.join(LOCK_FILE))?;
+        let path = self.path.join(LOCK_FILE);
+        let file = retry::while_in_use(|| {
+            private_options()
+                .read(true)
+                .write(true)
+                .create(true)
+                .truncate(false)
+                .open(&path)
+        })?;
         file.lock()?;
         Ok(file)
     }
 
     /// The id under which this directory's key is stored, if one was assigned.
     fn key_id(&self) -> Result<Option<String>, SealError> {
-        let file = match File::open(self.path.join(self.key_id_file)) {
+        let path = self.path.join(self.key_id_file);
+        let file = match retry::while_in_use(|| File::open(&path)) {
             Ok(file) => file,
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
             Err(error) => return Err(error.into()),
@@ -321,7 +325,8 @@ impl SealedDir {
         ));
 
         let result = write_synced(&temp, bytes)
-            .and_then(|()| fs::rename(&temp, target))
+            // A refused rename leaves both files as they were.
+            .and_then(|()| retry::while_in_use(|| fs::rename(&temp, target)))
             .and_then(|()| self.sync().map_err(|_| io::ErrorKind::Other.into()));
         if let Err(error) = result {
             let _ = fs::remove_file(&temp);
@@ -339,7 +344,7 @@ impl SealedDir {
 }
 
 pub(crate) fn remove_if_present(path: &Path) -> Result<(), SealError> {
-    match fs::remove_file(path) {
+    match retry::while_in_use(|| fs::remove_file(path)) {
         Ok(()) => Ok(()),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
         Err(error) => Err(error.into()),
