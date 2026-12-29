@@ -785,6 +785,20 @@ mod tests {
     }
 
     #[test]
+    fn only_an_https_proxy_can_take_credentials() {
+        let fixture = Fixture::new("cfg-https-proxy");
+        for (table, expected) in [
+            ("", false),
+            ("[network]\nproxy = 'http://proxy.example:3128'", false),
+            ("[network]\nproxy = 'https://proxy.example'", true),
+            ("[network]\nproxy = 'HTTPS://proxy.example:8443'", true),
+        ] {
+            let config = network(&fixture, table).unwrap();
+            assert_eq!(config.has_https_proxy(), expected, "{table}");
+        }
+    }
+
+    #[test]
     fn network_settings_cannot_weaken_certificate_checks_or_embed_secrets() {
         let fixture = Fixture::new("cfg-weaken");
         let ca = ca_path(&fixture);
