@@ -8,6 +8,7 @@ use super::{Tool, failure, one_line, optional_bool, optional_number, read_file, 
 use crate::{
     server::{Failure, OfficeFiles, OfficeTool},
     word::{
+        WordError,
         read::{self, ReadOptions},
         write::{self, Block, Edit, NewDocument, Table, Text},
     },
@@ -25,6 +26,10 @@ const BAD_LAYOUT: &str = "Sayfa ayarı ya da tablo anlaşılamadı. margin_cm 0.
      paragraph_spacing_pt 0-72, line_spacing 0.8-3 arası sayı olmalı; tabloda column_widths \
      her sütun için 1-1000 arası bir sayı olmalı.";
 const MAX_CHANGES: usize = 50;
+const SAME_PLACE: &str = "Aynı paragraf ya da hücre listede birden fazla değişiklikle \
+     değiştiriliyor; biri diğerini silerdi. O yer için tek set_paragraph ya da set_cell ver.";
+const OTHER_PATH: &str = "\"changes\" içindeki her değişiklik aynı belgeye aittir; başka bir \
+     dosya için ayrı bir çağrı yap.";
 const BAD_CHANGES: &str = "\"changes\" 1 ile 50 arasında değişiklik listesi olmalı; yanında yalnız \
      path verilir. Birden çok değişiklikte insert_paragraph \"like\" almaz, aynı tabloya iki \
      insert_rows varsa \"like\" verilmez.";
@@ -39,7 +44,20 @@ const LAYOUT: [&str; 4] = [
 fn plain(content: &Text) -> String {
     match content {
         Text::Plain(content) => one_line(content),
-        Text::Runs(runs) => one_line(&runs.iter().map(|run| run.text.as_str()).collect::<String>()),
+        Text::Runs(runs) => {
+            let mut shown = one_line(&runs.iter().map(|run| run.text.as_str()).collect::<String>());
+            for (label, wanted) in [("kalın", (true, false)), ("italik", (false, true))] {
+                let parts: Vec<String> = runs
+                    .iter()
+                    .filter(|run| (run.bold && wanted.0) || (run.italic && wanted.1))
+                    .map(|run| format!("\"{}\"", one_line(&run.text)))
+                    .collect();
+                if !parts.is_empty() {
+                    shown.push_str(&format!(" [{label}: {}]", parts.join(", ")));
+                }
+            }
+            shown
+        }
     }
 }
 
@@ -237,6 +255,12 @@ fn edits_of(arguments: &Value) -> Result<Vec<Edit>, Failure> {
         .as_array()
         .filter(|list| alone && (1..=MAX_CHANGES).contains(&list.len()))
         .ok_or(BAD_CHANGES)?;
+    if list.iter().any(|change| {
+        let path = &change["path"];
+        !path.is_null() && *path != arguments["path"]
+    }) {
+        return Err(OTHER_PATH.into());
+    }
     let changes = (1..)
         .zip(list)
         .map(|(number, change)| {
@@ -254,7 +278,21 @@ fn check_together(changes: &[Edit]) -> Result<(), Failure> {
     if changes.len() == 1 {
         return Ok(());
     }
+    let mut set = Vec::new();
     for change in changes {
+        let place = match *change {
+            Edit::SetParagraph { block, .. } => Some((block, 0, 0)),
+            Edit::SetCell {
+                block, row, column, ..
+            } => Some((block, row, column)),
+            _ => None,
+        };
+        if let Some(place) = place {
+            if set.contains(&place) {
+                return Err(SAME_PLACE.into());
+            }
+            set.push(place);
+        }
         let moved = match change {
             Edit::InsertParagraph { like, .. } => like.is_some(),
             Edit::InsertRows { block, like, .. } => {
@@ -276,16 +314,17 @@ fn check_together(changes: &[Edit]) -> Result<(), Failure> {
 }
 
 /// The order to apply in, so that every number still means what it did when
-/// the document was read: changes that move nothing first, then insertions
-/// from the end of the document towards its start.
+/// the document was read: changes that move nothing first (replacements before
+/// rewrites), then insertions from the end of the document towards its start.
 fn in_order(changes: &[Edit]) -> Vec<(usize, &Edit)> {
     let mut ordered: Vec<(usize, &Edit)> = (1..).zip(changes).collect();
     ordered.sort_by_key(|&(number, change)| match change {
-        Edit::InsertRows { block, after, .. } => (1, Reverse((*block, *after, number))),
+        Edit::ReplaceText { .. } => (0, Reverse((0, 0, usize::MAX - number))),
+        Edit::InsertRows { block, after, .. } => (2, Reverse((*block, *after, number))),
         Edit::InsertParagraph { after, .. } | Edit::InsertTable { after, .. } => {
-            (2, Reverse((*after, 0, number)))
+            (3, Reverse((*after, 0, number)))
         }
-        _ => (0, Reverse((0, 0, usize::MAX - number))),
+        _ => (1, Reverse((0, 0, usize::MAX - number))),
     });
     ordered
 }
@@ -303,10 +342,22 @@ fn describe_change(change: &Edit) -> String {
         Edit::SetParagraph { block, text } => {
             format!("{block}. paragrafın yeni metni: \"{}\"", plain(text))
         }
-        Edit::InsertParagraph { after, text, .. } => format!(
-            "{after}. bloktan sonra yeni paragraf eklenecek: \"{}\"",
-            plain(text)
-        ),
+        Edit::InsertParagraph {
+            after,
+            text,
+            like,
+            align,
+        } => {
+            let mut line = format!(
+                "{after}. bloktan sonra yeni paragraf{} eklenecek: \"{}\"",
+                aligned(*align),
+                plain(text)
+            );
+            if let Some(like) = like {
+                line.push_str(&format!(" (biçim {like}. bloktan)"));
+            }
+            line
+        }
         Edit::SetCell {
             block,
             row,
@@ -375,10 +426,11 @@ fn describe_edit(arguments: &Value, exists: bool) -> Result<String, Failure> {
 
 fn edit(arguments: &Value, files: &mut dyn OfficeFiles) -> Result<String, Failure> {
     let changes = edits_of(arguments)?;
-    let mut bytes = read_file(arguments, files)?;
+    let original = read_file(arguments, files)?;
+    let mut bytes = original.clone();
     let mut notes: Vec<String> = Vec::new();
     for (number, change) in in_order(&changes) {
-        let edited = write::edit_described(&bytes, change).map_err(|error| {
+        let explained = |error: WordError| {
             if changes.len() == 1 {
                 failure(error)
             } else {
@@ -386,7 +438,15 @@ fn edit(arguments: &Value, files: &mut dyn OfficeFiles) -> Result<String, Failur
                     "{number}. değişiklik yapılamadı, belge aynen kaldı: {error}"
                 ))
             }
-        })?;
+        };
+        // A rewrite would undo what a replacement just did in the same place.
+        if changes.len() > 1
+            && write::target_source(&original, change).map_err(explained)?
+                != write::target_source(&bytes, change).map_err(explained)?
+        {
+            return Err(SAME_PLACE.into());
+        }
+        let edited = write::edit_described(&bytes, change).map_err(explained)?;
         bytes = edited.bytes;
         notes.extend(edited.note.filter(|note| !notes.contains(note)));
     }
@@ -495,7 +555,8 @@ pub(super) fn tools() -> Vec<Box<dyn OfficeTool>> {
                     "row": { "type": "integer" },
                     "column": { "type": "integer" },
                     "rows": rows(),
-                    "like": { "type": "integer", "description": "insert_rows: biçimi alınacak satır." },
+                    "like": { "type": "integer", "description": "Biçimi alınacak paragraf; insert_rows: satır." },
+                    "align": alignment(),
                     "table": { "type": "object", "description": "word_create'teki tablo alanları: rows, header, borders, column_widths, column_align." },
                     "changes": { "type": "array", "items": { "type": "object" }, "description": "Her biri action ve alanlarıyla; numaralar belgenin şimdiki haline göre." }
                 })

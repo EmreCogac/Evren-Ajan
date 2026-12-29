@@ -109,6 +109,34 @@ pub struct Edited {
     pub note: Option<String>,
 }
 
+/// The markup of the paragraph or cell a change would overwrite, `None` for a
+/// change that overwrites neither. Two documents with equal answers hold the
+/// same thing there.
+pub fn target_source(bytes: &[u8], change: &Edit) -> Result<Option<String>, WordError> {
+    let (block, cell) = match *change {
+        Edit::SetParagraph { block, .. } => (block, None),
+        Edit::SetCell {
+            block, row, column, ..
+        } => (block, Some((row, column))),
+        _ => return Ok(None),
+    };
+    guarded(bytes, move |bytes, _| {
+        let mut package = Package::open(bytes)?;
+        let part = package.main.clone();
+        let source = package.text(&part)?.ok_or(WordError::Unreadable)?;
+        let root = parse(&source)?;
+        let body = root.child("w:body").ok_or(WordError::Unreadable)?;
+        let blocks = blocks(body);
+        let mut element = block_at(&blocks, block)?.element;
+        if let Some((row, column)) = cell {
+            let rows = rows(element);
+            let cells = cells(block_at(&rows, row)?.element);
+            element = block_at(&cells, column)?.element;
+        }
+        Ok(Some(slice(&source, element).to_owned()))
+    })
+}
+
 /// Returns the changed document, or an error and no document at all.
 pub fn edit(bytes: &[u8], change: &Edit) -> Result<Vec<u8>, WordError> {
     edit_described(bytes, change).map(|edited| edited.bytes)

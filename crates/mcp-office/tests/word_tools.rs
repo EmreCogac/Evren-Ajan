@@ -190,3 +190,72 @@ fn unclear_change_lists_are_refused() {
         assert!(failed, "{text}");
     }
 }
+
+#[test]
+fn one_change_of_a_list_never_overwrites_another() {
+    let mut files = Files::default();
+    run(&mut files, "word_create", letter());
+    let before = files.0["a.docx"].clone();
+    let set = |text: &str| json!({ "action": "set_paragraph", "block": 1, "text": text });
+    let cell = json!({ "action": "set_cell", "block": 2, "row": 2, "column": 1, "text": "x" });
+    let replace = |find: &str| json!({ "action": "replace_text", "find": find, "replace": "y" });
+    for changes in [
+        vec![set("a"), set("b")],
+        vec![cell.clone(), cell.clone()],
+        vec![set("a"), replace("Bir")],
+        vec![replace("Deneme"), cell.clone()],
+    ] {
+        let (text, failed) = ask(
+            &mut files,
+            "tools/call",
+            "word_edit",
+            json!({ "changes": changes }),
+        );
+        assert!(failed, "{text}");
+        assert_eq!(files.0["a.docx"], before);
+    }
+    // The same table, but another cell, is fine.
+    run(
+        &mut files,
+        "word_edit",
+        json!({ "changes": [replace("90"), cell, set("Yeni")] }),
+    );
+    let text = read(&mut files);
+    assert!(
+        text.contains("Yeni") && text.contains('x') && text.contains('y'),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_change_naming_another_file_is_refused() {
+    let mut files = Files::default();
+    run(&mut files, "word_create", letter());
+    let change = json!({ "action": "set_paragraph", "block": 1, "text": "x", "path": "b.docx" });
+    let (text, failed) = ask(
+        &mut files,
+        "evren/summary",
+        "word_edit",
+        json!({ "changes": [change] }),
+    );
+    assert!(failed, "{text}");
+}
+
+#[test]
+fn the_question_names_formatting_and_alignment() {
+    let mut files = Files::default();
+    run(&mut files, "word_create", letter());
+    let insert = json!({ "action": "insert_paragraph", "after": 1, "like": 1, "align": "right",
+        "text": [{ "text": "Not: ", "bold": true }, { "text": "ek", "italic": true }] });
+    let (summary, failed) = ask(&mut files, "evren/summary", "word_edit", insert.clone());
+    assert!(!failed, "{summary}");
+    for expected in [
+        "sağa dayalı",
+        "biçim 1. bloktan",
+        "[kalın: \"Not: \"]",
+        "[italik: \"ek\"]",
+    ] {
+        assert!(summary.contains(expected), "{expected}\n{summary}");
+    }
+    run(&mut files, "word_edit", insert);
+}

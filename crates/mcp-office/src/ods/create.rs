@@ -133,7 +133,9 @@ fn paragraphs(text: &str) -> String {
                     while chars.next_if_eq(&' ').is_some() {
                         count += 1;
                     }
-                    let literal = usize::from(!after_space);
+                    // Readers may drop a space at the end of a paragraph, too.
+                    let ends = chars.peek().is_none_or(|&c| c == '\t');
+                    let literal = usize::from(!after_space && !ends);
                     out.push_str(&" ".repeat(literal));
                     if count > literal {
                         let _ = write!(out, "<text:s text:c=\"{}\"/>", count - literal);

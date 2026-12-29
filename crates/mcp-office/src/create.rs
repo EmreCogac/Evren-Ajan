@@ -161,9 +161,10 @@ pub(crate) fn escaped(text: &str) -> String {
 }
 
 fn check_name(name: &str) -> Result<(), CreateError> {
-    let length = name.encode_utf16().count();
-    if length == 0
-        || length > 31
+    // Excel keeps the name "History" for itself.
+    if name.trim().is_empty()
+        || name.eq_ignore_ascii_case("history")
+        || name.encode_utf16().count() > 31
         || name.starts_with('\'')
         || name.ends_with('\'')
         || name.contains(|c: char| "[]:*?/\\".contains(c) || c.is_control() || unwritable(c))
@@ -218,7 +219,8 @@ fn check(sheets: &[Sheet]) -> Result<(), CreateError> {
                 Value::Number(n) if !n.is_finite() => return Err(Refused("Sayı geçersiz.")),
                 Value::Text(text) | Value::Formula(text) => {
                     chars = chars.saturating_add(text.chars().count());
-                    if text.contains(unwritable) {
+                    // XML readers turn a lone carriage return into a line break.
+                    if text.contains(unwritable) || text.replace("\r\n", "").contains('\r') {
                         return Err(Refused("Metinde yazılamayan görünmez karakterler var."));
                     }
                 }

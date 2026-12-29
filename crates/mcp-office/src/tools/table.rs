@@ -19,6 +19,8 @@ const BAD_SHEETS: &str = "\"sheets\" şöyle olmalı: [{\"name\":\"Liste\",\"hea
                           \"rows\":[[\"Deneme\",90]]}].";
 const NOT_A_TABLE: &str = "Bu dosya bir hesap tablosu (.xlsx ya da .ods) değil.";
 const NO_FILE: &str = "Bu adda bir dosya yok. Önce list_files ile dosya adını kontrol et.";
+const LONG_NUMBER: &str = "15 haneden uzun sayılar bozulur. Numara ise tırnak içinde metin \
+                           olarak ver.";
 const NO_ODS_FORMAT: &str =
     "ODS dosyalarında biçim verilemiyor (kalın, sayı biçimi, genişlik). Biçimsiz dene.";
 
@@ -47,12 +49,17 @@ fn cell(value: &Value) -> Result<Cell, Failure> {
     Ok(match value {
         Value::Null => Cell::Empty,
         Value::Bool(flag) => Cell::Bool(*flag),
-        Value::Number(number) => Cell::Number(
-            number
+        Value::Number(number) => {
+            let number = number
                 .as_f64()
                 .filter(|number| number.is_finite())
-                .ok_or("Sayı geçersiz.")?,
-        ),
+                .ok_or("Sayı geçersiz.")?;
+            // Spreadsheets keep 15 digits; a longer identifier would change.
+            if number.fract() == 0.0 && number.abs() >= 1e15 {
+                return Err(LONG_NUMBER.into());
+            }
+            Cell::Number(number)
+        }
         Value::String(text) => match text.strip_prefix('\'') {
             Some(literal) => Cell::Text(literal.to_owned()),
             None if text.starts_with('=') => Cell::Formula(text.clone()),
