@@ -744,12 +744,12 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T6.6
   - Bitti sayılır: Her sürüme SBOM ekleniyor; Rust ve arayüz bağımlılıkları dahil.
 
-- [ ] **T6.2** — BT birimleri için kurulum ve `policy.toml` kılavuzu
+- [~] **T6.2** — BT birimleri için kurulum ve `policy.toml` kılavuzu — Ajan: opencode/glm-5.3 · 2026-12-29
   - Yer: `docs/BT_KILAVUZU.md`
   - Bağımlı: T6.7, T6.8
   - Bitti sayılır: Her ayar örnekle anlatılmış; örnek dosya çekirdeğin okuyucusuyla doğrulanmış; proxy, CA ve hafıza kilidi adımları var.
 
-- [ ] **T6.3** — GPO ile toplu dağıtım dokümanı
+- [~] **T6.3** — GPO ile toplu dağıtım dokümanı — Ajan: opencode/glm-5.3 · 2026-12-29
   - Yer: `docs/GPO.md`
   - Bağımlı: T6.7
   - Bitti sayılır: MSI ve `policy.toml` dağıtımı adım adım; bir Windows alan ortamında denenmiş veya denenmediği açıkça yazılmış.
