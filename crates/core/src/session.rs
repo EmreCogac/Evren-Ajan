@@ -512,11 +512,14 @@ impl<A: Approver + Sync> AgentSession<A> {
     pub async fn resume_latest(&mut self) -> Result<usize, SessionError> {
         let (store, id, history) = audited(&self.audit, || {
             let store = self.history_store()?;
-            let Some(id) = self.newest(&store)? else {
-                return Err(SessionError::NoSavedChat);
-            };
-            let history = store.load(&id)?;
-            Ok((store, id, history))
+            for id in self.newest_first(&store)? {
+                let history = store.load(&id)?;
+                // Saving switched on before the first message leaves an empty one.
+                if !history.is_empty() {
+                    return Ok((store, id, history));
+                }
+            }
+            Err(SessionError::NoSavedChat)
         })?;
         let count = history.len();
         self.begin(history).await?;
@@ -543,13 +546,17 @@ impl<A: Approver + Sync> AgentSession<A> {
         )?)
     }
 
-    fn newest(&self, store: &HistoryStore) -> Result<Option<SessionId>, SessionError> {
+    fn newest_first(&self, store: &HistoryStore) -> Result<Vec<SessionId>, SessionError> {
         let folder = self.data_dir.join(HISTORY_DIR);
-        Ok(store.list()?.into_iter().max_by_key(|id| {
-            fs::metadata(folder.join(format!("session-{}.evh", id.as_str())))
-                .and_then(|metadata| metadata.modified())
-                .ok()
-        }))
+        let mut ids = store.list()?;
+        ids.sort_by_cached_key(|id| {
+            std::cmp::Reverse(
+                fs::metadata(folder.join(format!("session-{}.evh", id.as_str())))
+                    .and_then(|metadata| metadata.modified())
+                    .ok(),
+            )
+        });
+        Ok(ids)
     }
 
     /// Masking as the policy and the user's choice have it now. A change to

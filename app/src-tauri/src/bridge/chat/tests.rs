@@ -427,6 +427,8 @@ async fn a_saved_conversation_goes_on_and_can_be_forgotten() {
     chat.bridge().chat_keep().await.unwrap();
     chat.ask("ilk soru").await.0.unwrap();
     chat.bridge().chat_new().await.unwrap();
+    // Switched on again before a message: the older one is still found.
+    chat.bridge().chat_keep().await.unwrap();
 
     let lines = chat.bridge().chat_continue().await.unwrap();
     let shown: Vec<_> = lines.iter().map(|line| (line.role, &*line.text)).collect();
