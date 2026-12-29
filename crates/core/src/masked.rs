@@ -18,7 +18,7 @@
 
 use std::{
     collections::HashSet,
-    sync::{Mutex, MutexGuard, PoisonError},
+    sync::{Arc, Mutex, MutexGuard, PoisonError},
 };
 
 use evren_masking::{
@@ -47,6 +47,31 @@ pub enum HideStatus {
     Hiding(usize),
 }
 
+/// The user's own words to hide. Clones share one list, so it can outlive a
+/// model and be filled before there is one. It is never saved.
+#[derive(Clone, Default)]
+pub struct HiddenWords(Arc<Mutex<HideList>>);
+
+impl HiddenWords {
+    pub fn add(&self, entry: &str) -> Result<Added, HideError> {
+        lock(&self.0).add(entry)
+    }
+
+    /// Takes an entry off the list. False if it was not on it.
+    pub fn remove(&self, entry: &str) -> bool {
+        lock(&self.0).remove(entry)
+    }
+
+    pub fn clear(&self) {
+        lock(&self.0).clear();
+    }
+
+    /// The list, only for showing it to the user.
+    pub fn entries(&self) -> Vec<String> {
+        lock(&self.0).entries().map(str::to_owned).collect()
+    }
+}
+
 /// A [`ChatModel`] that never lets the wrapped one see personal data.
 pub struct MaskedModel<M> {
     inner: M,
@@ -55,7 +80,7 @@ pub struct MaskedModel<M> {
     /// Made at the first request of a conversation.
     session: Mutex<Option<Session>>,
     /// The user's own words to hide. Locked after `session`, never before.
-    hidden: Mutex<HideList>,
+    hidden: HiddenWords,
     /// Ids of the calls in the latest answer that must not run.
     refused: Mutex<HashSet<String>>,
 }
@@ -72,7 +97,7 @@ impl<M: ChatModel> MaskedModel<M> {
             enabled,
             context_bytes: DEFAULT_CONTEXT_BYTES,
             session: Mutex::default(),
-            hidden: Mutex::default(),
+            hidden: HiddenWords::default(),
             refused: Mutex::default(),
         }
     }
@@ -81,6 +106,16 @@ impl<M: ChatModel> MaskedModel<M> {
     pub fn with_context_bytes(mut self, context_bytes: usize) -> Self {
         self.context_bytes = context_bytes;
         self
+    }
+
+    /// Uses a list kept by the caller instead of an empty one of its own.
+    pub fn with_hidden_words(mut self, hidden: HiddenWords) -> Self {
+        self.hidden = hidden;
+        self
+    }
+
+    pub(crate) fn inner_mut(&mut self) -> &mut M {
+        &mut self.inner
     }
 
     pub fn inner(&self) -> &M {
@@ -100,25 +135,25 @@ impl<M: ChatModel> MaskedModel<M> {
     /// Hides `entry` from the next request on. Check [`MaskedModel::hide_status`]:
     /// with masking off the entry is kept but hides nothing.
     pub fn hide(&self, entry: &str) -> Result<Added, HideError> {
-        lock(&self.hidden).add(entry)
+        self.hidden.add(entry)
     }
 
     /// Takes an entry off the list. False if it was not on it.
     pub fn unhide(&self, entry: &str) -> bool {
-        lock(&self.hidden).remove(entry)
+        self.hidden.remove(entry)
     }
 
     pub fn clear_hidden(&self) {
-        lock(&self.hidden).clear();
+        self.hidden.clear();
     }
 
     /// The list, only for showing it to the user.
     pub fn hidden_entries(&self) -> Vec<String> {
-        lock(&self.hidden).entries().map(str::to_owned).collect()
+        self.hidden.entries()
     }
 
     pub fn hide_status(&self) -> HideStatus {
-        match lock(&self.hidden).len() {
+        match lock(&self.hidden.0).len() {
             _ if !self.enabled => HideStatus::Off,
             0 => HideStatus::Empty,
             count => HideStatus::Hiding(count),
@@ -134,7 +169,7 @@ impl<M: ChatModel> MaskedModel<M> {
 
     fn mask_request(&self, messages: &[Message]) -> Vec<Message> {
         let mut guard = lock(&self.session);
-        let hidden = lock(&self.hidden);
+        let hidden = lock(&self.hidden.0);
         let session = guard.get_or_insert_with(|| Session::seeded(&seed(messages, &hidden)));
         // A value found in a later message must also be hidden in an earlier
         // one, so mask again until a pass finds nothing new.

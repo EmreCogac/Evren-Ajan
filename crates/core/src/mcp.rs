@@ -95,6 +95,9 @@ type Transport = dyn Fn(&[u8], &mut dyn OfficeFiles) -> Option<Vec<u8>> + Send +
 /// The office tools of this program, ready to register. They share the undo
 /// history of `writes`.
 pub fn builtin_tools(writes: WriteContext) -> Result<Vec<Box<dyn Tool>>, McpError> {
+    // The handshake has few slots: sessions that start together take turns.
+    static STARTING: Mutex<()> = Mutex::new(());
+    let _turn = STARTING.lock().unwrap_or_else(PoisonError::into_inner);
     let server = Server::builtin();
     connect(
         Arc::new(move |message, files| server.handle(message, files)),

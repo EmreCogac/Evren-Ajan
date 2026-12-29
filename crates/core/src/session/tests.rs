@@ -15,6 +15,8 @@ use wiremock::{
 };
 
 use super::*;
+use crate::memory::{MemoryStore, Section};
+use serde_json::Value;
 
 const TCKN: &str = "10000000146";
 const MEMORY_TOOL: &str = "_memory";
@@ -84,6 +86,7 @@ impl Folders {
             model: "m".to_owned(),
             approver: Refuse,
             keys: Keys::Vault(Arc::clone(&self.1) as Arc<dyn KeyVault>),
+            hidden: HiddenWords::default(),
         }
     }
 
@@ -211,6 +214,17 @@ async fn program_records_and_working_folder_never_overlap() {
         );
     }
     check_folder(&data, &folders.0.join("ws")).unwrap();
+    // A records folder that is really somewhere inside the working folder.
+    #[cfg(unix)]
+    {
+        fs::remove_dir(data.join("skills")).unwrap();
+        fs::create_dir(folders.0.join("ws").join("s")).unwrap();
+        std::os::unix::fs::symlink(folders.0.join("ws").join("s"), data.join("skills")).unwrap();
+        assert!(matches!(
+            check_folder(&data, &folders.0.join("ws")),
+            Err(SessionError::Overlap)
+        ));
+    }
     assert!(matches!(
         check_folder(Path::new("data"), &folders.0.join("ws")),
         Err(SessionError::DataDir)
@@ -260,4 +274,140 @@ async fn switches_apply_at_once_only_when_that_is_safe() {
     assert_eq!((stored.masking, stored.memory), (Some(true), Some(true)));
     let audit = fs::read_to_string(folders.0.join("data").join(AUDIT_FILE)).unwrap();
     assert!(audit.contains("set_masking") && audit.contains("set_memory"));
+}
+
+#[tokio::test]
+async fn every_tool_has_a_turkish_title() {
+    let (folders, server) = (Folders::new(), gateway().await);
+    let mut session = folders.start(&server).await;
+    session.set_memory(true).await.unwrap();
+    let names = session.tool_names();
+    assert!(names.len() >= 22, "{names:?}");
+    for name in names {
+        assert_ne!(tool_title(&name), name, "{name}");
+    }
+}
+
+/// The list outlives a session, can be filled before there is one, and a
+/// changed model keeps the conversation and its placeholders.
+#[tokio::test]
+async fn the_hide_list_and_a_changed_model_keep_everything_hidden() {
+    let (folders, server) = (Folders::new(), gateway().await);
+    let hidden = HiddenWords::default();
+    hidden.add("Zerrin").unwrap();
+    for _ in 0..2 {
+        let policy = PolicyConfig::for_tests(None, false);
+        let mut config = folders.config(&server, policy);
+        config.hidden = hidden.clone();
+        let mut session = AgentSession::start(config).await.unwrap();
+        assert_eq!(session.hidden_entries(), ["Zerrin"]);
+        say(&mut session, &format!("Zerrin {TCKN}")).await;
+        session.set_model("baska-model");
+        say(&mut session, "devam").await;
+        assert_eq!(session.history().len(), 4);
+    }
+    let sent = bodies(&server).await;
+    for body in &sent {
+        assert!(!body.contains(TCKN) && !body.contains("Zerrin"), "{body}");
+    }
+    let body: Value = serde_json::from_str(&sent[1]).unwrap();
+    assert_eq!(body["model"], "baska-model");
+}
+
+#[tokio::test]
+async fn saving_is_started_once_reported_when_it_fails_and_forgotten_completely() {
+    let (folders, server) = (Folders::new(), gateway().await);
+    let mut session = folders.start(&server).await;
+    say(&mut session, "merhaba").await;
+    session.start_saving().unwrap();
+    session.start_saving().unwrap();
+    let history = folders.0.join("data").join(HISTORY_DIR);
+    let saved = || {
+        fs::read_dir(&history)
+            .unwrap()
+            .filter(|entry| {
+                let name = entry.as_ref().unwrap().file_name();
+                name.to_string_lossy().ends_with(".evh")
+            })
+            .count()
+    };
+    assert!(session.is_saving());
+    assert_eq!(saved(), 1);
+
+    // The key is gone: every further save says so.
+    folders.1.0.lock().unwrap().clear();
+    let mut failed = false;
+    session
+        .run("devam", &mut |event: AgentEvent<'_>| {
+            failed |= matches!(event, AgentEvent::SaveFailed(_));
+        })
+        .await
+        .unwrap();
+    assert!(failed);
+    assert!(session.interrupted().is_err());
+
+    session.delete_saved_chats().unwrap().confirm().unwrap();
+    assert!(!session.is_saving());
+    assert_eq!(saved(), 0);
+    say(&mut session, "bir daha").await;
+    assert_eq!(saved(), 0);
+    assert!(matches!(
+        session.resume_latest().await,
+        Err(SessionError::NoSavedChat)
+    ));
+}
+
+#[tokio::test]
+async fn a_deleted_memory_record_is_not_sent_again() {
+    let (folders, server) = (Folders::new(), gateway().await);
+    let mut session = folders.start(&server).await;
+    let store = MemoryStore::open(
+        folders.0.join("data").join(MEMORY_DIR),
+        Shared(Arc::clone(&folders.1) as Arc<dyn KeyVault>),
+    )
+    .unwrap();
+    let first = store.add(Section::ALL[0], "Birinci not").unwrap();
+    store.add(Section::ALL[0], "Ikinci not").unwrap();
+    session.set_memory(true).await.unwrap();
+    say(&mut session, "bir").await;
+    session.delete_memory(first.id()).unwrap();
+    say(&mut session, "iki").await;
+    session.clear_memory().unwrap();
+    say(&mut session, "uc").await;
+
+    let sent = bodies(&server).await;
+    assert!(sent[0].contains("Birinci not"));
+    assert!(!sent[1].contains("Birinci not") && sent[1].contains("Ikinci not"));
+    assert!(!sent[2].contains("Ikinci not"));
+}
+
+/// The desktop app runs these on a multi-threaded runtime.
+#[tokio::test]
+async fn session_futures_can_move_between_threads() {
+    fn movable<T: Send>(value: T) -> T {
+        value
+    }
+    let (folders, server) = (Folders::new(), gateway().await);
+    let mut session = movable(folders.start(&server).await);
+    movable(session.run("x", &mut |_: AgentEvent<'_>| {}))
+        .await
+        .unwrap();
+    movable(session.new_chat()).await.unwrap();
+    movable(session.set_masking(true)).await.unwrap();
+}
+
+#[test]
+fn many_sessions_can_set_up_their_office_tools_at_once() {
+    let folders = Folders::new();
+    let audit = Arc::new(AuditLog::open(&folders.0.join("data").join(AUDIT_FILE)).unwrap());
+    let workspace = Workspace::open(folders.0.join("ws")).unwrap();
+    let writes = WriteContext::new(FileContext::new(workspace, audit));
+    std::thread::scope(|scope| {
+        let started: Vec<_> = (0..16)
+            .map(|_| scope.spawn(|| mcp::builtin_tools(writes.clone()).map(drop)))
+            .collect();
+        for thread in started {
+            thread.join().unwrap().unwrap();
+        }
+    });
 }

@@ -1,7 +1,10 @@
 use std::{
     collections::{HashMap, VecDeque},
     fs,
-    sync::atomic::{AtomicU32, AtomicU64, Ordering},
+    sync::{
+        Mutex,
+        atomic::{AtomicU32, AtomicU64, Ordering},
+    },
 };
 
 use super::input::read_lines;
@@ -166,7 +169,7 @@ async fn edits_after_approval_shows_quota_and_can_undo() {
     let (shown, server) = run(&sandbox, &["notu 85 yap", "", "e"]).await;
     assert_eq!(fs::read_to_string(&file).unwrap(), "Ali: 85\n");
     assert!(shown.contains("arac-modeli") && !shown.contains("metin-only"));
-    assert!(shown.contains("--- Yeni ---\n│ 85"), "{shown}");
+    assert!(shown.contains("--- Yeni ---\n│ │ 85"), "{shown}");
     assert!(shown.contains("4321"));
     assert!(!shown.contains('\u{1b}'));
     let sent = server.received_requests().await.unwrap();

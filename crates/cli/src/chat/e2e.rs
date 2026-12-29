@@ -1,7 +1,7 @@
 //! The whole chat against a scripted model: the PLAN.md class average task, and
 //! what must never leave the computer while doing it.
 
-use std::{fs, path::Path};
+use std::{fs, path::Path, sync::Mutex};
 
 use evren_client::{
     auth::ApiKey,
@@ -18,7 +18,7 @@ use wiremock::{
     matchers::{method, path},
 };
 
-use super::{approval::action_name, tests::*, *};
+use super::{tests::*, *};
 use crate::console::testing::Script;
 
 /// The sandbox's key store, shared with a store the test opens itself.
@@ -471,33 +471,4 @@ async fn skills_are_listed_with_the_problems_of_the_users_own() {
     let shown = talk_to(&server, sandbox.settings(), &["/beceriler", "/çık"]).await;
     assert!(shown.contains("Yüklenemedi:"), "{shown}");
     assert!(shown.contains("Kendi kalıbını eklemek için:"), "{shown}");
-}
-
-#[tokio::test]
-async fn every_tool_has_a_turkish_name() {
-    let sandbox = Sandbox::new();
-    let server = gateway("x").await;
-    let settings = sandbox.settings();
-    let mut session = AgentSession::start(SessionConfig {
-        policy: settings.policy,
-        settings: settings.choices,
-        data_dir: settings.data_dir,
-        folder: settings.folder,
-        client: Arc::new(client(&server)),
-        model: "m".to_owned(),
-        approver: Ask {
-            console: Arc::new(Script::new(&[])),
-            input: Arc::new(Typed(Mutex::default())),
-            pending: Arc::default(),
-        },
-        keys: settings.keys,
-    })
-    .await
-    .unwrap();
-    session.set_memory(true).await.unwrap();
-    let names = session.tool_names();
-    assert!(names.len() >= 22, "{names:?}");
-    for name in names {
-        assert_ne!(action_name(&name), name, "{name}");
-    }
 }

@@ -8,6 +8,9 @@
 //! audit log, memory and the session context. There is no way to leave one of
 //! them out. The agent is private: every change of conversation goes through
 //! this type, so masking is always reset and the context always set.
+//!
+//! A new folder needs a new session; pass the same [`HiddenWords`] to it, so
+//! that the user's list is not silently lost.
 
 use std::{
     fs, io,
@@ -26,16 +29,18 @@ use evren_policy::{
     config::{AdminPolicyError, PolicyConfig, SwitchState},
     settings::{SettingsError, UserSettings},
 };
-use serde_json::Value;
 use thiserror::Error;
 
 use crate::{
     agent::{Agent, AgentError, AgentEvent, Observer},
     evren::EvrenModel,
     history::{HistoryError, HistoryStore, KeyVault, SessionId},
-    masked::{HideStatus, MaskedModel},
+    masked::{HiddenWords, HideStatus, MaskedModel},
     mcp::{self, McpError},
-    memory::{MemoryError, MemoryRecord, MemoryStore, RecordId, context::load_session_context},
+    memory::{
+        MemoryError, MemoryRecord, MemoryStore, RecordId,
+        context::{load_session_context, session_context},
+    },
     message::Message,
     paths::{PathError, Workspace},
     registry::{RegistryError, ToolRegistry},
@@ -56,6 +61,8 @@ const SKILLS_DIR: &str = "skills";
 /// What the audit log names when saved conversations are touched.
 const HISTORY_TARGET: &str = "kayıtlı sohbetler";
 const MEMORY_TARGET: &str = "hafıza";
+/// What every memory tool's name ends with.
+const MEMORY_TOOL_SUFFIX: &str = "_memory";
 
 /// Where the keys that encrypt history and memory are kept.
 #[derive(Clone)]
@@ -105,6 +112,8 @@ pub struct SessionConfig<A> {
     pub model: String,
     pub approver: A,
     pub keys: Keys,
+    /// The user's words to hide. Keep one for the program run.
+    pub hidden: HiddenWords,
 }
 
 /// Why a session operation could not be done. Carries no content.
@@ -166,18 +175,6 @@ struct Saving {
     id: SessionId,
 }
 
-/// What a file change is about to do, for the approval question. Cheap to
-/// clone, and usable while the session is running.
-#[derive(Clone)]
-pub struct FilePreview(WriteContext);
-
-impl FilePreview {
-    /// See [`WriteContext::size_change`].
-    pub fn size_change(&self, tool: &str, arguments: &Value) -> Option<(Option<usize>, usize)> {
-        self.0.size_change(tool, arguments)
-    }
-}
-
 /// The agent of one chat window: one folder, one model, any number of
 /// conversations.
 pub struct AgentSession<A> {
@@ -186,7 +183,6 @@ pub struct AgentSession<A> {
     settings: UserSettings,
     data_dir: PathBuf,
     keys: Keys,
-    client: Arc<EvrenClient>,
     writes: WriteContext,
     audit: Arc<AuditLog>,
     skills: SkillSet,
@@ -195,6 +191,35 @@ pub struct AgentSession<A> {
     memory_in_use: bool,
     saving: Option<Saving>,
     notices: Vec<String>,
+}
+
+/// The Turkish name of a tool, for the screen. Every registered tool has one.
+pub fn tool_title(tool: &str) -> &str {
+    match tool {
+        "list_files" => "Klasör listeleme",
+        "read_file" => "Dosya okuma",
+        "write_file" => "Dosya yazma",
+        "edit_file" => "Dosya düzenleme",
+        "ocr" => "Resimden yazı okuma",
+        "skill" => "İş kalıbı yükleme",
+        "table_read" => "Çizelge okuma",
+        "table_write_cells" => "Çizelgede hücre yazma",
+        "table_add_column" => "Çizelgeye sütun ekleme",
+        "table_format" => "Çizelge biçimlendirme",
+        "table_add_sheet" => "Sayfa ekleme",
+        "table_rename_sheet" => "Sayfa adını değiştirme",
+        "table_delete_sheet" => "Sayfa silme",
+        "word_read" => "Word belgesi okuma",
+        "word_create" => "Word belgesi oluşturma",
+        "word_edit" => "Word belgesi düzenleme",
+        "pdf_read" => "PDF okuma",
+        "read_memory" => "Hafıza okuma",
+        "search_memory" => "Hafızada arama",
+        "save_memory" => "Hafızaya kaydetme",
+        "replace_memory" => "Hafıza kaydını değiştirme",
+        "delete_memory" => "Hafıza kaydını silme",
+        other => other,
+    }
 }
 
 /// Whether the agent may work in `folder`, so that a caller can say no before
@@ -217,10 +242,42 @@ fn open_folder(data_dir: &Path, folder: &Path) -> Result<Workspace, SessionError
     let data = canonical(data_dir).map_err(|_| SessionError::DataDir)?;
     let root =
         canonical(workspace.root()).map_err(|_| SessionError::Folder(PathError::NotFound))?;
-    if data.starts_with(&root) || root.starts_with(&data) {
+    // A linked folder of records can lie somewhere else than the data folder.
+    let linked = [SKILLS_DIR, HISTORY_DIR, MEMORY_DIR]
+        .into_iter()
+        .filter_map(|name| canonical(&data.join(name)).ok());
+    if root.starts_with(&data)
+        || linked
+            .chain([data.clone()])
+            .any(|records| records.starts_with(&root) || root.starts_with(&records))
+    {
         return Err(SessionError::Overlap);
     }
     Ok(workspace)
+}
+
+/// Every tool of a session except the memory tools, which come and go with the
+/// user's choice.
+fn tools(
+    writes: &WriteContext,
+    audit: &Arc<AuditLog>,
+    skills: &SkillSet,
+    client: &Arc<EvrenClient>,
+) -> Result<ToolRegistry, SessionError> {
+    let files = FileContext::new(writes.workspace().clone(), Arc::clone(audit));
+    let mut registry = ToolRegistry::new();
+    registry.register(Box::new(ListFiles(files.clone())))?;
+    registry.register(Box::new(ReadFile(files.clone())))?;
+    registry.register(Box::new(WriteFile(writes.clone())))?;
+    registry.register(Box::new(EditFile(writes.clone())))?;
+    for tool in mcp::builtin_tools(writes.clone())? {
+        registry.register(tool)?;
+    }
+    registry.register(Box::new(OcrTool::new(files, Arc::clone(client))))?;
+    if let Some(skill) = SkillTool::new(skills.clone(), Arc::clone(audit)) {
+        registry.register(Box::new(skill))?;
+    }
+    Ok(registry)
 }
 
 impl<A: Approver + Sync> AgentSession<A> {
@@ -236,6 +293,7 @@ impl<A: Approver + Sync> AgentSession<A> {
             model,
             approver,
             keys,
+            hidden,
         } = config;
         if let Some(problem) = policy.admin_error() {
             return Err(problem.into());
@@ -247,15 +305,16 @@ impl<A: Approver + Sync> AgentSession<A> {
         let model = MaskedModel::new(
             EvrenModel::new(Arc::clone(&client), model),
             policy.masking(settings.masking).enabled,
-        );
-        let agent = Agent::new(model, approver, ToolRegistry::new());
+        )
+        .with_hidden_words(hidden);
+        let registry = tools(&writes, &audit, &skills, &client)?;
+        let agent = Agent::new(model, approver, registry);
         let mut session = Self {
             agent,
             policy,
             settings,
             data_dir,
             keys,
-            client,
             writes,
             audit,
             skills,
@@ -283,8 +342,15 @@ impl<A: Approver + Sync> AgentSession<A> {
         } else {
             None
         };
-        // Before the tools change, so that a failure keeps the old ones.
-        let registry = self.registry(memory.as_ref())?;
+        // The other tools are set up once, so their definitions never change.
+        let audit = Arc::clone(&self.audit);
+        self.agent.change_tools(|registry| {
+            registry.retain(|name| !name.ends_with(MEMORY_TOOL_SUFFIX));
+            match &memory {
+                Some(store) => tools::memory::register(registry, Arc::clone(store), audit),
+                None => Ok(()),
+            }
+        })?;
         let context = match &memory {
             Some(store) => match load_session_context(Arc::clone(store)).await {
                 Ok(context) => context,
@@ -301,30 +367,9 @@ impl<A: Approver + Sync> AgentSession<A> {
         model.reset();
         model.set_enabled(masked);
         self.memory_in_use = memory.is_some();
-        self.agent.set_registry(registry);
         self.agent.set_session_context(context);
         self.agent.restore(history);
         Ok(())
-    }
-
-    fn registry(&self, memory: Option<&Arc<MemoryStore>>) -> Result<ToolRegistry, SessionError> {
-        let files = FileContext::new(self.writes.workspace().clone(), Arc::clone(&self.audit));
-        let mut registry = ToolRegistry::new();
-        registry.register(Box::new(ListFiles(files.clone())))?;
-        registry.register(Box::new(ReadFile(files.clone())))?;
-        registry.register(Box::new(WriteFile(self.writes.clone())))?;
-        registry.register(Box::new(EditFile(self.writes.clone())))?;
-        for tool in mcp::builtin_tools(self.writes.clone())? {
-            registry.register(tool)?;
-        }
-        registry.register(Box::new(OcrTool::new(files, Arc::clone(&self.client))))?;
-        if let Some(skill) = SkillTool::new(self.skills.clone(), Arc::clone(&self.audit)) {
-            registry.register(Box::new(skill))?;
-        }
-        if let Some(store) = memory {
-            tools::memory::register(&mut registry, Arc::clone(store), Arc::clone(&self.audit))?;
-        }
-        Ok(registry)
     }
 
     /// Things the user should be told, each once.
@@ -334,6 +379,17 @@ impl<A: Approver + Sync> AgentSession<A> {
 
     pub fn model_id(&self) -> &str {
         self.agent.model().inner().model_id()
+    }
+
+    /// Asks another model from the next request on. The conversation, its
+    /// placeholders and the tools stay.
+    pub fn set_model(&mut self, model: impl Into<String>) {
+        self.agent.model_mut().inner_mut().set_model_id(model);
+    }
+
+    /// Whether this conversation is being saved.
+    pub fn is_saving(&self) -> bool {
+        self.saving.is_some()
     }
 
     /// The daily quota left, as last reported by EVREN.
@@ -348,10 +404,6 @@ impl<A: Approver + Sync> AgentSession<A> {
 
     pub fn history(&self) -> &[Message] {
         self.agent.history()
-    }
-
-    pub fn file_preview(&self) -> FilePreview {
-        FilePreview(self.writes.clone())
     }
 
     /// Answers one user message. While the conversation is being saved, it is
@@ -384,21 +436,31 @@ impl<A: Approver + Sync> AgentSession<A> {
         }
     }
 
+    /// The file [`Self::undo`] would change, without changing it.
+    pub fn newest_change(&self) -> Option<String> {
+        self.writes.newest()
+    }
+
     /// Takes back the newest file change and returns its path, `None` when
     /// there is nothing to undo.
     pub fn undo(&self) -> Result<Option<String>, ToolError> {
         self.writes.undo()
     }
 
-    /// Starts an empty, unsaved conversation. The hide list stays.
+    /// Starts an empty, unsaved conversation. The hide list and the undo
+    /// history stay. On an error the old conversation goes on as it was.
     pub async fn new_chat(&mut self) -> Result<(), SessionError> {
+        self.begin(Vec::new()).await?;
         self.saving = None;
-        self.begin(Vec::new()).await
+        Ok(())
     }
 
-    /// Starts saving this conversation, encrypted, on this computer.
+    /// Starts saving this conversation, encrypted, on this computer. Does
+    /// nothing when it is saved already.
     pub fn start_saving(&mut self) -> Result<(), SessionError> {
-        self.saving = None;
+        if self.saving.is_some() {
+            return Ok(());
+        }
         let saving = audited(&self.audit, || {
             let saving = Saving {
                 store: self.history_store()?,
@@ -423,7 +485,6 @@ impl<A: Approver + Sync> AgentSession<A> {
             Ok((store, id, history))
         })?;
         let count = history.len();
-        self.saving = None;
         self.begin(history).await?;
         self.saving = Some(Saving { store, id });
         Ok(count)
@@ -500,8 +561,9 @@ impl<A: Approver + Sync> AgentSession<A> {
         }
         self.save_choice("set_memory", on, |settings| settings.memory = Some(on))?;
         if !on {
-            let registry = self.registry(None)?;
-            self.agent.set_registry(registry);
+            self.agent.change_tools(|registry| {
+                registry.retain(|name| !name.ends_with(MEMORY_TOOL_SUFFIX));
+            });
             self.agent.set_session_context(None);
             self.memory_in_use = false;
             return Ok(Applied::Now);
@@ -524,18 +586,20 @@ impl<A: Approver + Sync> AgentSession<A> {
         &mut self,
         action: &str,
         on: bool,
-        change: impl FnOnce(&mut UserSettings),
+        change: impl Fn(&mut UserSettings),
     ) -> Result<(), SessionError> {
         let target = if on { "açık" } else { "kapalı" };
         self.audit.record(action, target, Outcome::Requested)?;
-        let saved = UserSettings::update(&self.data_dir, change);
+        let saved = UserSettings::update(&self.data_dir, &change);
         let outcome = if saved.is_ok() {
             Outcome::Done
         } else {
             Outcome::Failed
         };
         let _ = self.audit.record(action, target, outcome);
-        self.settings = saved?;
+        saved?;
+        // Only what was chosen here: the other switch stays as read at start.
+        change(&mut self.settings);
         Ok(())
     }
 
@@ -580,7 +644,9 @@ impl<A: Approver + Sync> AgentSession<A> {
         let store = self.open_memory()?;
         audited_as(&self.audit, "delete_memory", id.as_str(), || {
             Ok(store.delete(id)?)
-        })
+        })?;
+        self.refresh_memory_notes();
+        Ok(())
     }
 
     /// Deletes every record and the memory key. Confirm with the user first.
@@ -588,7 +654,26 @@ impl<A: Approver + Sync> AgentSession<A> {
         let store = self.open_memory()?;
         audited_as(&self.audit, "clear_memory", MEMORY_TARGET, || {
             Ok(store.clear_all()?)
-        })
+        })?;
+        self.refresh_memory_notes();
+        Ok(())
+    }
+
+    /// Reads the memory notes of this conversation again, so that what was
+    /// deleted or corrected is not sent any more. [`Self::delete_memory`] and
+    /// [`Self::clear_memory`] do it themselves; call it after changing records
+    /// another way.
+    pub fn refresh_memory_notes(&mut self) {
+        if !self.memory_in_use {
+            return;
+        }
+        let records = self.memory.as_ref().map(|store| store.list());
+        let context = match records {
+            Some(Ok(records)) => session_context(&records),
+            // Better no notes than deleted ones.
+            _ => None,
+        };
+        self.agent.set_session_context(context);
     }
 
     /// The built-in skills and those in the user's folder, with what could not

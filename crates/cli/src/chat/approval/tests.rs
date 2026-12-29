@@ -25,17 +25,13 @@ async fn ask(text: &str, typed: &[&str]) -> (Option<UserDecision>, String) {
         input: Arc::new(Typed(Mutex::new(
             typed.iter().map(|&line| line.to_owned()).collect(),
         ))),
-        pending: Arc::new(Mutex::new(Pending {
-            note: None,
-            text: text.to_owned(),
-        })),
     };
     let decision = approver
         .request_approval(ApprovalRequest {
             level: evren_policy::approval::ApprovalLevel::Write,
             tool: "write_file",
             target: "a.txt",
-            details: None,
+            details: Some(text),
         })
         .await
         .unwrap();
@@ -49,7 +45,7 @@ async fn no_question_comes_before_the_whole_text_was_offered() {
     let (decision, shown) = ask(&text, &["e"]).await;
     assert_eq!(decision, None);
     assert!(!shown.contains("Onaylıyor musun?"), "{shown}");
-    assert!(shown.contains("41 satır"), "{shown}");
+    assert!(shown.contains("42 satır"), "{shown}");
 
     for typed in [&["", "", "", "e"][..], &["t", "", "e"]] {
         let (decision, shown) = ask(&text, typed).await;
@@ -72,7 +68,6 @@ async fn a_tools_own_description_is_shown_whole_before_the_question() {
     let approver = Ask {
         console: Arc::clone(&console),
         input: Arc::new(Typed(Mutex::new(["t", "", "e"].map(str::to_owned).into()))),
-        pending: Arc::default(),
     };
     let decision = approver
         .request_approval(ApprovalRequest {

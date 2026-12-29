@@ -7,7 +7,7 @@ mod input;
 
 use std::{
     path::{Path, PathBuf},
-    sync::{Arc, Mutex},
+    sync::Arc,
     time::Duration,
 };
 
@@ -15,13 +15,14 @@ use anyhow::{Context, anyhow, bail};
 use evren_client::{client::EvrenClient, keystore::KeyStore, models::Model};
 use evren_core::{
     agent::AgentEvent,
+    masked::HiddenWords,
     session::{AgentSession, Keys, SessionConfig, check_folder},
 };
 use evren_policy::{config::PolicyConfig, settings::UserSettings};
 
 use crate::console::{Console, Terminal, printable};
 pub(crate) use approval::is_yes;
-use approval::{Ask, Pending, lock, preview, show_event};
+use approval::{Ask, show_event};
 use commands::Outcome;
 pub use input::{Input, StdinLines};
 
@@ -101,11 +102,9 @@ where
         .map_err(|error| anyhow!("{}", error.user_message()))?;
     let model = choose_model(console.as_ref(), input.as_ref(), &models).await?;
 
-    let pending = Arc::new(Mutex::new(Pending::default()));
     let approver = Ask {
         console: Arc::clone(&console),
         input: Arc::clone(&input),
-        pending: Arc::clone(&pending),
     };
     let mut session = AgentSession::start(SessionConfig {
         policy: settings.policy,
@@ -116,6 +115,7 @@ where
         model,
         approver,
         keys: settings.keys,
+        hidden: HiddenWords::default(),
     })
     .await?;
 
@@ -134,7 +134,6 @@ where
     }
     commands::show_notices(console.as_ref(), &mut session);
 
-    let file_preview = session.file_preview();
     loop {
         console.show("\nSen: ");
         let line = tokio::select! {
@@ -155,15 +154,7 @@ where
             }
         }
         let observer_console = Arc::clone(&console);
-        let mut observer = |event: AgentEvent<'_>| {
-            if let AgentEvent::ToolStarted {
-                name, arguments, ..
-            } = &event
-            {
-                *lock(&pending) = preview(&file_preview, name, arguments);
-            }
-            show_event(observer_console.as_ref(), event);
-        };
+        let mut observer = |event: AgentEvent<'_>| show_event(observer_console.as_ref(), event);
         let result = tokio::select! {
             result = session.run(&line, &mut observer) => Some(result),
             _ = tokio::signal::ctrl_c() => None,

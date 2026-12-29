@@ -1,11 +1,10 @@
 //! What the user sees before and while the agent works: the approval question
 //! and the progress lines.
 
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::Arc;
 
-use evren_core::{agent::AgentEvent, session::FilePreview};
+use evren_core::{agent::AgentEvent, session::tool_title, tools::write::NEW_FILE};
 use evren_policy::approval::{ApprovalRequest, ApprovalUnavailable, Approver, UserDecision};
-use serde_json::Value;
 
 use super::Input;
 use crate::console::{Console, printable};
@@ -16,19 +15,10 @@ const PAGE_CHARS: usize = 2000;
 /// a line that lacks its mark.
 const FOLD_COLUMNS: usize = 76;
 
-/// What the next approval question is about, set when the tool starts.
-#[derive(Default)]
-pub(super) struct Pending {
-    /// Whether an existing file is replaced, for the question itself.
-    pub(super) note: Option<&'static str>,
-    pub(super) text: String,
-}
-
 /// Asks in the terminal before anything is changed.
 pub(super) struct Ask<C, I> {
     pub(super) console: Arc<C>,
     pub(super) input: Arc<I>,
-    pub(super) pending: Arc<Mutex<Pending>>,
 }
 
 impl<C: Console, I: Input> Ask<C, I> {
@@ -85,15 +75,9 @@ impl<C: Console, I: Input> Approver for Ask<C, I> {
         &self,
         request: ApprovalRequest<'_>,
     ) -> Result<Option<UserDecision>, ApprovalUnavailable> {
-        let pending = std::mem::take(&mut *lock(&self.pending));
-        let mut text = pending.text;
-        if let Some(details) = request.details {
-            if !text.is_empty() {
-                text.push('\n');
-            }
-            text.push_str("--- Yapılacak değişiklik ---");
-            text.push_str(&detailed(details));
-        }
+        let text = request.details.map_or_else(String::new, |details| {
+            format!("--- Yapılacak değişiklik ---{}", detailed(details))
+        });
         match self.read_through(&text).await {
             None => return Ok(None),
             Some(false) => return Ok(Some(UserDecision::Denied)),
@@ -101,9 +85,9 @@ impl<C: Console, I: Input> Approver for Ask<C, I> {
         }
         let question = format!(
             "Onaylıyor musun? {} → {}{} [e/h]: ",
-            action_name(request.tool),
+            tool_title(request.tool),
             printable(request.target).replace('\n', "<U+000A>"),
-            pending.note.unwrap_or_default()
+            note(&request)
         );
         Ok(self.answer(&question).await.map(|answer| {
             if is_yes(&answer) {
@@ -115,8 +99,15 @@ impl<C: Console, I: Input> Approver for Ask<C, I> {
     }
 }
 
-pub(super) fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+/// Says in the question itself whether a text file is replaced.
+fn note(request: &ApprovalRequest<'_>) -> &'static str {
+    match (request.tool, request.details) {
+        ("write_file" | "edit_file", Some(details)) if details.starts_with(NEW_FILE) => {
+            " (yeni dosya)"
+        }
+        ("write_file" | "edit_file", Some(_)) => " (var olan dosyanın üzerine yazılacak)",
+        _ => "",
+    }
 }
 
 /// Splits `text` into screenfuls at line ends. Joined together they are
@@ -187,71 +178,12 @@ pub(crate) fn is_yes(answer: &str) -> bool {
     matches!(answer, "e" | "E" | "evet" | "Evet" | "EVET")
 }
 
-/// The Turkish name of a tool, for the screen. Every registered tool has one.
-pub(super) fn action_name(tool: &str) -> &str {
-    match tool {
-        "list_files" => "Klasör listeleme",
-        "read_file" => "Dosya okuma",
-        "write_file" => "Dosya yazma",
-        "edit_file" => "Dosya düzenleme",
-        "ocr" => "Resimden yazı okuma",
-        "skill" => "İş kalıbı yükleme",
-        "table_read" => "Çizelge okuma",
-        "table_write_cells" => "Çizelgede hücre yazma",
-        "table_add_column" => "Çizelgeye sütun ekleme",
-        "table_format" => "Çizelge biçimlendirme",
-        "table_add_sheet" => "Sayfa ekleme",
-        "table_rename_sheet" => "Sayfa adını değiştirme",
-        "table_delete_sheet" => "Sayfa silme",
-        "word_read" => "Word belgesi okuma",
-        "word_create" => "Word belgesi oluşturma",
-        "word_edit" => "Word belgesi düzenleme",
-        "pdf_read" => "PDF okuma",
-        "read_memory" => "Hafıza okuma",
-        "search_memory" => "Hafızada arama",
-        "save_memory" => "Hafızaya kaydetme",
-        "replace_memory" => "Hafıza kaydını değiştirme",
-        "delete_memory" => "Hafıza kaydını silme",
-        other => other,
-    }
-}
-
-/// Everything a write is about to put in the file, shown before the question.
-pub(super) fn preview(writes: &FilePreview, tool: &str, arguments: &Value) -> Pending {
-    let text = |name: &str| arguments.get(name).and_then(Value::as_str).map(quoted);
-    let body = match tool {
-        "write_file" => text("content").map(|content| format!("--- Yazılacak içerik ---{content}")),
-        "edit_file" => text("old_text")
-            .zip(text("new_text"))
-            .map(|(old, new)| format!("--- Eski ---{old}\n--- Yeni ---{new}")),
-        _ => None,
-    };
-    let Some(body) = body else {
-        return Pending::default();
-    };
-    let (note, size) = match writes.size_change(tool, arguments) {
-        Some((Some(old), new)) => (
-            Some(" (var olan dosyanın üzerine yazılacak)"),
-            format!("Var olan dosyanın üzerine yazılacak: {old} bayt → {new} bayt.\n"),
-        ),
-        Some((None, new)) => (
-            Some(" (yeni dosya)"),
-            format!("Yeni dosya oluşturulacak: {new} bayt.\n"),
-        ),
-        None => (Some(" (dosyanın şu anki durumu okunamadı)"), String::new()),
-    };
-    Pending {
-        note,
-        text: format!("{size}{body}"),
-    }
-}
-
 pub(super) fn show_event(console: &impl Console, event: AgentEvent<'_>) {
     match event {
         AgentEvent::Text(text) => console.show(&printable(text)),
         AgentEvent::ToolStarted { name, target, .. } => {
             let target = printable(target).replace('\n', "<U+000A>");
-            console.say(&format!("\n[{}: {target}]", action_name(name)));
+            console.say(&format!("\n[{}: {target}]", tool_title(name)));
         }
         AgentEvent::ToolFinished {
             result: Err(error), ..

@@ -149,11 +149,12 @@ impl<M: ChatModel, A: Approver + Sync> Agent<M, A> {
         &mut self.model
     }
 
-    /// Replaces the tools, only between runs. The definitions sent to the model
-    /// change with them, so do it when a new conversation starts.
-    pub(crate) fn set_registry(&mut self, registry: ToolRegistry) {
-        self.tools_json = registry.definitions_json();
-        self.registry = registry;
+    /// Adds or takes away tools, only between runs. The definitions sent to
+    /// the model change with them.
+    pub(crate) fn change_tools<T>(&mut self, change: impl FnOnce(&mut ToolRegistry) -> T) -> T {
+        let result = change(&mut self.registry);
+        self.tools_json = self.registry.definitions_json();
+        result
     }
 
     pub(crate) fn registry(&self) -> &ToolRegistry {
