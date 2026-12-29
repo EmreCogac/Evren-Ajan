@@ -18,15 +18,15 @@ Aşağıda **(D)** denendi, **(K: kaynak)** okundu, **(?)** bilinmiyor demektir.
 | Konu | Sonuç (D) |
 |---|---|
 | Okuma, X11 / sway / mutter | Üçünde de GTK3, GTK4, Qt ağacı okundu; 13–23 öğe 20–60 ms (küçük pencereler) |
-| Basma ve yazma | GTK3, GTK4, Qt, Java, Writer'da çalıştı (yaklaşık 1–2 ms); Türkçe harfler bozulmadı |
+| Basma ve yazma | GTK3, GTK4, Qt, Java'da basma ve yazma, Writer'da yazma çalıştı (en çok 2 ms civarı) |
 | Odak | `DoAction` ve metin yazma **odağı değiştirmedi** (X11, sway). mutter'de odak ölçülemedi (?) |
 | `GrabFocus` | X11'de pencereyi öne getirdi; sway'de getirmedi; GTK4'te "desteklenmiyor" |
-| GTK3 / Java şifre alanı | Rol "password text"; metin yalnızca ● (uzunluk kadar). Üstüne yazılabiliyor |
+| GTK3 / Java şifre alanı | Rol "password text"; metin yalnızca ● (uzunluk kadar). GTK3'te üstüne yazılabildi |
 | **GTK4 `PasswordEntry`** | `GetText(0,-1)` boş, ama **`GetText(0, uzunluk)` şifreyi açık döndürdü** (4.8 ve 4.18) |
 | GTK4 gizli düz kutu | Şifre olduğu **hiç belli değil** (rol Text); aynı yolla açık okundu |
 | Qt şifre alanı | `GetRole` PasswordText; **rol adı "text"**. Metin boş, uzunluk görünüyor |
 | GTK4 sıradan kutu | `GetText(0,-1)` hep boş döndü; uzunluk vererek okunuyor |
-| "Şifreyi göster" benzeri kutu | Her araç takımında olduğu gibi okunuyor |
+| "Şifreyi göster" benzeri kutu | GTK3, GTK4 ve Qt'de olduğu gibi okunuyor |
 | Writer, 300 paragraf | **Yalnızca görünen 28–29 paragraf** ağaçta |
 | Calc sayfası | Trixie: 2 147 483 647 alt öğe bildiriyor, hepsini isteme reddediliyor. Bookworm: 5 sn'de yanıtsız |
 | GTK3 tablo, Qt liste | 1000 satırın hepsi ağaçta |
@@ -42,7 +42,8 @@ Aşağıda **(D)** denendi, **(K: kaynak)** okundu, **(?)** bilinmiyor demektir.
 
 - Debian'da `toolkit-accessibility` varsayılanı `false` **(D)**. Pardus 23 ve 25'in GNOME ve XFCE ayar
   paketlerinde bunu değiştiren satır yok **(K: depo.pardus.org.tr paketleri)**. Gerçek kurulum (?).
-- Kapalıyken de GTK3 ve GTK4 ağaçlarını yayımladı; **Qt yayımlamadı**, açılınca (yeniden başlatmadan) göründü **(D)**.
+- Kapalıyken de GTK3 ve GTK4 ağaçlarını yayımladı; **Qt yayımlamadı**. Sonradan açınca trixie'de
+  (Qt 6.9) yeniden başlatmadan göründü, bookworm'da (Qt 6.4) 3 sn içinde görünmedi **(D)**.
 - Açan: aynı kullanıcının **herhangi bir programı** (`org.a11y.Status.IsEnabled`); yönetici hakkı ve onay
   istenmiyor, ayar kalıcı yazılıyor **(D; K: `at-spi-bus-launcher.c`)**. Yönetici kilidi (dconf lock) (?).
 - Masaüstleri: Pardus 23 ve 25'te hem XFCE hem GNOME sürümü var; GNOME paketi `orca` da kuruyor **(K: paket
