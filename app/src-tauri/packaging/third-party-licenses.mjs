@@ -16,6 +16,52 @@ if (!target || !output) {
 const root = fileURLToPath(new URL("../../../", import.meta.url));
 const LICENSE_FILE = /^(licen[cs]e|copying|copyright|notice|unlicense)/i;
 
+// Standard texts, for packages that name a license but ship no file with it.
+const DISCLAIMER = `THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.`;
+const MIT_TEXT = `MIT License (copyright: the authors named in the list above)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+${DISCLAIMER}`;
+const BSD3_TEXT = `BSD 3-Clause License (copyright: the authors or the company named above)
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice, this
+   list of conditions and the following disclaimer.
+2. Redistributions in binary form must reproduce the above copyright notice,
+   this list of conditions and the following disclaimer in the documentation
+   and/or other materials provided with the distribution.
+3. Neither the name of the copyright holder nor the names of its contributors
+   may be used to endorse or promote products derived from this software
+   without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND
+ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.`;
+
 function licenseTexts(dir) {
   const texts = [];
   for (const name of readdirSync(dir).sort()) {
@@ -62,6 +108,7 @@ const entries = [...seen]
       name: pkg.name,
       version: pkg.version,
       license: pkg.license ?? "see license text",
+      authors: pkg.authors.join(", "),
       source: `https://crates.io/crates/${pkg.name}/${pkg.version}`,
       texts: licenseTexts(dirname(pkg.manifest_path)),
     };
@@ -86,6 +133,9 @@ for (const [path, info] of Object.entries(lock.packages)) {
 }
 entries.sort((a, b) => a.name.localeCompare(b.name, "en") || a.version.localeCompare(b.version, "en"));
 
+// Linked into the Windows programs by the webview2-com-sys package.
+const windows = target.includes("windows");
+
 const texts = new Map();
 for (const entry of entries) {
   for (const text of entry.texts) {
@@ -96,6 +146,7 @@ for (const entry of entries) {
 
 const line = "=".repeat(78);
 const describe = (entry) => `${entry.name} ${entry.version} — ${entry.license} — ${entry.source}`;
+const credit = (entry) => (entry.authors ? `${describe(entry)} — ${entry.authors}` : describe(entry));
 const mpl = entries.filter((entry) => entry.license.includes("MPL-2.0"));
 const bare = entries.filter((entry) => entry.texts.length === 0);
 const parts = [
@@ -118,8 +169,19 @@ const parts = [
   line,
   "Components whose package carries no license file (the license named above applies)",
   "",
-  ...(bare.length > 0 ? bare.map(describe) : ["(none)"]),
+  ...(bare.length > 0 ? bare.map(credit) : ["(none)"]),
 ];
+if (windows) {
+  parts.push(
+    "",
+    line,
+    "Microsoft WebView2 loader library (Microsoft.Web.WebView2 SDK), BSD-3-Clause.",
+    "Copyright (C) Microsoft Corporation. All rights reserved.",
+  );
+}
+if (windows || bare.length > 0) {
+  parts.push("", line, "Standard license texts", "", MIT_TEXT, "", BSD3_TEXT);
+}
 for (const [text, users] of texts) {
   parts.push("", line, `Applies to: ${users.join(", ")}`, "", text);
 }
