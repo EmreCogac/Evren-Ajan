@@ -804,7 +804,7 @@ Kullanıcı isteği (2026-12-25). Ekran görüntüsü modele **gönderilmez**; y
 
 ### Normal
 
-- [ ] **T7.7** — Pardus / Linux için erişilebilirlik (AT-SPI) araştırması
+- [~] **T7.7** — Pardus / Linux için erişilebilirlik (AT-SPI) araştırması — Ajan: claude-code/sonnet-5.6 · 2026-12-29
   - Yer: `docs/`
   - Bağımlı: T7.1
   - Bitti sayılır: X11 ve Wayland'da neyin mümkün olduğu denenerek yazılmış; önerilen yol ve riskler belli; kod `main`'e girmemiş.
