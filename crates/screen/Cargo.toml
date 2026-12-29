@@ -1,0 +1,28 @@
+[package]
+name = "evren-screen"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+evren-policy = { path = "../policy" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+
+[target.'cfg(windows)'.dependencies]
+# `input` and `control` are unused, but the crate does not build without them.
+uiautomation = { version = "0.26", default-features = false, features = ["control", "input"] }
+winsafe = { version = "0.0.29", features = ["advapi", "user"] }
+
+[dev-dependencies]
+evren-policy = { path = "../policy", features = ["test-util"] }
+
+[[test]]
+name = "runner"
+harness = false
+
+[[test]]
+name = "windows"
+harness = false
