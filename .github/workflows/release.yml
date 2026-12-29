@@ -1,7 +1,8 @@
 name: Release
 
 # A tag v<version> builds everything and leaves a DRAFT release for a human to
-# publish. A manual run builds and tests, and only keeps the files as artifacts.
+# publish. It needs a tagged commit on main and a passing CI for it. A manual run
+# builds and tests, and only keeps the files as artifacts: it signs nothing.
 on:
   push:
     tags:
@@ -32,6 +33,25 @@ jobs:
         with:
           submodules: false
           persist-credentials: false
+          fetch-depth: 0 # to see whether the tagged commit is on main
+
+      - name: The tagged commit must be on main
+        if: github.ref_type == 'tag'
+        run: bash app/src-tauri/packaging/check-tag-on-main.sh "$GITHUB_SHA"
+
+      - name: A commit outside main must fail that check
+        env:
+          GIT_AUTHOR_NAME: ci
+          GIT_AUTHOR_EMAIL: ci@localhost
+          GIT_COMMITTER_NAME: ci
+          GIT_COMMITTER_EMAIL: ci@localhost
+        run: |
+          bash app/src-tauri/packaging/check-tag-on-main.sh origin/main
+          stray=$(git commit-tree "origin/main^{tree}" -p origin/main -m stray)
+          if bash app/src-tauri/packaging/check-tag-on-main.sh "$stray"; then
+            echo "a commit outside main was accepted" >&2
+            exit 1
+          fi
 
       - name: Install Rust toolchain
         run: |
@@ -52,6 +72,11 @@ jobs:
             echo "a wrong tag was accepted" >&2
             exit 1
           fi
+
+  # The unit tests, clippy and cargo deny of ci.yml, for the very commit being built.
+  ci:
+    name: CI
+    uses: ./.github/workflows/ci.yml
 
   windows:
     name: build Windows
@@ -113,6 +138,8 @@ jobs:
           cp LICENSE "$packaging/gen/LICENSE.txt"
           cp NOTICE "$packaging/gen/NOTICE.txt"
           node "$packaging/third-party-licenses.mjs" x86_64-pc-windows-msvc "$packaging/gen/THIRD-PARTY-LICENSES.txt"
+          mkdir -p dist
+          node "$packaging/sbom.mjs" x86_64-pc-windows-msvc "$VERSION" "dist/evren-ajan_${VERSION}_windows_x64.cdx.json"
 
       - name: Build the MSI
         working-directory: app
@@ -224,6 +251,8 @@ jobs:
           cp LICENSE "$packaging/gen/LICENSE.txt"
           cp NOTICE "$packaging/gen/NOTICE.txt"
           node "$packaging/third-party-licenses.mjs" x86_64-unknown-linux-gnu "$packaging/gen/THIRD-PARTY-LICENSES.txt"
+          mkdir -p dist
+          node "$packaging/sbom.mjs" x86_64-unknown-linux-gnu "$VERSION" "dist/evren-ajan_${VERSION}_linux_x86_64.cdx.json"
 
       - name: Build the .deb
         working-directory: app
@@ -370,6 +399,26 @@ jobs:
           merge-multiple: true
           path: dist
 
+      # Checked against its SHA-256 before it is run.
+      - name: The SBOMs must be valid and list what is shipped
+        env:
+          SHA256: bfc8b2538da86fe239bc53658bbb63c1c8c510a293c1e6891aa5bea5d3c58746
+          VERSION: ${{ needs.check.outputs.version }}
+        run: |
+          tool="$RUNNER_TEMP/cyclonedx"
+          curl --fail --location --silent --show-error --output "$tool" \
+            https://github.com/CycloneDX/cyclonedx-cli/releases/download/v0.33.1/cyclonedx-linux-x64
+          echo "$SHA256  $tool" | sha256sum --check --strict
+          chmod +x "$tool"
+          for platform in windows_x64 linux_x86_64; do
+            sbom="dist/evren-ajan_${VERSION}_${platform}.cdx.json"
+            "$tool" validate --input-file "$sbom" --input-format json --input-version v1_5 --fail-on-errors
+            # Present: shipped. Absent: used only to test or to build.
+            jq -e '[.components[].name] as $names
+              | (["evren-core", "tauri", "reqwest", "@tauri-apps/api"] - $names == [])
+                and ($names | any(IN("wiremock", "esbuild", "typescript", "serde_derive")) | not)' "$sbom"
+          done
+
       - name: Write the SHA-256 list
         working-directory: dist
         run: |
@@ -391,9 +440,47 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  # Signs a statement of where each file was built (SLSA provenance), keyless,
+  # through Sigstore. The log is public and permanent, so only for tags. This job
+  # runs no build code and no script of this repository.
+  provenance:
+    name: sign provenance
+    needs: [check, ci, checksums]
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      attestations: write
+    steps:
+      - name: Get the files
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: evren-ajan-${{ needs.check.outputs.version }}
+          path: dist
+
+      - name: Attest every release file
+        id: attest
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: dist/*
+
+      - name: Name the signature file
+        env:
+          BUNDLE: ${{ steps.attest.outputs.bundle-path }}
+          VERSION: ${{ needs.check.outputs.version }}
+        run: cp "$BUNDLE" "evren-ajan_${VERSION}_provenance.sigstore.json"
+
+      - name: Keep the signature file
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: provenance
+          path: evren-ajan_*_provenance.sigstore.json
+          if-no-files-found: error
+          retention-days: 14
+
   draft-release:
     name: draft release
-    needs: [check, checksums]
+    needs: [check, ci, checksums, provenance]
     if: github.event_name == 'push' && github.ref_type == 'tag'
     runs-on: ubuntu-latest
     permissions:
@@ -410,6 +497,29 @@ jobs:
         with:
           name: evren-ajan-${{ needs.check.outputs.version }}
           path: dist
+
+      - name: Get the signature file
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: provenance
+          path: dist
+
+      # The command docs/SURUM.md gives to users. A file it rejects gets no draft.
+      - name: Verify the signature of every file
+        working-directory: dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.ref_name }}
+          VERSION: ${{ needs.check.outputs.version }}
+        run: |
+          bundle="evren-ajan_${VERSION}_provenance.sigstore.json"
+          for file in *; do
+            [[ $file == "$bundle" ]] && continue
+            gh attestation verify "$file" --bundle "$bundle" \
+              --repo "$GITHUB_REPOSITORY" \
+              --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" \
+              --source-ref "refs/tags/$RELEASE_TAG"
+          done
 
       - name: Create the draft release
         env:
