@@ -6,8 +6,6 @@ on:
   push:
     tags:
       - "v*"
-    branches:
-      - task/T6.6-release # temporary, removed before merge
   workflow_dispatch:
 
 permissions:
