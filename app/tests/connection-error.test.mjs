@@ -27,6 +27,7 @@ const nextSteps = {
   terms_required: connection.readTerms,
   no_credit: null,
   busy: null,
+  proxy_auth: null,
   policy: null,
   no_folder: null,
   busy_chat: null,
