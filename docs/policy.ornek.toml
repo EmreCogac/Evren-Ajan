@@ -1,0 +1,40 @@
+# Evren Ajan (gayriresmi) yönetici ayarları örneği.
+# Bu dosyadaki her ayar isteğe bağlıdır; yazılmayan ayar varsayılanını kullanır.
+# Bilinmeyen bir ayar adı dosyanın tamamını geçersiz kılar.
+# Yer ve izinler için bkz. docs/BT_KILAVUZU.md.
+
+# Çalışma modu: "secure" (varsayılan) veya "open".
+# "open" yalnızca kullanıcı da açık modu seçerse etkin olur.
+mode = "secure"
+
+# true: Güvenli Mod kilitlenir; kullanıcı açık moda geçemez.
+locked = true
+
+# Maskeleme: "on" herkes için açar ve kilitler, "off" kapatır ve kilitler.
+# Yazılmazsa kullanıcı seçer; maskeleme varsayılan olarak açıktır.
+masking = "on"
+
+# Hafıza: "off" kalıcı hafızayı yasaklar ve kilitler, "allow" kullanıcıya bırakır.
+# Hafıza varsayılan olarak kapalıdır; yönetici kullanıcı adına açamaz.
+memory = "off"
+
+# Ekran yardımcısı: "off" yasaklar ve kilitler, "allow" kullanıcıya bırakır.
+# Ekran yardımcısı varsayılan olarak kapalıdır.
+screen = "off"
+
+# Ekran yardımcısı yalnızca bu programlarda çalışır (tam .exe yolu).
+# Yazılmazsa yalnızca C:\Program Files ve C:\Program Files (x86) altındaki
+# programlar kullanılabilir.
+screen_programs = ["C:\\Program Files\\KurumUygulamasi\\uygulama.exe"]
+
+# Kurumsal ağ ayarları.
+[network]
+# Vekil sunucu: yalnızca http://host[:port] veya https://host[:port].
+# Kullanıcı adı, parola, yol, sorgu ve parça yazılmaz; kullanıcı adı ve parola
+# isteyen vekil için T3.22'ye bakılır.
+proxy = "http://proxy.kurum.local:3128"
+
+# Ek kök sertifika dosyası (PEM). Yalnızca yönetici klasörünün içinde olabilir.
+# Windows ve Linux yolları farklıdır; kullanacağın satırı aç:
+# ca_file = "C:\\ProgramData\\evren-ajan\\corp-ca.pem"
+# ca_file = "/etc/evren-ajan/corp-ca.pem"
