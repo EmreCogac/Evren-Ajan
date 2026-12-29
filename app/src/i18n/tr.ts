@@ -219,6 +219,8 @@ export const tr = {
     stopped: "Yanıt durduruldu.",
     stopFailed: "Durdurma isteği iletilemedi.",
     stopAgain: "Yeniden durdur",
+    newChat: "Yeni sohbet",
+    newChatStarted: "Yeni sohbet başladı. Önceki konuşma ekrandan kaldırıldı.",
     failed: "Yanıt alınamadı",
     announce: (text: string) => `Yanıt: ${text}`,
     more: "… (devamı konuşmada)",
@@ -285,6 +287,7 @@ export const tr = {
     },
     switchOn: "Açık",
     switchOff: "Kapalı",
+    nextChat: "Bu değişiklik yeni sohbetten itibaren geçerli olacak.",
     locked: "Bu ayarı yönetici belirlemiş; buradan değiştirilemez.",
     privacy: {
       offTitle: "Maskeleme kapatılsın mı?",

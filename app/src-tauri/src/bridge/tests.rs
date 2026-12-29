@@ -143,6 +143,8 @@ pub(super) fn app(server: &MockServer) -> App {
         folders: Default::default(),
         previewed: Mutex::new(None),
         shown: Mutex::new(None),
+        policy: PolicyConfig::for_tests(None, false),
+        chat: Default::default(),
     };
     App {
         bridge,

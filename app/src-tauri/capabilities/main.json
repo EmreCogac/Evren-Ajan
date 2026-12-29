@@ -27,6 +27,19 @@
     "allow-terms",
     "allow-terms-accept",
     "allow-models",
-    "allow-quota"
+    "allow-quota",
+    "allow-model-set",
+    "allow-chat-new",
+    "allow-chat-send",
+    "allow-chat-stop",
+    "allow-approval-answer",
+    "allow-undo-peek",
+    "allow-undo",
+    "allow-chat-keep",
+    "allow-chat-continue",
+    "allow-chat-forget",
+    "allow-hide-list",
+    "allow-hide-add",
+    "allow-hide-remove"
   ]
 }

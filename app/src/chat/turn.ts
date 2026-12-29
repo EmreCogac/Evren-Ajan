@@ -11,6 +11,8 @@ export type Turn = {
   text(piece: string): void;
   reasoning(piece: string): void;
   tool(message: Extract<ChatMessage, { type: "tool" }>): void;
+  /** Something the core has to say about this answer. */
+  note(text: string): void;
   /** Marks unfinished steps as interrupted. */
   end(stopped: boolean): void;
   /** The answer as plain text, for the screen reader announcement. */
@@ -92,6 +94,11 @@ export function createTurn(
       step.state = state;
       step.label = tr.chat.tool(spell(title), spell(target));
       step.line.textContent = label(state, step.label);
+    },
+    note(text) {
+      endText();
+      element.appendChild(el(doc, "p", { class: "hint" }, text));
+      parts++;
     },
     end(stopped) {
       endText();

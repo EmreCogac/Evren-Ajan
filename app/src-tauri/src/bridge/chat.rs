@@ -143,7 +143,11 @@ impl RunGuard {
 impl Drop for RunGuard {
     fn drop(&mut self) {
         let mut state = lock(&self.gate.0);
-        if state.run.as_ref().is_some_and(|run| run.serial == self.serial) {
+        if state
+            .run
+            .as_ref()
+            .is_some_and(|run| run.serial == self.serial)
+        {
             state.run = None;
         }
     }
@@ -207,9 +211,7 @@ impl Gate {
             .and_then(|run| run.waiting.remove(&id));
         waiting
             .and_then(|answer| answer.send(allow).ok())
-            .ok_or_else(|| {
-                CommandError::new("not_found", "Bu onay sorusu artık geçerli değil.")
-            })
+            .ok_or_else(|| CommandError::new("not_found", "Bu onay sorusu artık geçerli değil."))
     }
 
     fn next_step(&self, serial: u64) -> u64 {
@@ -566,6 +568,21 @@ impl Bridge {
         );
     }
 
+    /// Hands saved choices to the open conversation.
+    pub(super) async fn apply_to_session(&self) -> Result<(), CommandError> {
+        let settings = *lock(&self.choices);
+        let mut slot = self.chat.slot.lock().await;
+        self.chat.current(&mut slot);
+        if let Some(session) = &mut slot.session {
+            session
+                .apply_settings(settings)
+                .await
+                .map_err(session_error)?;
+            self.note_pending(session);
+        }
+        Ok(())
+    }
+
     /// The session slot, for work that must not run beside a run.
     async fn quiet(&self) -> Result<MutexGuard<'_, Slot>, CommandError> {
         if self.chat.gate.busy() {
@@ -676,8 +693,8 @@ impl Bridge {
             audit
                 .record(TOOL, TARGET, Outcome::Requested)
                 .map_err(|_| CommandError::unexpected())?;
-            let deleted = HistoryStore::open(data_dir.join("history"), vault)
-                .and_then(|store| store.reset());
+            let deleted =
+                HistoryStore::open(data_dir.join("history"), vault).and_then(|store| store.reset());
             let outcome = if deleted.is_ok() {
                 Outcome::Done
             } else {

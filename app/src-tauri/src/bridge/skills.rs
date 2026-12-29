@@ -233,7 +233,9 @@ impl Bridge {
                 install(&data_dir, &skill)
             })
         })
-        .await?
+        .await??;
+        self.reload_if_unused();
+        Ok(())
     }
 
     pub async fn skill_remove(&self, name: String) -> Result<(), CommandError> {
@@ -252,7 +254,9 @@ impl Bridge {
                 uninstall(&data_dir, &name)
             })
         })
-        .await?
+        .await??;
+        self.reload_if_unused();
+        Ok(())
     }
 }
 

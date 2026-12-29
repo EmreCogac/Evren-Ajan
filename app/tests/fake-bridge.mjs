@@ -101,7 +101,8 @@ export function fakeBridge(state = {}) {
       if (fail.chatSend) return Promise.reject({ code: fail.chatSend, message: "ham ayrıntı" });
       return new Promise((resolve, reject) => sends.push({ text, send: listener, resolve, reject }));
     },
-    chatStop: () => run("chatStop", []),
+    chatStop: () => run("chatStop", [], () => fake.stopNotice ?? null),
+    chatNew: () => run("chatNew", []),
     approvalAnswer: (id, allow) => run("approvalAnswer", [id, allow]),
     undoPeek: () => run("undoPeek", [], () => (fake.undoable ? { target: fake.undoable } : null)),
     undo: () =>
