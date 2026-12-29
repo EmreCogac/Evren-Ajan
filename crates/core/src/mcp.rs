@@ -53,6 +53,9 @@ const LEVELS: &[(&str, ApprovalLevel)] = &[
 const CALL_TIMEOUT: Duration = Duration::from_secs(90);
 /// The caller waits for a summary, so it has a short limit.
 const SUMMARY_TIMEOUT: Duration = Duration::from_secs(2);
+/// A summary that parses the document first; a slow computer needs seconds for a
+/// long one.
+const DOCUMENT_SUMMARY_TIMEOUT: Duration = Duration::from_secs(15);
 /// Tools whose approval summary must read the document it would change. Their
 /// summary goes through the document parsers; the others do not.
 const SUMMARY_READS_FILE: &[&str] = &["word_edit"];
@@ -491,8 +494,14 @@ impl Tool for OfficeProxy {
         let content = files
             .current(limits::Limits::default().max_file_bytes)
             .map_err(|error| Rejection::Explain(error.0))?;
+        let reads_file = SUMMARY_READS_FILE.contains(&self.name.as_str());
+        let limit = if reads_file {
+            DOCUMENT_SUMMARY_TIMEOUT
+        } else {
+            SUMMARY_TIMEOUT
+        };
         let link = Link {
-            timeout: self.link.timeout.min(SUMMARY_TIMEOUT),
+            timeout: self.link.timeout.min(limit),
             ..self.link.clone()
         };
         let params = json!({
@@ -500,7 +509,7 @@ impl Tool for OfficeProxy {
             "arguments": arguments,
             "exists": content.is_some(),
         });
-        let answer = if SUMMARY_READS_FILE.contains(&self.name.as_str()) {
+        let answer = if reads_file {
             let reader = SummaryFiles {
                 writes: self.writes.clone(),
                 target: target.clone(),
