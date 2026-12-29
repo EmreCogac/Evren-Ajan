@@ -29,7 +29,7 @@ Bu dosya projenin faz faz yol haritasıdır. Her faz bitmeden bir sonrakine geç
 **Amaç:** Terminalden çalışan, güvenli, EVREN'e bağlanan bir ajan.
 
 ### 1.1 `policy`
-- [ ] `policy.toml` okuyucu (kullanıcı ayarı + yönetici dosyası; yönetici kilidi her zaman kazanır) — okuyucu hazır, programa T2.25 bağlayacak
+- [x] `policy.toml` okuyucu (kullanıcı ayarı + yönetici dosyası; yönetici kilidi her zaman kazanır)
   - Windows: `C:\ProgramData\evren-ajan\policy.toml`
   - Linux: `/etc/evren-ajan/policy.toml`
 - [ ] Mod: `secure` (varsayılan) / `open` — bugün yalnızca `secure` var; `open` Faz 5
@@ -67,21 +67,21 @@ Bu dosya projenin faz faz yol haritasıdır. Her faz bitmeden bir sonrakine geç
 - [x] TC kimlik no (sağlama algoritmasıyla doğrulanmış)
 - [x] IBAN (mod-97 doğrulaması), telefon, e-posta
 - [x] Maskele → modele gönder → yanıtta geri çöz
-- [ ] Yönetici politikasıyla açılıp kapatılabilir
+- [x] Yönetici politikasıyla açılıp kapatılabilir
 
 ### 2.2 `mcp-office` (yerleşik MCP sunucusu)
 - [x] Excel oku/yaz (dosyanın kalanını koruyan kendi düzenleyicimiz)
 - [x] Formül, biçim ve sayfa işlemleri
 - [x] `.ods` desteği (Pardus / LibreOffice)
 - [x] Word oku/yaz: `docx-rs`
-- [ ] PDF metin çıkarma; taranmış PDF için EVREN `/v1/ocr`
-- [ ] Ajan bu araçları MCP üzerinden kullanıyor
+- [x] PDF metin çıkarma; taranmış PDF için EVREN `/v1/ocr`
+- [x] Ajan bu araçları MCP üzerinden kullanıyor
 
 ### 2.3 Hafıza (yerel, şifreli)
 - [x] Şifreli hafıza deposu: hakkımda, kurallar, son oturum, açık işler, notlar (düz dosya yok)
 - [x] Onaylı hafıza araçları; TC kimlik no, IBAN ve anahtarlar kaydedilmez
 - [x] Oturum başında sınırlı ve maskeli hafıza bağlamı (sistem istemine girmez)
-- [ ] Varsayılan kapalı; yönetici politikasıyla kilitlenebilir
+- [x] Varsayılan kapalı; yönetici politikasıyla kilitlenebilir
 
 **Bitti sayılır:** "Bu Excel'deki öğrencilerin ortalamasını hesapla, yeni sütuna yaz" gibi bir görev uçtan uca çalışıyor, kişisel veriler maskeli gidiyor.
 
@@ -92,7 +92,7 @@ Bu dosya projenin faz faz yol haritasıdır. Her faz bitmeden bir sonrakine geç
 **Amaç:** Terminal bilmeyen biri kullanabilsin.
 
 - [ ] Tauri uygulama iskeleti, çekirdeğe bağlantı
-- [ ] Kurulum sihirbazı:
+- [x] Kurulum sihirbazı:
   - [x] Portalı tarayıcıda aç, e-Devlet ile giriş yapılmasını anlat
   - [x] Panoda `evren_llm_` anahtarını otomatik algıla
   - [x] Yanlış anahtar türü uyarısı (`evren_plt_`)
