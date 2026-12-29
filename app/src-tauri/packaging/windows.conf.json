@@ -1,0 +1,9 @@
+{
+  "bundle": {
+    "resources": {
+      "packaging/gen/LICENSE.txt": "LICENSE.txt",
+      "packaging/gen/NOTICE.txt": "NOTICE.txt",
+      "packaging/gen/THIRD-PARTY-LICENSES.txt": "THIRD-PARTY-LICENSES.txt"
+    }
+  }
+}

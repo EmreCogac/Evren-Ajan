@@ -1,0 +1,13 @@
+{
+  "bundle": {
+    "linux": {
+      "deb": {
+        "files": {
+          "/usr/share/doc/evren-ajan-gayriresmi/copyright": "packaging/gen/LICENSE.txt",
+          "/usr/share/doc/evren-ajan-gayriresmi/NOTICE.txt": "packaging/gen/NOTICE.txt",
+          "/usr/share/doc/evren-ajan-gayriresmi/THIRD-PARTY-LICENSES.txt": "packaging/gen/THIRD-PARTY-LICENSES.txt"
+        }
+      }
+    }
+  }
+}
