@@ -35,6 +35,7 @@ use std::{fmt, path::PathBuf};
 use reqwest::Url;
 use serde::Deserialize;
 use thiserror::Error;
+use zeroize::Zeroizing;
 
 use crate::trusted_file::{Trust, TrustError};
 
@@ -238,6 +239,13 @@ impl NetworkConfig {
         self.proxy.is_some()
     }
 
+    /// The only kind of proxy that may receive credentials.
+    pub fn has_https_proxy(&self) -> bool {
+        self.proxy
+            .as_ref()
+            .is_some_and(|url| url.scheme() == "https")
+    }
+
     pub fn has_custom_ca(&self) -> bool {
         self.ca_file.is_some()
     }
@@ -302,18 +310,19 @@ impl CaFile {
     }
 }
 
-/// Basic-auth credentials for the corporate proxy. Debug output is redacted.
+/// Basic-auth credentials for the corporate proxy. Debug output is redacted and
+/// the text is overwritten when the value is dropped.
 #[derive(Clone)]
 pub struct ProxyCredentials {
-    username: String,
-    password: String,
+    username: Zeroizing<String>,
+    password: Zeroizing<String>,
 }
 
 impl ProxyCredentials {
     pub fn new(username: impl Into<String>, password: impl Into<String>) -> Self {
         Self {
-            username: username.into(),
-            password: password.into(),
+            username: Zeroizing::new(username.into()),
+            password: Zeroizing::new(password.into()),
         }
     }
 
