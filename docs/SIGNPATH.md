@@ -3,7 +3,10 @@
 Bu belge bir hazırlık notudur; başvuruyu **proje sahibi** kendisi gönderir. Hiçbir hesap açılmadı, hiçbir şey gönderilmedi.
 Koşullar 2026-12-29 tarihinde okunmuştur. Kaynaklar aşağıdadır. Koşullar değişebilir; göndermeden önce sayfayı yeniden kontrol et.
 
-Not: Sayfalar bir okuma yardımcısı üzerinden alındı ve metinler özetlenmiş olabilir. Birebir ifadeler için sayfaya bakın.
+Not: Koşullar sayfasının özgün metniyle karşılaştırıldı (2026-12-29); aşağıdakiler özet çeviridir.
+
+**En büyük engel:** İndirilip çalıştırılan programlardan "doğrulanabilir bir tanınırlık" isteniyor ve kimsenin bilmediği
+projelerin imzalanamayacağı yazıyor. Yani ilk sürüm imzasız çıkıp biraz kullanıldıktan sonra başvurmak daha gerçekçi.
 
 ## 1. Koşullar ve bu depodaki durum
 
@@ -19,15 +22,16 @@ Durum: **Karşılanıyor** = kanıtı var; **Karşılanmıyor** = eksik; **Bilin
 | 6 | İşlevsellik indirme sayfasında veya mağaza girişinde belgeli | **Karşılanmıyor** | `README.md`: "Bugün çalıştırılabilir bir uygulama yoktur." İndirme sayfası yok. |
 | 7 | Ekip projenin kaynak deposunu yönetir; yalnızca kendi kaynaktan derlenen ikilileri imzalar | Karşılanıyor (büyük ölçüde) | Depo `EmreCogac/Evren-Ajan`, herkese açık. Yönetici yetkisi `EmreCogac`'ta. |
 | 8 | Derleme CI'dan doğrulanabilir biçimde yapılır | **Kısmen** | `.github/workflows/ci.yml` yalnızca fmt, clippy, test ve audit çalıştırır; sürüm derlemesi yok. `release.yml` yok (T6.10). |
-| 9 | Ekipteki tüm üyeler için çok faktörlü doğrulama (MFA) | Bilinemez | Ekipte iki hesap var: `EmreCogac` (yönetici) ve `graffesh27` (yazma yetkili). MFA ayarı yalnızca GitHub hesap ayarlarında görülür. |
+| 9 | Ekipteki tüm üyeler için çok faktörlü doğrulama (MFA) | Bilinemez | Ekipte iki hesap var: biri yönetici, biri yazma yetkili. MFA ayarı yalnızca GitHub hesap ayarlarında görülür. |
 | 10 | Roller tanımlı: Yazarlar, Gözden geçirenler, Onaylayanlar | **Karşılanmıyor** | Yazılı rol tanımı yok. Commit'lerin 355/356'sı tek kişiden. İkinci bir gözden geçiren/onaylayan gerekir veya sahip bunu açıkça yazmalı. |
 | 11 | Ana sayfada ve sürüm sayfasında "Code signing policy" bölümü, izin verilen cümle ile | **Karşılanmıyor** | `README.md` içinde bu bölüm yok. Taslak bölüm 3'te. |
-| 12 | Gizlilik politikası veya standart beyan | **Karşılanmıyor** | `README.md` "Güvenlik ve gizlilik ilkeleri" başlığı ilkeleri anlatır, politika değildir. `app/src/settings/privacy.ts` gizleme listesi arayüzüdür. Güvenli Mod verileri EVREN'e gönderdiği için bunu anlatan bir politika şart. |
+| 12 | Gizlilik politikası veya standart beyan | **Karşılanmıyor** | `README.md` "Güvenlik ve gizlilik ilkeleri" başlığı ilkeleri anlatır, politika değildir. `app/src/settings/privacy.ts` gizleme listesi arayüzüdür. Güvenli Mod verileri EVREN'e gönderdiği için bunu anlatan bir politika şart; ayrıca kurulum sırasında gösterilmesi ve kapatma seçeneği isteniyor. |
 | 13 | Güvenlik açığı arayan/sömüren araç yok | Karşılanıyor (plana göre) | `docs/PLAN.md` böyle bir özellik içermez. Faz 7 ekran yardımcısı açıkça onaylı tıklama ve yazmadır. |
 | 14 | Kurulum ve kaldırma eşleşir; sistem değişiklikleri uyarılır | Değerlendirilemez | Kurulum paketi (MSI, T6.9) henüz yok. |
 | 15 | İkilide ürün adı ve sürüm metaverisi | Değerlendirilemez | Derlenmiş ikili yok. |
 | 16 | Her sürüm için manuel imza onayı | Bilinemez (süreç) | Sahibin işleyişine bağlı. Henüz tanımlı değil. |
 | 17 | Gizlilik ve güvenlik sorunlarında SignPath ile işbirliği | Bilinemez (süreç) | Sahibin iletişim kanalı tanımlanmalı. |
+| 18 | Çalıştırılabilir programlar için doğrulanabilir tanınırlık | **Karşılanmıyor** | Henüz sürüm ve kullanıcı yok. |
 
 Ek bilgi (koşul değil): sertifika SignPath Foundation adına düzenlenir ve yayıncı olarak o görünür. SignPath başvuruyu kendi takdirinde kabul eder; itiraz ya da tahkim mekanizması yoktur (kaynak: about, apply sayfaları).
 
@@ -115,9 +119,8 @@ Depo kanıtları: `LICENSE`, `NOTICE`, `Cargo.toml`, `deny.toml`, `.github/workf
 
 ## Doğrulanamayanlar
 
-- Terms sayfasındaki birebir ifadeler; okuma yardımcısı özetledi.
 - Başvuru adımları ve inceleme süresi (kaynakta yok).
-- Ekip üyelerinin MFA durumu ve `graffesh27` hesabının kimliği.
+- Ekip üyelerinin MFA durumu.
 - Bağımlılıkların lisansları (`cargo deny check` çalıştırılmadı).
 - Kötü amaçlı yazılım yokluğu (tarama yapılmadı).
 - SignPath'in GitHub entegrasyon ayrıntıları (docs.signpath.io açılmadı).
