@@ -411,3 +411,20 @@ fn many_sessions_can_set_up_their_office_tools_at_once() {
         }
     });
 }
+
+#[tokio::test]
+async fn the_next_undo_can_be_seen_without_undoing_it() {
+    let (folders, server) = (Folders::new(), gateway().await);
+    let mut session = folders.start(&server).await;
+    assert_eq!(session.newest_change(), None);
+    session.writes.lock().write("a.txt", b"yeni").unwrap();
+    session.new_chat().await.unwrap();
+    for _ in 0..2 {
+        assert_eq!(session.newest_change().as_deref(), Some("a.txt"));
+    }
+    let file = folders.0.join("ws").join("a.txt");
+    assert_eq!(fs::read(&file).unwrap(), b"yeni");
+    assert_eq!(session.undo().unwrap().as_deref(), Some("a.txt"));
+    assert!(!file.exists());
+    assert_eq!(session.newest_change(), None);
+}
