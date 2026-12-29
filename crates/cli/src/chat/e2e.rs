@@ -296,10 +296,9 @@ async fn the_class_average_stays_private_and_can_be_undone() {
     }
 }
 
-/// `cargo test -p evren-cli transcript -- --ignored --nocapture`
+/// Also a sample conversation: `cargo test -p evren-cli full_name -- --nocapture`.
 #[tokio::test]
-#[ignore = "prints a sample conversation"]
-async fn transcript() {
+async fn a_full_name_offers_its_single_words() {
     let sandbox = Sandbox::new();
     fs::write(sandbox.0.join("ws").join("sinif.xlsx"), class_list("xlsx")).unwrap();
     let server = gateway("sinif.xlsx").await;
@@ -312,7 +311,16 @@ async fn transcript() {
         "/geri",
         "/çık",
     ];
-    println!("{}", talk_to(&server, sandbox.settings(), &typed).await);
+    let shown = talk_to(&server, sandbox.settings(), &typed).await;
+    println!("{shown}");
+    assert!(shown.contains("gizlenmez: Kurgu, Öztürk"), "{shown}");
+    // "Öztürk" also stands alone nowhere in what was sent.
+    for body in sent(&server).await {
+        assert!(
+            !body.contains("Kurgu") && !body.contains("Öztürk"),
+            "{body}"
+        );
+    }
 }
 
 #[tokio::test]
