@@ -144,11 +144,11 @@ Bu dosya projenin faz faz yol haritasıdır. Her faz bitmeden bir sonrakine geç
 **Amaç:** İmzalı, güvenilir ve kolay kurulum.
 
 - [x] GitHub Actions ile sürüm derleme
-- [ ] Sigstore / cosign imzası, SLSA provenance
+- [x] Sigstore / cosign imzası, SLSA provenance
 - [ ] Windows kod imzası (SignPath Foundation başvurusu)
 - [x] Windows MSI, Pardus / Debian `.deb`
 - [ ] İmza doğrulamalı otomatik güncelleme (yalnızca GitHub Releases)
-- [ ] SBOM üretimi
+- [x] SBOM üretimi
 - [ ] BT birimleri için kurulum ve `policy.toml` kılavuzu
 - [ ] GPO ile toplu dağıtım dokümanı
 
