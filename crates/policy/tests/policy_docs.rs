@@ -27,7 +27,7 @@ fn the_example_is_read_by_the_real_reader_with_the_documented_values() {
     assert!(network.has_proxy());
     assert!(!network.has_https_proxy());
     assert!(!network.has_custom_ca());
-    assert!(EXAMPLE.contains(r"C:\Program Files\KurumUygulamasi\uygulama.exe"));
+    assert!(EXAMPLE.contains(r"C:\\Program Files\\KurumUygulamasi\\uygulama.exe"));
 }
 
 #[test]
