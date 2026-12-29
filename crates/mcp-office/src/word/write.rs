@@ -8,7 +8,7 @@ mod create;
 mod edit;
 
 pub use create::{Align, Block, NewDocument, PageNumbers, Table, create};
-pub use edit::{Edit, Edited, edit, edit_described, target_source};
+pub use edit::{Edit, Edited, LOOKS_LOST, edit, edit_described, loses_looks, target_source};
 
 use serde::Deserialize;
 

@@ -662,6 +662,11 @@ const NETWORK_FILESYSTEMS: &[&str] = &[
     "fuse.davfs2",
     "fuse.curlftpfs",
     "fuse.glusterfs",
+    "fuse.ceph-fuse",
+    "fuse.smbnetfs",
+    "fuse.gvfsd-fuse",
+    "fuse.kio-fuse",
+    "fuse.google-drive-ocamlfuse",
 ];
 
 /// Finds the mount that holds `root` (the one with the longest matching mount
@@ -1307,12 +1312,26 @@ mod tests {
 41 40 8:2 / /mnt/share/local\\040dir rw - ext4 /dev/sdb rw\n\
 42 36 0:42 / /mnt/ssh rw - fuse.sshfs user@host: rw\n\
 43 36 0:43 / /mnt/win rw - cifs //host/share rw\n\
+44 36 0:44 / /mnt/gnome rw - fuse.gvfsd-fuse gvfsd-fuse rw\n\
+45 36 0:45 / /mnt/kde rw - fuse.kio-fuse kio-fuse rw\n\
+46 36 0:46 / /mnt/smbnet rw - fuse.smbnetfs smbnetfs rw\n\
+47 36 0:47 / /mnt/ceph rw - fuse.ceph-fuse x rw\n\
+48 36 0:48 / /mnt/drive rw - fuse.google-drive-ocamlfuse x rw\n\
+49 36 8:3 / /mnt/usb rw - fuseblk /dev/sdc1 rw\n\
 malformed line\n";
         let marks = |root: &str| mount_table_marks_network(table, Path::new(root));
         assert!(marks("/mnt/share"));
         assert!(marks("/mnt/share/work/deep"));
         assert!(marks("/mnt/ssh/a"));
         assert!(marks("/mnt/win"));
+        assert!(marks("/mnt/gnome/a"));
+        assert!(marks("/mnt/kde"));
+        assert!(marks("/mnt/smbnet/a/b"));
+        assert!(marks("/mnt/ceph"));
+        assert!(marks("/mnt/drive/docs"));
+        // NTFS disks and USB sticks mounted through fuseblk stay local.
+        assert!(!marks("/mnt/usb"));
+        assert!(!marks("/mnt/usb/belgeler"));
         assert!(!marks("/mnt/share/local dir"));
         assert!(!marks("/mnt/share/local dir/x"));
         assert!(!marks("/mnt/sharex"));

@@ -137,6 +137,97 @@ pub fn target_source(bytes: &[u8], change: &Edit) -> Result<Option<String>, Word
     })
 }
 
+/// Said before a change that would turn runs with different looks into one.
+pub const LOOKS_LOST: &str = "Bu metindeki kalın ya da eğik sözcükler düz yazıya dönebilir.";
+
+/// True when `change` would replace paragraphs or cells whose runs do not all
+/// look like the first run, the only look the new text gets.
+pub fn loses_looks(bytes: &[u8], change: &Edit) -> Result<bool, WordError> {
+    if !matches!(change, Edit::SetParagraph { .. } | Edit::SetCell { .. }) {
+        return Ok(false);
+    }
+    let change = change.clone();
+    guarded(bytes, move |bytes, _| {
+        let mut package = Package::open(bytes)?;
+        let part = package.main.clone();
+        let source = package.text(&part)?.ok_or(WordError::Unreadable)?;
+        loses_looks_in(&source, &change)
+    })
+}
+
+fn loses_looks_in(source: &str, change: &Edit) -> Result<bool, WordError> {
+    let root = parse(source)?;
+    let body = root.child("w:body").ok_or(WordError::Unreadable)?;
+    let Some(target) = overwritten(body, change)? else {
+        return Ok(false);
+    };
+    let paragraphs: Vec<&Element> = if target.name == "w:p" {
+        vec![target]
+    } else {
+        target.elements().filter(|e| e.name == "w:p").collect()
+    };
+    let Some(first) = paragraphs.first() else {
+        return Ok(false);
+    };
+    // The rewrite keeps the look of the first run and nothing else.
+    let kept = look(first_run_properties(first));
+    Ok(paragraphs
+        .iter()
+        .flat_map(|p| runs_of(p))
+        .any(|run| look(run.child("w:rPr")) != kept))
+}
+
+/// The element a paragraph or cell change overwrites, `None` for any other change.
+fn overwritten<'a>(body: &'a Element, change: &Edit) -> Result<Option<&'a Element>, WordError> {
+    let (block, cell) = match *change {
+        Edit::SetParagraph { block, .. } => (block, None),
+        Edit::SetCell {
+            block, row, column, ..
+        } => (block, Some((row, column))),
+        _ => return Ok(None),
+    };
+    let blocks = blocks(body);
+    let mut element = block_at(&blocks, block)?.element;
+    if let Some((row, column)) = cell {
+        let rows = rows(element);
+        let cells = cells(block_at(&rows, row)?.element);
+        element = block_at(&cells, column)?.element;
+    }
+    Ok(Some(element))
+}
+
+/// The runs of a paragraph or cell that are shown, in order.
+fn runs_of(element: &Element) -> Vec<&Element> {
+    let mut runs = Vec::new();
+    for e in element.elements() {
+        match e.name.as_str() {
+            "w:r" => runs.push(e),
+            "w:del" | "w:moveFrom" | "w:pPr" => {}
+            _ => runs.extend(runs_of(e)),
+        }
+    }
+    runs
+}
+
+/// Formatting as text: equal text means equal looks.
+fn look(properties: Option<&Element>) -> String {
+    fn write_element(e: &Element, out: &mut String) {
+        out.push_str(&format!("({}", e.name));
+        for (name, value) in &e.attributes {
+            out.push_str(&format!(" {name}={value:?}"));
+        }
+        for child in e.elements() {
+            write_element(child, out);
+        }
+        out.push(')');
+    }
+    let mut out = String::new();
+    if let Some(properties) = properties {
+        write_element(properties, &mut out);
+    }
+    out
+}
+
 /// Returns the changed document, or an error and no document at all.
 pub fn edit(bytes: &[u8], change: &Edit) -> Result<Vec<u8>, WordError> {
     edit_described(bytes, change).map(|edited| edited.bytes)
@@ -152,22 +243,29 @@ pub fn edit_described(bytes: &[u8], change: &Edit) -> Result<Edited, WordError> 
         }
         let mut package = Package::open(bytes)?;
         refuse_locked_files(&mut package)?;
+        let mut looks_lost = false;
         let changes = match &change {
             Edit::ReplaceText { find, replace } => replace_text(&mut package, find, replace)?,
             change => {
                 let part = package.main.clone();
                 let source = package.text(&part)?.ok_or(WordError::Unreadable)?;
+                looks_lost = loses_looks_in(&source, change)?;
                 let splices = change_body(&source, change)?;
                 vec![(part, source, splices)]
             }
         };
-        let note = (changes.len() > 1).then(|| {
-            format!(
+        let mut notes = Vec::new();
+        if changes.len() > 1 {
+            notes.push(format!(
                 "Aynı üst veya alt bilgi belgede {} kopya olarak duruyor; hepsini birlikte \
                  değiştirdim.",
                 changes.len()
-            )
-        });
+            ));
+        }
+        if looks_lost {
+            notes.push(LOOKS_LOST.to_owned());
+        }
+        let note = (!notes.is_empty()).then(|| notes.join("\n"));
         let mut parts = Vec::new();
         for (part, source, splices) in changes {
             let changed = apply(source, splices);
