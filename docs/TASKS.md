@@ -493,7 +493,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T3.12
   - Bitti sayılır: Adresler kullanıcıdan alınmış; yalnızca tıklamayla tarayıcıda açılıyor; projenin resmi olmadığı yazıyor.
 
-- [ ] **T3.6** — Kullanıcı kılavuzu
+- [~] **T3.6** — Kullanıcı kılavuzu — Ajan: opencode/deepseek-v4.1-flash · 2026-12-29
   - Yer: `docs/KILAVUZ.md`
   - Bağımlı: T3.16
   - Bitti sayılır: Teknik olmayan dil; kurulumdan ilk Excel işine kadar adım adım; kişisel veri uyarıları var; hafızanın ne sakladığı, nasıl kapatılıp silineceği anlatılmış.
