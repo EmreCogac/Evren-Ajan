@@ -457,14 +457,14 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Not: Yük altında bir kez eşzamanlı kayıt testi düştü; testler ayrıca geçici klasör bırakıyor.
   - Bitti sayılır: Nedeni bulunmuş ve giderilmiş; yük altında tekrar tekrar çalıştırılan test düşmüyor; testler arkalarında geçici klasör bırakmıyor.
 
-- [~] **T2.30** — Bağımsız Faz 2 incelemesinde bulunan hataların düzeltilmesi — Ajan: claude-code/sonnet-5.6 · 2026-12-29
+- [x] **T2.30** — Bağımsız Faz 2 incelemesinde bulunan hataların düzeltilmesi — Ajan: claude-code/sonnet-5.6 · 2026-12-30 · 9f2c83b
   - Zorluk: Orta
   - Yer: `crates/mcp-office/src/`, `crates/core/src/`
   - Bağımlı: T2.17, T2.29
   - Not: Belge parça parça okunurken numaranın ortasından kesilmesi maskelemeyi atlatabiliyor; onayda adı benzer dosyalar ayırt edilemiyor; geri alma takılabiliyor.
   - Bitti sayılır: Belge hangi konumdan okunursa okunsun kişisel veri maskesiz gitmiyor; diğer bulgular da testle kapatıldı.
 
-- [~] **T2.31** — İkinci bağımsız incelemede bulunan küçük hatalar — Ajan: claude-code/haiku-5.5 · 2026-12-29
+- [x] **T2.31** — İkinci bağımsız incelemede bulunan küçük hatalar — Ajan: claude-code/haiku-5.5 · 2026-12-30 · 8e03d0f
   - Zorluk: Normal
   - Yer: `crates/core/src/paths.rs`, `app/src/chat/markdown.ts`, `crates/mcp-office/src/`
   - Bağımlı: T2.28, T3.9
@@ -739,7 +739,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
 
 ### Kolay
 
-- [~] **T6.1** — SBOM üretimi — Ajan: claude-code/sonnet-5.6 · 2026-12-29
+- [x] **T6.1** — SBOM üretimi — Ajan: claude-code/sonnet-5.6 · 2026-12-30 · 3562c4e
   - Yer: `.github/workflows/sbom.yml`
   - Bağımlı: T6.6
   - Bitti sayılır: Her sürüme SBOM ekleniyor; Rust ve arayüz bağımlılıkları dahil.
@@ -783,7 +783,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
 
 ### Orta
 
-- [~] **T6.9** — Sigstore / cosign imzası ve SLSA provenance — Ajan: claude-code/sonnet-5.6 · 2026-12-29
+- [x] **T6.9** — Sigstore / cosign imzası ve SLSA provenance — Ajan: claude-code/sonnet-5.6 · 2026-12-30 · 3562c4e
   - Yer: `.github/workflows/release.yml`
   - Bağımlı: T6.7, T6.8
   - Bitti sayılır: İmza ve provenance belgelenen komutla doğrulanıyor; iş akışı en az yetkiyle.
