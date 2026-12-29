@@ -93,8 +93,8 @@ Bu dosya projenin faz faz yol haritasıdır. Her faz bitmeden bir sonrakine geç
 
 - [ ] Tauri uygulama iskeleti, çekirdeğe bağlantı
 - [ ] Kurulum sihirbazı:
-  - [ ] Portalı tarayıcıda aç, e-Devlet ile giriş yapılmasını anlat
-  - [ ] Panoda `evren_llm_` anahtarını otomatik algıla
+  - [x] Portalı tarayıcıda aç, e-Devlet ile giriş yapılmasını anlat
+  - [x] Panoda `evren_llm_` anahtarını otomatik algıla
   - [x] Yanlış anahtar türü uyarısı (`evren_plt_`)
   - [x] Şartları göster, kullanıcı onayı al
   - [x] Adım adım görseller, "Takıldım" yardımı
@@ -116,7 +116,7 @@ Bu dosya projenin faz faz yol haritasıdır. Her faz bitmeden bir sonrakine geç
 
 - [x] SKILL.md formatında skill yükleyici (OpenCode / Claude ile uyumlu)
 - [x] Skill ekleme / kaldırma arayüzü
-- [ ] Hazır skiller:
+- [x] Hazır skiller:
   - [x] Resmi yazı (Resmi Yazışma Yönetmeliği'ne uygun)
   - [x] Dilekçe
   - [x] Tutanak
