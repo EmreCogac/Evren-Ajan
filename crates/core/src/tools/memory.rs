@@ -20,10 +20,10 @@ use crate::{
     tool::{Rejection, Tool, ToolError, ToolFuture},
 };
 
-/// Most records and bytes one read or search answers with.
 #[cfg(test)]
 use content::{IBAN_REFUSED, KEY_REFUSED, TCKN_REFUSED};
 
+/// Most records and bytes one read or search answers with.
 const MAX_SHOWN: usize = 50;
 const MAX_SHOWN_BYTES: usize = 16 * 1024;
 const MAX_QUERY_CHARS: usize = 200;

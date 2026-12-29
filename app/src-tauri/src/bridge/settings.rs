@@ -17,9 +17,11 @@ pub(super) struct Rules {
 }
 
 impl Rules {
-    pub(super) fn new(policy: PolicyConfig) -> Self {
+    pub(super) fn new(policy: &PolicyConfig) -> Self {
+        let for_masking = policy.clone();
+        let policy = policy.clone();
         Self {
-            masking: Arc::new(move |choice| policy.masking(choice)),
+            masking: Arc::new(move |choice| for_masking.masking(choice)),
             memory: Arc::new(move |choice| policy.memory(choice)),
         }
     }

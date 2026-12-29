@@ -535,7 +535,8 @@ async fn a_choice_is_saved_shown_and_audited() {
         UserSettings::load(&app.folder.0),
         UserSettings {
             masking: Some(false),
-            memory: Some(false)
+            memory: Some(false),
+            ..UserSettings::default()
         }
     );
     let audit = app.folder.audit();

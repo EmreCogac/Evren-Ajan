@@ -237,7 +237,7 @@ impl Bridge {
             keys,
             connect,
             policy_problem: policy.admin_error(),
-            rules: settings::Rules::new(*policy),
+            rules: settings::Rules::new(policy),
             choices: Mutex::new(settings),
             data_dir,
             folders: folder::Folders::default(),
