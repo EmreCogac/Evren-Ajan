@@ -35,6 +35,10 @@ pub enum HttpError {
     Connection,
     #[error("EVREN yanıtı okunamadı.")]
     ResponseRead,
+    #[error(
+        "Vekil sunucu (proxy) kullanıcı adı ve parola istiyor. Proxy kullanıcı adını ve parolasını gir veya BT birimine sor."
+    )]
+    ProxyAuthRequired,
 }
 
 /// The checked HTTP client. At this stage both operating modes use the EVREN origin.
@@ -62,6 +66,29 @@ impl PolicyHttpClient {
     /// names an `https://` proxy.
     pub fn with_proxy_credentials(credentials: ProxyCredentials) -> Result<Self, HttpError> {
         Self::from_loaded_credentials(NetworkConfig::load(), credentials)
+    }
+
+    /// Like [`PolicyHttpClient::new`], adding the saved proxy credentials when
+    /// the policy names an `https://` proxy. `load` is not called otherwise, so
+    /// the credential store stays untouched and nothing can reach an `http://`
+    /// proxy. `None` (nothing saved, or unreadable) connects without them.
+    pub fn with_stored_proxy_credentials(
+        load: impl FnOnce() -> Option<ProxyCredentials>,
+    ) -> Result<Self, HttpError> {
+        Self::from_loaded_stored(NetworkConfig::load(), load)
+    }
+
+    fn from_loaded_stored(
+        network: Result<NetworkConfig, AdminPolicyError>,
+        load: impl FnOnce() -> Option<ProxyCredentials>,
+    ) -> Result<Self, HttpError> {
+        let mut network = network.map_err(|_| HttpError::ClientSetup)?;
+        if network.has_https_proxy()
+            && let Some(credentials) = load()
+        {
+            network = network.with_proxy_credentials(credentials);
+        }
+        Self::from_network(&network)
     }
 
     fn from_loaded_credentials(
@@ -161,6 +188,8 @@ impl PolicyHttpClient {
             .map_err(|error| {
                 if error.is_redirect() {
                     HttpError::RedirectDenied
+                } else if proxy_wants_credentials(&error) {
+                    HttpError::ProxyAuthRequired
                 } else {
                     HttpError::Connection
                 }
@@ -182,19 +211,24 @@ impl HttpResponse {
         self.response.headers()
     }
 
-    pub async fn bytes(self) -> Result<Bytes, HttpError> {
-        self.response
-            .bytes()
-            .await
-            .map_err(|_| HttpError::ResponseRead)
-    }
-
     pub async fn chunk(&mut self) -> Result<Option<Bytes>, HttpError> {
         self.response
             .chunk()
             .await
             .map_err(|_| HttpError::ResponseRead)
     }
+}
+
+/// Whether the proxy answered the tunnel request with `407`.
+///
+/// hyper-util has a typed `TunnelError::ProxyAuthRequired` for this but does
+/// not export it, so its fixed text is the only signal. The text never contains
+/// anything the proxy sent, and only errors from connecting are looked at. The
+/// fake-proxy tests fail if a library update changes it.
+fn proxy_wants_credentials(error: &reqwest::Error) -> bool {
+    error.is_connect()
+        && std::iter::successors(std::error::Error::source(error), |cause| cause.source())
+            .any(|cause| cause.to_string() == "tunnel error: proxy authorization required")
 }
 
 /// Read a bounded PEM bundle from the administrator-owned file. Failures never carry
@@ -402,6 +436,244 @@ b+11z3ZfBqtA1SSJuKkIJJkGHjqEKZGWxMPfcAk//c4=
         // base64("user:secret-pass")
         assert!(!text.contains("dxnlcjpzzwnyzxqtcgfzcw"));
         assert!(!format!("{error} {error:?} {network:?}").contains("secret-pass"));
+    }
+
+    /// base64("user:secret-pass")
+    const BASIC: &str = "dXNlcjpzZWNyZXQtcGFzcw==";
+
+    struct Seen {
+        connect: String,
+        origin: Option<String>,
+        connections: usize,
+    }
+
+    async fn read_head(stream: &mut (impl tokio::io::AsyncRead + Unpin)) -> String {
+        let mut received = Vec::new();
+        let mut buffer = [0u8; 1024];
+        while !received.windows(4).any(|window| window == b"\r\n\r\n") {
+            match stream.read(&mut buffer).await {
+                Ok(0) | Err(_) => break,
+                Ok(read) => received.extend_from_slice(&buffer[..read]),
+            }
+        }
+        String::from_utf8_lossy(&received).into_owned()
+    }
+
+    /// An `https://` proxy on this machine that demands `user:secret-pass`.
+    /// Behind an accepted tunnel it also plays the EVREN origin, answering
+    /// with `origin_answer`, so nothing leaves this machine.
+    async fn tls_proxy(
+        fixture: &Fixture,
+        origin_answer: &'static str,
+    ) -> (NetworkConfig, tokio::task::JoinHandle<Seen>) {
+        use rcgen::{BasicConstraints, CertificateParams, CertifiedIssuer, IsCa, KeyPair};
+        use tokio_rustls::rustls::{ServerConfig, crypto::ring, pki_types::PrivatePkcs8KeyDer};
+
+        let mut params = CertificateParams::new(Vec::new()).unwrap();
+        params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
+        let ca = CertifiedIssuer::self_signed(params, KeyPair::generate().unwrap()).unwrap();
+        let key = KeyPair::generate().unwrap();
+        let leaf = CertificateParams::new(vec!["127.0.0.1".to_owned(), EVREN_HOST.to_owned()])
+            .unwrap()
+            .signed_by(&key, &ca)
+            .unwrap();
+        let config = ServerConfig::builder_with_provider(ring::default_provider().into())
+            .with_safe_default_protocol_versions()
+            .unwrap()
+            .with_no_client_auth()
+            .with_single_cert(
+                vec![leaf.der().clone()],
+                PrivatePkcs8KeyDer::from(key.serialize_der()).into(),
+            )
+            .unwrap();
+        let acceptor = tokio_rustls::TlsAcceptor::from(std::sync::Arc::new(config));
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let file = fixture.write("ca.pem", ca.pem().as_bytes());
+        let network = NetworkConfig::from_toml(
+            &format!(
+                "[network]\nproxy = 'https://127.0.0.1:{}'\nca_file = '{}'",
+                listener.local_addr().unwrap().port(),
+                file.to_string_lossy()
+            ),
+            &fixture.trust,
+        )
+        .unwrap();
+
+        let seen = tokio::spawn(async move {
+            let (stream, _) = listener.accept().await.unwrap();
+            let mut proxy = acceptor.accept(stream).await.unwrap();
+            let connect = read_head(&mut proxy).await;
+            let mut origin = None;
+            if connect.contains(&format!("Basic {BASIC}\r\n")) {
+                proxy
+                    .write_all(b"HTTP/1.1 200 Connection established\r\n\r\n")
+                    .await
+                    .unwrap();
+                let mut tunnel = acceptor.accept(proxy).await.unwrap();
+                origin = Some(read_head(&mut tunnel).await);
+                tunnel.write_all(origin_answer.as_bytes()).await.unwrap();
+                let _ = tunnel.shutdown().await;
+            } else {
+                proxy
+                    .write_all(
+                        b"HTTP/1.1 407 Proxy Authentication Required\r\n\
+                          Proxy-Authenticate: Basic realm=\"corp\"\r\nContent-Length: 0\r\n\r\n",
+                    )
+                    .await
+                    .unwrap();
+                let _ = proxy.shutdown().await;
+            }
+            let mut connections = 1;
+            while tokio::time::timeout(Duration::from_millis(200), listener.accept())
+                .await
+                .is_ok()
+            {
+                connections += 1;
+            }
+            Seen {
+                connect,
+                origin,
+                connections,
+            }
+        });
+        (network, seen)
+    }
+
+    const OK: &str = "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok";
+
+    #[tokio::test]
+    async fn right_credentials_open_the_tunnel_and_never_reach_the_origin() {
+        let fixture = Fixture::new("http-auth-ok");
+        let (network, seen) = tls_proxy(&fixture, OK).await;
+        let client =
+            PolicyHttpClient::from_loaded_stored(Ok(network), || Some(credentials())).unwrap();
+
+        let response = get(&client, START).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let seen = seen.await.unwrap();
+        assert!(
+            seen.connect
+                .starts_with("CONNECT evren-llmapi.ssyz.org.tr:443 ")
+        );
+        let origin = seen.origin.unwrap().to_ascii_lowercase();
+        assert!(origin.starts_with("get /v1/models "), "{origin}");
+        assert!(!origin.contains("proxy-authorization"));
+        assert!(!origin.contains(&BASIC.to_ascii_lowercase()));
+    }
+
+    #[tokio::test]
+    async fn a_redirect_away_from_evren_is_refused_behind_an_authenticated_proxy() {
+        let fixture = Fixture::new("http-auth-redirect");
+        let (network, seen) = tls_proxy(
+            &fixture,
+            "HTTP/1.1 302 Found\r\nLocation: https://other.invalid/\r\n\
+             Content-Length: 0\r\nConnection: close\r\n\r\n",
+        )
+        .await;
+        let client =
+            PolicyHttpClient::from_loaded_stored(Ok(network), || Some(credentials())).unwrap();
+
+        assert_eq!(
+            get(&client, START).await.err(),
+            Some(HttpError::RedirectDenied)
+        );
+        assert_eq!(seen.await.unwrap().connections, 1);
+    }
+
+    #[tokio::test]
+    async fn wrong_or_missing_credentials_are_their_own_error_without_secrets() {
+        for sent in [
+            Some(ProxyCredentials::new("user", "wrong-pass")),
+            None::<ProxyCredentials>,
+        ] {
+            let fixture = Fixture::new("http-auth-refused");
+            let (network, seen) = tls_proxy(&fixture, OK).await;
+            let had_credentials = sent.is_some();
+            let client = PolicyHttpClient::from_loaded_stored(Ok(network), || sent).unwrap();
+
+            let error = get(&client, START).await.err().unwrap();
+            assert_eq!(error, HttpError::ProxyAuthRequired);
+            let shown = format!("{error} {error:?}");
+            for secret in ["wrong-pass", "secret-pass", BASIC, "127.0.0.1", "corp"] {
+                assert!(!shown.contains(secret), "{secret}");
+            }
+            assert!(shown.contains("BT birimine"));
+            let seen = seen.await.unwrap();
+            assert_eq!(
+                seen.connect.contains("Proxy-Authorization"),
+                had_credentials
+            );
+            assert!(seen.origin.is_none());
+        }
+    }
+
+    /// Answers one plain-text CONNECT with `answer`.
+    async fn plain_proxy(answer: &'static str) -> (NetworkConfig, tokio::task::JoinHandle<String>) {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let network = proxy_network(listener.local_addr().unwrap().port());
+        let head = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let head = read_head(&mut stream).await;
+            stream.write_all(answer.as_bytes()).await.unwrap();
+            head
+        });
+        (network, head)
+    }
+
+    #[tokio::test]
+    async fn an_http_proxy_never_gets_the_stored_credentials() {
+        let (network, head) =
+            plain_proxy("HTTP/1.1 407 Proxy Authentication Required\r\n\r\n").await;
+        let client = PolicyHttpClient::from_loaded_stored(Ok(network), || {
+            panic!("the credential store must not be read for an http proxy")
+        })
+        .unwrap();
+
+        assert_eq!(
+            get(&client, START).await.err(),
+            Some(HttpError::ProxyAuthRequired)
+        );
+        assert!(!head.await.unwrap().contains("Proxy-Authorization"));
+    }
+
+    #[tokio::test]
+    async fn only_a_407_status_means_the_proxy_wants_credentials() {
+        for answer in [
+            "HTTP/1.1 502 proxy authorization required\r\n\r\n",
+            "HTTP/1.1 403 Forbidden\r\n\r\n",
+            "garbage proxy authorization required\r\n\r\n",
+        ] {
+            let (network, head) = plain_proxy(answer).await;
+            let client = PolicyHttpClient::from_network(&network).unwrap();
+            assert_eq!(
+                get(&client, START).await.err(),
+                Some(HttpError::Connection),
+                "{answer}"
+            );
+            head.await.unwrap();
+        }
+    }
+
+    #[test]
+    fn the_store_is_read_only_for_an_https_proxy_and_an_empty_one_still_connects() {
+        let direct = PolicyHttpClient::from_loaded_stored(Ok(NetworkConfig::default()), || {
+            panic!("no proxy, no credentials")
+        });
+        assert!(direct.is_ok());
+        let https = parse_network("[network]\nproxy = 'https://proxy.example:8443'").unwrap();
+        let mut reads = 0;
+        let client = PolicyHttpClient::from_loaded_stored(Ok(https), || {
+            reads += 1;
+            None
+        });
+        assert!(client.is_ok());
+        assert_eq!(reads, 1);
+        let refused =
+            PolicyHttpClient::from_loaded_stored(Err(AdminPolicyError::Untrusted), || {
+                panic!("an untrusted policy reads nothing")
+            });
+        assert_eq!(refused.err(), Some(HttpError::ClientSetup));
     }
 
     #[test]
