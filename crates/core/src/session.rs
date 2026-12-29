@@ -202,6 +202,7 @@ pub fn tool_title(tool: &str) -> &str {
         "edit_file" => "Dosya düzenleme",
         "ocr" => "Resimden yazı okuma",
         "skill" => "İş kalıbı yükleme",
+        "table_create" => "Yeni çizelge oluşturma",
         "table_read" => "Çizelge okuma",
         "table_write_cells" => "Çizelgede hücre yazma",
         "table_add_column" => "Çizelgeye sütun ekleme",
