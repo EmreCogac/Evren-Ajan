@@ -178,6 +178,11 @@ test("an empty clipboard or a refused save is said at the field", async () => {
   await answer(app, w.paste.foundSave);
   assert.equal(app.heading(), w.paste.title);
   assert.ok(app.text().includes(connection.messages.key_store));
+  // The clipboard changed between the question and the save.
+  app.fail.clipboardKeySave = "not_found";
+  await app.press(w.paste.clipboard);
+  await answer(app, w.paste.foundSave);
+  assert.ok(app.text().includes(w.paste.notFound));
 });
 
 test("the key is hidden, can be shown, and is gone after saving", async () => {

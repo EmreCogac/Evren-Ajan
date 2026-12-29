@@ -171,9 +171,12 @@ impl Bridge {
     /// Something was dropped on the window. Only the first item counts.
     pub fn dropped(&self, paths: &[PathBuf]) {
         let Some(path) = paths.first() else { return };
+        // Held throughout: of two quick drops, the one announced last must
+        // also be the one `drop_accept` opens.
+        let listener = lock(&self.folders.listener);
         let (dropped, pending) = self.look_at(path);
         *lock(&self.folders.pending) = pending;
-        if let Some(listener) = lock(&self.folders.listener).as_ref() {
+        if let Some(listener) = listener.as_ref() {
             listener(dropped);
         }
     }
