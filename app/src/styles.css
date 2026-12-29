@@ -198,6 +198,12 @@ dialog::backdrop {
   overflow-x: auto;
 }
 
+/* A table too large to draw is shown as its own lines of text. */
+.markdown .table-rest {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .markdown table {
   border-collapse: collapse;
 }

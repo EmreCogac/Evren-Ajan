@@ -271,6 +271,29 @@ test("hostile and long input stays fast and shallow", () => {
   }
 });
 
+test("a table with too many cells is cut, and every line of it is still shown", () => {
+  const columns = 64;
+  const header = "|" + " h |".repeat(columns);
+  const delimiter = "|" + " - |".repeat(columns);
+  const rows = Array.from({ length: 5000 }, (_, i) => `| r${i} |`);
+  const text = [header, delimiter, ...rows].join("\n");
+  const count = (node) => (typeof node === "string" ? 0 : 1 + node.children.reduce((sum, child) => sum + count(child), 0));
+
+  const blocks = parseBlocks(text.split("\n"));
+  const nodes = blocks.reduce((sum, block) => sum + count(block.node), 0);
+  assert.ok(nodes < 2500, `${nodes} nodes`);
+
+  const [scroll, rest] = blocks.map((block) => block.node);
+  const drawn = scroll.children[0].children[1].children.length;
+  assert.ok(drawn > 0 && drawn < rows.length);
+  assert.equal(rest.attrs.class, "table-rest");
+  assert.equal(rest.children[0], rows.slice(drawn).join("\n"));
+  assert.ok(rest.children[0].endsWith("| r4999 |"));
+
+  // The same text, streamed in pieces, gives the same nodes.
+  assert.equal(render(text, 500).out, render(text).out);
+});
+
 test("a long streamed answer does not slow down with its length", () => {
   const started = performance.now();
   render("Bir paragraf **kalın** ve `kod`.\n\n".repeat(3000), 40);

@@ -12,6 +12,9 @@ export type Block = { node: VNode; line: number };
 const MAX_BLOCK_DEPTH = 8;
 const MAX_INLINE_DEPTH = 12;
 const MAX_COLUMNS = 64;
+// Cells of one table, header included. Every row gets one node per column, so
+// without a cap a 64-column table of thousands of lines grows far beyond its text.
+const MAX_TABLE_CELLS = 2000;
 const MAX_URL = 8000;
 
 const h = (tag: string, children: (VNode | string)[] = [], attrs: Record<string, string> = {}): VNode => ({
@@ -155,10 +158,20 @@ export function parseBlocks(lines: string[], depth = 0): Block[] {
         );
       };
       const body: VNode[] = [];
-      for (i += 2; i < lines.length && !isBlank(lines[i]) && lines[i].includes("|"); i++) body.push(row("td", lines[i]));
+      // Rows past the cell limit are kept as their own plain text, not dropped.
+      const rest: string[] = [];
+      let cellCount = align.length;
+      for (i += 2; i < lines.length && !isBlank(lines[i]) && lines[i].includes("|"); i++) {
+        if (cellCount + align.length > MAX_TABLE_CELLS) rest.push(lines[i]);
+        else {
+          body.push(row("td", lines[i]));
+          cellCount += align.length;
+        }
+      }
       const table = h("table", [h("thead", [row("th", line)]), h("tbody", body)]);
       // A wide table scrolls by itself, also with the keyboard.
       push(start, h("div", [table], { class: "table-scroll", tabindex: "0" }));
+      if (rest.length) push(start + 2 + body.length, h("p", [spell(rest.join("\n"))], { class: "table-rest" }));
       continue;
     }
 
