@@ -128,6 +128,7 @@ fn the_catalogue_lists_names_and_descriptions_only_and_never_changes() {
         names,
         [
             "aaa",
+            "beni-tani",
             "bep",
             "dilekce",
             "not-cizelgesi",

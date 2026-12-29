@@ -227,6 +227,7 @@ async fn the_policy_and_the_saved_choices_decide_the_switches() {
     let settings = UserSettings {
         masking: Some(false),
         memory: Some(true),
+        ..UserSettings::default()
     };
     let bridge = Bridge::new(
         Arc::new(FakeKeys::default()),
