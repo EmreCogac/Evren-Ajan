@@ -1,0 +1,420 @@
+name: Release
+
+# A tag v<version> builds everything and leaves a DRAFT release for a human to
+# publish. A manual run builds and tests, and only keeps the files as artifacts.
+on:
+  push:
+    tags:
+      - "v*"
+    branches:
+      - task/T6.6-release # temporary, removed before merge
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  # Keep the SHA-256 values below and the header of packaging/main.wxs in step.
+  TAURI_CLI_VERSION: 2.13.1
+
+jobs:
+  check:
+    name: check version and features
+    runs-on: ubuntu-22.04
+    outputs:
+      version: ${{ steps.check.outputs.version }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          submodules: false
+          persist-credentials: false
+
+      - name: Install Rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+
+      - name: Check manifests, tag and features
+        id: check
+        env:
+          RELEASE_TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+        run: |
+          version=$(node app/src-tauri/packaging/check-release.mjs)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: A wrong tag must fail the check
+        run: |
+          if RELEASE_TAG=v0.0.0 node app/src-tauri/packaging/check-release.mjs; then
+            echo "a wrong tag was accepted" >&2
+            exit 1
+          fi
+
+  windows:
+    name: build Windows
+    needs: check
+    runs-on: windows-2025
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          submodules: false
+          persist-credentials: false
+
+      - name: Install Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+
+      - name: Install Rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+
+      # Checked against its SHA-256 before anything is run from it.
+      - name: Install Tauri CLI
+        env:
+          SHA256: b4ecddd30c3150e0c9ca829a2b65d8c56e03adfb94bb9bb2437cafb2c0b32f3c
+        run: |
+          archive="$RUNNER_TEMP/tauri-cli.zip"
+          curl --fail --location --silent --show-error --output "$archive" \
+            "https://github.com/tauri-apps/tauri/releases/download/tauri-cli-v$TAURI_CLI_VERSION/cargo-tauri-x86_64-pc-windows-msvc.zip"
+          echo "$SHA256  $archive" | sha256sum --check --strict
+          mkdir -p "$RUNNER_TEMP/tauri-bin"
+          unzip -q "$archive" -d "$RUNNER_TEMP/tauri-bin"
+          cygpath -w "$RUNNER_TEMP/tauri-bin" >> "$GITHUB_PATH"
+
+      - name: Build the frontend
+        working-directory: app
+        run: |
+          npm ci --ignore-scripts
+          npm run build
+
+      # Static C runtime: the CLI must start on a computer without the Visual C++ redistributable.
+      - name: Build the CLI
+        env:
+          RUSTFLAGS: -C target-feature=+crt-static
+        run: cargo build --release --locked -p evren-cli
+
+      - name: Collect the files that go into the packages
+        run: |
+          packaging=app/src-tauri/packaging
+          mkdir -p "$packaging/bin" "$packaging/gen"
+          cp target/release/evren-ajan.exe "$packaging/bin/evren-ajan-x86_64-pc-windows-msvc.exe"
+          cp LICENSE "$packaging/gen/LICENSE.txt"
+          cp NOTICE "$packaging/gen/NOTICE.txt"
+          node "$packaging/third-party-licenses.mjs" x86_64-pc-windows-msvc "$packaging/gen/THIRD-PARTY-LICENSES.txt"
+
+      - name: Build the MSI
+        working-directory: app
+        run: |
+          cargo tauri build --bundles msi \
+            --config src-tauri/packaging/release.conf.json \
+            --config src-tauri/packaging/windows.conf.json \
+            -- --locked
+          mkdir -p "$GITHUB_WORKSPACE/dist"
+          cp "$GITHUB_WORKSPACE/target/release/bundle/msi/"*_"$VERSION"_x64_tr-TR.msi \
+            "$GITHUB_WORKSPACE/dist/evren-ajan-gayriresmi_${VERSION}_x64.msi"
+
+      - name: Pack the CLI
+        run: |
+          stage="$RUNNER_TEMP/cli/evren-ajan-cli_${VERSION}_windows_x64"
+          mkdir -p "$stage"
+          cp app/src-tauri/packaging/gen/*.txt "$stage/"
+          cp app/src-tauri/packaging/bin/evren-ajan-x86_64-pc-windows-msvc.exe "$stage/evren-ajan.exe"
+          (cd "$RUNNER_TEMP/cli" && 7z a -tzip "$GITHUB_WORKSPACE/dist/$(basename "$stage").zip" "$(basename "$stage")")
+
+      # Only for the upgrade test; never part of a release.
+      - name: Build a newer MSI to test the upgrade
+        working-directory: app
+        run: |
+          newer="${VERSION%.*}.$((${VERSION##*.} + 1))"
+          echo "{\"version\": \"$newer\"}" > "$RUNNER_TEMP/newer.json"
+          cargo tauri build --bundles msi \
+            --config src-tauri/packaging/release.conf.json \
+            --config src-tauri/packaging/windows.conf.json \
+            --config "$(cygpath -w "$RUNNER_TEMP/newer.json")" \
+            -- --locked
+          mkdir -p "$GITHUB_WORKSPACE/upgrade"
+          cp "$GITHUB_WORKSPACE/target/release/bundle/msi/"*_"$newer"_x64_tr-TR.msi \
+            "$GITHUB_WORKSPACE/upgrade/newer.msi"
+
+      - name: Keep the release files
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-windows
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Keep the upgrade test package
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: upgrade-windows
+          path: upgrade/
+          if-no-files-found: error
+          retention-days: 1
+
+  linux:
+    name: build Linux
+    needs: check
+    # The oldest runner with webkit2gtk-4.1: glibc 2.35, older than Debian 12 (2.36).
+    runs-on: ubuntu-22.04
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          submodules: false
+          persist-credentials: false
+
+      - name: Install build libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends libwebkit2gtk-4.1-dev libdbus-1-dev pkg-config
+
+      - name: Install Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+
+      - name: Install Rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+
+      # Checked against its SHA-256 before anything is run from it.
+      - name: Install Tauri CLI
+        env:
+          SHA256: a7ce5f42f83c7c6d943b64497969a36d496ca7a10f5be1c4e231e4c29684a245
+        run: |
+          archive="$RUNNER_TEMP/tauri-cli.tgz"
+          curl --fail --location --silent --show-error --output "$archive" \
+            "https://github.com/tauri-apps/tauri/releases/download/tauri-cli-v$TAURI_CLI_VERSION/cargo-tauri-x86_64-unknown-linux-gnu.tgz"
+          echo "$SHA256  $archive" | sha256sum --check --strict
+          mkdir -p "$RUNNER_TEMP/tauri-bin"
+          tar -xzf "$archive" -C "$RUNNER_TEMP/tauri-bin"
+          echo "$RUNNER_TEMP/tauri-bin" >> "$GITHUB_PATH"
+
+      - name: Build the frontend
+        working-directory: app
+        run: |
+          npm ci --ignore-scripts
+          npm run build
+
+      - name: Build the CLI
+        run: cargo build --release --locked -p evren-cli
+
+      - name: Collect the files that go into the packages
+        run: |
+          packaging=app/src-tauri/packaging
+          mkdir -p "$packaging/bin" "$packaging/gen"
+          cp target/release/evren-ajan "$packaging/bin/evren-ajan-x86_64-unknown-linux-gnu"
+          cp LICENSE "$packaging/gen/LICENSE.txt"
+          cp NOTICE "$packaging/gen/NOTICE.txt"
+          node "$packaging/third-party-licenses.mjs" x86_64-unknown-linux-gnu "$packaging/gen/THIRD-PARTY-LICENSES.txt"
+
+      - name: Build the .deb
+        working-directory: app
+        run: |
+          cargo tauri build --bundles deb \
+            --config src-tauri/packaging/release.conf.json \
+            --config src-tauri/packaging/linux.conf.json \
+            -- --locked
+          mkdir -p "$GITHUB_WORKSPACE/dist"
+          cp "$GITHUB_WORKSPACE/target/release/bundle/deb/"*_"$VERSION"_amd64.deb \
+            "$GITHUB_WORKSPACE/dist/evren-ajan-gayriresmi_${VERSION}_amd64.deb"
+
+      - name: The programs must not need a newer glibc than Debian 12 has
+        run: |
+          for program in target/release/evren-ajan-app target/release/evren-ajan; do
+            needed=$(objdump -T "$program" | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -n 1)
+            echo "$program needs $needed"
+            test "$(printf '%s\nGLIBC_2.36\n' "$needed" | sort -V | tail -n 1)" = GLIBC_2.36
+          done
+
+      - name: Pack the CLI
+        run: |
+          stage="evren-ajan-cli_${VERSION}_linux_x86_64"
+          mkdir -p "$RUNNER_TEMP/cli/$stage"
+          cp app/src-tauri/packaging/gen/*.txt "$RUNNER_TEMP/cli/$stage/"
+          cp app/src-tauri/packaging/bin/evren-ajan-x86_64-unknown-linux-gnu "$RUNNER_TEMP/cli/$stage/evren-ajan"
+          tar -C "$RUNNER_TEMP/cli" --owner=0 --group=0 -czf "dist/$stage.tar.gz" "$stage"
+
+      # Only for the upgrade test; never part of a release.
+      - name: Build a newer .deb to test the upgrade
+        working-directory: app
+        run: |
+          newer="${VERSION%.*}.$((${VERSION##*.} + 1))"
+          echo "{\"version\": \"$newer\"}" > "$RUNNER_TEMP/newer.json"
+          cargo tauri build --bundles deb \
+            --config src-tauri/packaging/release.conf.json \
+            --config src-tauri/packaging/linux.conf.json \
+            --config "$RUNNER_TEMP/newer.json" \
+            -- --locked
+          mkdir -p "$GITHUB_WORKSPACE/upgrade"
+          cp "$GITHUB_WORKSPACE/target/release/bundle/deb/"*_"$newer"_amd64.deb "$GITHUB_WORKSPACE/upgrade/newer.deb"
+
+      - name: Keep the release files
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-linux
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Keep the upgrade test package
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: upgrade-linux
+          path: upgrade/
+          if-no-files-found: error
+          retention-days: 1
+
+  test-msi:
+    name: test MSI
+    needs: [check, windows]
+    runs-on: windows-2025
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          submodules: false
+          persist-credentials: false
+
+      - name: Get the release files
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-windows
+          path: dist
+
+      - name: Get the upgrade test package
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: upgrade-windows
+          path: upgrade
+
+      - name: Install, repair, upgrade and uninstall
+        shell: pwsh
+        env:
+          VERSION: ${{ needs.check.outputs.version }}
+        run: |
+          $parts = $env:VERSION.Split('.')
+          $newer = "$($parts[0]).$($parts[1]).$([int]$parts[2] + 1)"
+          ./app/src-tauri/packaging/test-msi.ps1 `
+            -Msi "dist/evren-ajan-gayriresmi_$($env:VERSION)_x64.msi" `
+            -UpgradeMsi upgrade/newer.msi -Version $env:VERSION -UpgradeVersion $newer
+
+  test-deb:
+    name: test .deb (${{ matrix.image }})
+    needs: [check, linux]
+    runs-on: ubuntu-latest
+    container: ${{ matrix.image }}
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ["debian:12", "debian:13"]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          submodules: false
+          persist-credentials: false
+
+      - name: Get the release files
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-linux
+          path: dist
+
+      - name: Get the upgrade test package
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: upgrade-linux
+          path: upgrade
+
+      - name: Install, start, upgrade and remove
+        env:
+          VERSION: ${{ needs.check.outputs.version }}
+        run: |
+          bash app/src-tauri/packaging/test-deb.sh \
+            "dist/evren-ajan-gayriresmi_${VERSION}_amd64.deb" upgrade/newer.deb \
+            "$VERSION" "${VERSION%.*}.$((${VERSION##*.} + 1))"
+
+  checksums:
+    name: checksums and release dry run
+    needs: [check, test-msi, test-deb]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          submodules: false
+          persist-credentials: false
+
+      - name: Get the release files
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: release-*
+          merge-multiple: true
+          path: dist
+
+      - name: Write the SHA-256 list
+        working-directory: dist
+        run: |
+          sha256sum -- * > "$RUNNER_TEMP/SHA256SUMS"
+          mv "$RUNNER_TEMP/SHA256SUMS" .
+          cat SHA256SUMS
+
+      - name: Dry run of the release step
+        env:
+          DRY_RUN: "1"
+          RELEASE_TAG: v${{ needs.check.outputs.version }}
+        run: bash app/src-tauri/packaging/release.sh dist
+
+      - name: Keep all files
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: evren-ajan-${{ needs.check.outputs.version }}
+          path: dist/
+          if-no-files-found: error
+          retention-days: 14
+
+  draft-release:
+    name: draft release
+    needs: [check, checksums]
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          submodules: false
+          persist-credentials: false
+
+      - name: Get the files
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: evren-ajan-${{ needs.check.outputs.version }}
+          path: dist
+
+      - name: Create the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: bash app/src-tauri/packaging/release.sh dist
