@@ -428,7 +428,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T2.13, T2.21, T2.24
   - Bitti sayılır: Okuma ve arama otomatik; kaydetme, değiştirme, silme onaylı ve yazılacak metin onayda tam gösteriliyor. TC kimlik no, IBAN ve API anahtarı (`evren_llm_` / `evren_plt_` öneki dahil) içeren kayıt reddediliyor. Araçlar yalnızca hafıza deposuna erişiyor. Arama Türkçe büyük/küçük harfi (İ/ı) doğru eşliyor. Denetim kaydında içerik yok; testli.
 
-- [~] **T2.26** — Resmi yazı için Word aracının eksikleri — Ajan: claude-code/sonnet-5.6 · 2026-12-25
+- [x] **T2.26** — Resmi yazı için Word aracının eksikleri — Ajan: claude-code/sonnet-5.6 · 2026-12-30 · c86d766
   - Yer: `crates/mcp-office/src/word/`
   - Bağımlı: T2.11
   - Not: T4.1–T4.4 yazılırken bulundu.
@@ -445,7 +445,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T2.15, T2.16, T2.17, T2.19, T2.22, T2.23, T2.24
   - Bitti sayılır: `PolicyConfig` ve kullanıcı ayarları başlangıçta bir kez okunuyor; maskeleme varsayılan açık, hafıza varsayılan kapalı ve durumları kullanıcıya gösteriliyor. Ofis, OCR ve hafıza araçları onayla çalışıyor; `/yeni` ve `/devam` maskeleme eşlemesini sıfırlıyor. `wiremock` testinde giden gövdede kişisel veri yok; testli.
 
-- [~] **T2.28** — Sıfırdan Excel / ODS dosyası oluşturma aracı — Ajan: claude-code/sonnet-5.6 · 2026-12-25
+- [x] **T2.28** — Sıfırdan Excel / ODS dosyası oluşturma aracı — Ajan: claude-code/sonnet-5.6 · 2026-12-30 · c86d766
   - Yer: `crates/mcp-office/src/`, `crates/core/src/mcp.rs`
   - Bağımlı: T2.16, T2.26
   - Not: T2.16 sırasında bulundu; Word yenilikleri (T2.26) de araç tanımlarına eklenecek.
@@ -464,9 +464,16 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Not: Belge parça parça okunurken numaranın ortasından kesilmesi maskelemeyi atlatabiliyor; onayda adı benzer dosyalar ayırt edilemiyor; geri alma takılabiliyor.
   - Bitti sayılır: Belge hangi konumdan okunursa okunsun kişisel veri maskesiz gitmiyor; diğer bulgular da testle kapatıldı.
 
+- [~] **T2.31** — İkinci bağımsız incelemede bulunan küçük hatalar — Ajan: claude-code/haiku-5.5 · 2026-12-29
+  - Zorluk: Normal
+  - Yer: `crates/core/src/paths.rs`, `app/src/chat/markdown.ts`, `crates/mcp-office/src/`
+  - Bağımlı: T2.28, T3.9
+  - Not: Pardus'ta dosya yöneticisinin bağladığı ağ klasörü yerel sanılıyor; çok büyük tablo pencereyi dondurabiliyor; Word onay sorusu kaybolacak kalın yazıyı söylemiyor.
+  - Bitti sayılır: Bu klasörler reddediliyor; tabloda hücre sınırı var ve metin kaybolmuyor; onay sorusu kaybolacak biçimi söylüyor; testli.
+
 - [ ] **T2.20** — Faz 2 kapanışı: doğrulama, güvenlik gözden geçirmesi, belge güncellemesi
   - Yer: `docs/PLAN.md`, `AGENTS.md`, `docs/TASKS.md`
-  - Bağımlı: T2.1, T2.2, T2.3, T2.4, T2.5, T2.6, T2.7, T2.8, T2.9, T2.10, T2.11, T2.12, T2.13, T2.14, T2.15, T2.16, T2.17, T2.18, T2.19, T2.21, T2.22, T2.23, T2.24, T2.25, T2.26, T2.27, T2.28, T2.29, T2.30
+  - Bağımlı: T2.1, T2.2, T2.3, T2.4, T2.5, T2.6, T2.7, T2.8, T2.9, T2.10, T2.11, T2.12, T2.13, T2.14, T2.15, T2.16, T2.17, T2.18, T2.19, T2.21, T2.22, T2.23, T2.24, T2.25, T2.26, T2.27, T2.28, T2.29, T2.30, T2.31
   - Bitti sayılır: `PLAN.md` Faz 2 örnek görevi (ortalama hesapla, yeni sütuna yaz) maskeli veriyle uçtan uca gösterilmiş. CI yeşil; yeni ağ çağrısı, araç ve bağımlılıklar gözden geçirilmiş; faz tablosu güncel; Faz 3 görevleri gözden geçirilmiş; insan onayı verilmiş.
 
 ---
@@ -732,17 +739,17 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
 
 ### Kolay
 
-- [ ] **T6.1** — SBOM üretimi
+- [~] **T6.1** — SBOM üretimi — Ajan: claude-code/sonnet-5.6 · 2026-12-29
   - Yer: `.github/workflows/sbom.yml`
   - Bağımlı: T6.6
   - Bitti sayılır: Her sürüme SBOM ekleniyor; Rust ve arayüz bağımlılıkları dahil.
 
-- [ ] **T6.2** — BT birimleri için kurulum ve `policy.toml` kılavuzu
+- [~] **T6.2** — BT birimleri için kurulum ve `policy.toml` kılavuzu — Ajan: opencode/glm-5.3 · 2026-12-29
   - Yer: `docs/BT_KILAVUZU.md`
   - Bağımlı: T6.7, T6.8
   - Bitti sayılır: Her ayar örnekle anlatılmış; örnek dosya çekirdeğin okuyucusuyla doğrulanmış; proxy, CA ve hafıza kilidi adımları var.
 
-- [ ] **T6.3** — GPO ile toplu dağıtım dokümanı
+- [~] **T6.3** — GPO ile toplu dağıtım dokümanı — Ajan: opencode/glm-5.3 · 2026-12-29
   - Yer: `docs/GPO.md`
   - Bağımlı: T6.7
   - Bitti sayılır: MSI ve `policy.toml` dağıtımı adım adım; bir Windows alan ortamında denenmiş veya denenmediği açıkça yazılmış.
@@ -759,24 +766,24 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T5.9
   - Bitti sayılır: Uyumsuz lisans ve bilinen açık CI'ı kırıyor.
 
-- [~] **T6.6** — GitHub Actions ile sürüm derleme — Ajan: claude-code/sonnet-5.6 · 2026-12-29
+- [x] **T6.6** — GitHub Actions ile sürüm derleme — Ajan: claude-code/sonnet-5.6 · 2026-12-30 · 9fe6f37
   - Yer: `.github/workflows/release.yml`
   - Bağımlı: T6.5
   - Bitti sayılır: Etiketle Windows ve Linux çıktıları üretiliyor; kamu derlemesi `open-providers` olmadan.
 
-- [~] **T6.7** — Windows MSI paketi — Ajan: claude-code/sonnet-5.6 · 2026-12-29
+- [x] **T6.7** — Windows MSI paketi — Ajan: claude-code/sonnet-5.6 · 2026-12-30 · 9fe6f37
   - Yer: `app/src-tauri/`
   - Bağımlı: T6.6
   - Bitti sayılır: Temiz Windows'ta kurulup kaldırılıyor; yönetici `policy.toml` dosyası korunuyor.
 
-- [~] **T6.8** — Pardus / Debian `.deb` paketi — Ajan: claude-code/sonnet-5.6 · 2026-12-29
+- [x] **T6.8** — Pardus / Debian `.deb` paketi — Ajan: claude-code/sonnet-5.6 · 2026-12-30 · 9fe6f37
   - Yer: `app/src-tauri/`
   - Bağımlı: T6.6
   - Bitti sayılır: Temiz Pardus'ta kurulup kaldırılıyor; anahtar zinciri çalışıyor.
 
 ### Orta
 
-- [ ] **T6.9** — Sigstore / cosign imzası ve SLSA provenance
+- [~] **T6.9** — Sigstore / cosign imzası ve SLSA provenance — Ajan: claude-code/sonnet-5.6 · 2026-12-29
   - Yer: `.github/workflows/release.yml`
   - Bağımlı: T6.7, T6.8
   - Bitti sayılır: İmza ve provenance belgelenen komutla doğrulanıyor; iş akışı en az yetkiyle.
@@ -811,7 +818,7 @@ Kullanıcı isteği (2026-12-25). Ekran görüntüsü modele **gönderilmez**; y
 
 ### Normal
 
-- [~] **T7.7** — Pardus / Linux için erişilebilirlik (AT-SPI) araştırması — Ajan: claude-code/sonnet-5.6 · 2026-12-29
+- [x] **T7.7** — Pardus / Linux için erişilebilirlik (AT-SPI) araştırması — Ajan: claude-code/sonnet-5.6 · 2026-12-30 · cb7311f
   - Yer: `docs/`
   - Bağımlı: T7.1
   - Bitti sayılır: X11 ve Wayland'da neyin mümkün olduğu denenerek yazılmış; önerilen yol ve riskler belli; kod `main`'e girmemiş.
