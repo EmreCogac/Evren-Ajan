@@ -238,11 +238,13 @@ fn pivot_targets(root: &Element) -> Vec<String> {
 
 fn check_name(name: &str) -> Result<(), OdsError> {
     let bad = |c: char| c.is_control() || "[]:*?/\\".contains(c);
+    // Excel reserves this name, so a sheet with it could not be opened there.
     if name.trim().is_empty()
         || name.encode_utf16().count() > 31
         || name.contains(bad)
         || name.starts_with('\'')
         || name.ends_with('\'')
+        || name.eq_ignore_ascii_case("history")
     {
         return Err(Refused(
             "Sayfa adı 1-31 karakter olmalı ve [ ] : * ? / \\ içermemeli.",

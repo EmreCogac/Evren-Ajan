@@ -51,9 +51,14 @@ const LEVELS: &[(&str, ApprovalLevel)] = &[
 
 /// Longer than the parsers' own limits, so that their message gets through.
 const CALL_TIMEOUT: Duration = Duration::from_secs(90);
-/// A summary is made without reading the file and the caller waits for it on
-/// the async runtime.
+/// The caller waits for a summary, so it has a short limit.
 const SUMMARY_TIMEOUT: Duration = Duration::from_secs(2);
+/// A summary that parses the document first; a slow computer needs seconds for a
+/// long one.
+const DOCUMENT_SUMMARY_TIMEOUT: Duration = Duration::from_secs(15);
+/// Tools whose approval summary must read the document it would change. Their
+/// summary goes through the document parsers; the others do not.
+const SUMMARY_READS_FILE: &[&str] = &["word_edit"];
 const MAX_REPLY_BYTES: usize = 1024 * 1024;
 /// Longer than any sensible letter or class list, still possible to page
 /// through.
@@ -172,8 +177,9 @@ impl Link {
     }
 
     /// Sends one request that reads no file: the handshake and the approval
-    /// summary. It gets no file access and runs in its own slots, so it never
-    /// waits for the document parsers.
+    /// summaries of tools not listed in `SUMMARY_READS_FILE`. It gets no file
+    /// access and runs in its own slots, so it never waits for the document
+    /// parsers.
     fn ask_light(&self, method: &str, params: Value) -> Result<Value, &'static str> {
         self.exchange(method, params, Box::new(NoFiles), true)
     }
@@ -234,6 +240,35 @@ fn tool_text(result: &Value) -> Result<(String, bool), &'static str> {
         text.push_str(part["text"].as_str().ok_or(BAD_REPLY)?);
     }
     Ok((text, is_error))
+}
+
+/// Gives an approval summary the document the user is asked about, and no
+/// other file. It can read that one file and never write.
+struct SummaryFiles {
+    writes: WriteContext,
+    /// Workspace-relative path the user was shown.
+    target: String,
+    /// What the file held when the user was asked: the same bytes as the question.
+    content: Option<Vec<u8>>,
+}
+
+impl OfficeFiles for SummaryFiles {
+    fn read(&mut self, path: &str) -> Result<Vec<u8>, Failure> {
+        let resolved = self
+            .writes
+            .resolve(path)
+            .map_err(|error| Failure(error.to_string()))?;
+        if resolved.relative() != self.target {
+            return Err(OTHER_FILE.into());
+        }
+        self.content
+            .clone()
+            .ok_or_else(|| Failure(PathError::NotFound.to_string()))
+    }
+
+    fn write(&mut self, _path: &str, _content: &[u8]) -> Result<(), Failure> {
+        Err(READ_ONLY.into())
+    }
 }
 
 struct NoFiles;
@@ -459,8 +494,14 @@ impl Tool for OfficeProxy {
         let content = files
             .current(limits::Limits::default().max_file_bytes)
             .map_err(|error| Rejection::Explain(error.0))?;
+        let reads_file = SUMMARY_READS_FILE.contains(&self.name.as_str());
+        let limit = if reads_file {
+            DOCUMENT_SUMMARY_TIMEOUT
+        } else {
+            SUMMARY_TIMEOUT
+        };
         let link = Link {
-            timeout: self.link.timeout.min(SUMMARY_TIMEOUT),
+            timeout: self.link.timeout.min(limit),
             ..self.link.clone()
         };
         let params = json!({
@@ -468,8 +509,17 @@ impl Tool for OfficeProxy {
             "arguments": arguments,
             "exists": content.is_some(),
         });
-        let (summary, is_error) = link
-            .ask_light("evren/summary", params)
+        let answer = if reads_file {
+            let reader = SummaryFiles {
+                writes: self.writes.clone(),
+                target: target.clone(),
+                content: content.clone(),
+            };
+            link.ask("evren/summary", params, Box::new(reader))
+        } else {
+            link.ask_light("evren/summary", params)
+        };
+        let (summary, is_error) = answer
             .and_then(|result| tool_text(&result))
             .map_err(ToolError::Failed)?;
         if is_error {

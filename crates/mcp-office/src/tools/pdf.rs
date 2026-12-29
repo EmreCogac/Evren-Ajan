@@ -43,7 +43,7 @@ pub(super) fn tools() -> Vec<Box<dyn OfficeTool>> {
             })
         },
         required: &[],
-        summary: |_, _| Ok(String::new()),
+        summary: |_, _, _| Ok(String::new()),
         call: read,
     })]
 }

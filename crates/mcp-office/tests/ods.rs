@@ -396,6 +396,12 @@ fn renaming_a_sheet_updates_formulas_and_charts() {
     assert!(part(&written.bytes, "Object 1/content.xml").contains("'Yeni Veri'.$A$1:.$A$2"));
     assert!(refused(&linked(), rename("Veri", "özet")).contains("zaten var"));
     assert!(refused(&linked(), rename("Veri", "a/b")).contains("Sayfa adı"));
+    // Excel reserves "History", in any letter case.
+    assert!(refused(&linked(), rename("Veri", "History")).contains("Sayfa adı"));
+    let add = Change::AddSheet {
+        name: "history".to_owned(),
+    };
+    assert!(refused(&linked(), add).contains("Sayfa adı"));
 }
 
 #[test]

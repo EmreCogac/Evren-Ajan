@@ -263,3 +263,29 @@ fn the_question_names_formatting_and_alignment() {
     }
     run(&mut files, "word_edit", insert);
 }
+
+#[test]
+fn the_question_and_the_result_say_when_bold_or_italic_words_would_turn_plain() {
+    let mut files = Files::default();
+    run(
+        &mut files,
+        "word_create",
+        json!({ "blocks": [
+            { "type": "paragraph", "text": [{ "text": "Bu " }, { "text": "kalın", "bold": true }] },
+            { "type": "paragraph", "text": "Düz" },
+        ] }),
+    );
+    let set = |block: u64| json!({ "action": "set_paragraph", "block": block, "text": "Yeni" });
+    let sentence = "kalın ya da eğik sözcükler düz yazıya dönebilir";
+
+    let (summary, failed) = ask(&mut files, "evren/summary", "word_edit", set(1));
+    assert!(!failed, "{summary}");
+    assert!(summary.contains(sentence), "{summary}");
+    let (summary, failed) = ask(&mut files, "evren/summary", "word_edit", set(2));
+    assert!(!failed, "{summary}");
+    assert!(!summary.contains(sentence), "{summary}");
+
+    let (result, failed) = ask(&mut files, "tools/call", "word_edit", set(1));
+    assert!(!failed, "{result}");
+    assert!(result.contains(sentence), "{result}");
+}
