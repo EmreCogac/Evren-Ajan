@@ -799,7 +799,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Not: **Ö10 yanıtlanmadan başlanmaz:** GitHub'a istek, Güvenli Mod ilkesiyle çelişiyor.
   - Bitti sayılır: İmzasız veya eski sürüm reddediliyor; kullanıcı onayı olmadan kurulmuyor; yönetici kapatabiliyor; testli.
 
-- [ ] **T6.13** — Belge ayrıştırıcılarını ayrı süreçte çalıştırma
+- [~] **T6.13** — Belge ayrıştırıcılarını ayrı süreçte çalıştırma — Ajan: claude-code/sonnet-5.6 · 2026-12-30
   - Yer: `crates/mcp-office/`, `crates/core/src/mcp.rs`
   - Bağımlı: T2.20, T3.19
   - Not: T2.12 ve T2.17'de bulundu; takılan ya da belleği tüketen bir ayrıştırıcı bugün aynı süreçte kalıyor.
@@ -845,7 +845,7 @@ Kullanıcı isteği (2026-12-25). Ekran görüntüsü modele **gönderilmez**; y
   - Bağımlı: T7.1, T2.24
   - Bitti sayılır: Varsayılan kapalı; uygulamayı yalnızca kullanıcı seçiyor; ilk sürümde tarayıcılar tümden (e-Devlet, banka ve giriş sayfaları güvenle ayırt edilemiyor), parola yöneticileri, sistem ayarları ve yönetici olarak çalışan pencereler her zaman yasak; uygulama pencere başlığıyla değil program yoluyla tanınıyor; yönetici kilidi kazanıyor; bozuk ayarda kapalı; testli.
 
-- [ ] **T7.4** — Tıklama ve yazma araçları
+- [~] **T7.4** — Tıklama ve yazma araçları — Ajan: claude-code/sonnet-5.6 · 2026-12-30
   - Yer: `crates/screen/`, `crates/core/src/tools/`
   - Bağımlı: T7.2, T7.3
   - Bitti sayılır: Her eylem ayrı onaylı ve ne yapılacağı sade dille yazıyor; geri alınamayacağı ve pencerenin öne geleceği söyleniyor; onaydan sonra pencere yeniden okunuyor, hedef değiştiyse ya da birden çok eşleşme varsa eylem yapılmıyor; fare hareketi veya Esc durduruyor; belirsiz sonuçta tekrar denenmiyor; denetim kaydında içerik yok; testli.
