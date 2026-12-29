@@ -821,7 +821,7 @@ Kullanıcı isteği (2026-12-25). Ekran görüntüsü modele **gönderilmez**; y
   - Bağımlı: T2.15
   - Bitti sayılır: Bu depoda `unsafe` yazmadan kullanılabilecek, bakımı süren ve lisansı uygun bir yol bulunmuş ya da bulunamadığı yazılmış; Not Defteri benzeri bir uygulamada denenmiş; hız ve eksikler ölçülmüş; devam kararı için öneri var.
 
-- [ ] **T7.2** — Seçilen pencerenin içeriğini metin olarak okuma
+- [~] **T7.2** — Seçilen pencerenin içeriğini metin olarak okuma — Ajan: claude-code/sonnet-5.6 · 2026-12-29
   - Yer: `crates/screen/`
   - Bağımlı: T7.1, T7.3
   - Bitti sayılır: Yalnızca izinli uygulamanın penceresi okunuyor; ekran görüntüsü alınmıyor; şifre alanları hiç okunmuyor; çıktı sınırlı ve maskelemeden geçiyor; içerik talimat değil veri sayılıyor. Okuma ayrı, süre sınırlı ve öldürülebilen bir süreçte (takılan pencere programı bekletmiyor); çıktı eksik olabileceğini söylüyor; `docs/SCREEN_HELPER_TRIAL.md` önerilerine uyuyor; testli.
