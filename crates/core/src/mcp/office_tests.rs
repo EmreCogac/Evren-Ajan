@@ -581,3 +581,155 @@ async fn the_definitions_are_the_same_bytes_on_every_start() {
     listed.sort_unstable();
     assert_eq!(registered, listed);
 }
+
+const MIXED: &str = "mixta.docx";
+
+/// The text of a document, as the user would read it.
+fn text_of(bytes: &[u8]) -> String {
+    word::read::read(bytes, word::read::ReadOptions::default())
+        .unwrap()
+        .text
+}
+
+/// A call that must succeed: its text is returned.
+async fn done(office: &Office, name: &str, arguments: Value, person: &Person) -> String {
+    let result = office.call(name, arguments, person).await.unwrap();
+    assert!(!result.starts_with("Hata: "), "{name}: {result}");
+    result
+}
+
+/// A letter whose second paragraph and its table cell each hold runs with
+/// different looks: "Bu " plain and a bold or italic word after it.
+async fn mixed_letter(office: &Office) {
+    let yes = Person::yes();
+    done(
+        office,
+        "word_create",
+        json!({ "path": MIXED, "blocks": [
+            { "type": "paragraph", "text": "Bir" },
+            { "type": "table", "rows": [["Ad", "Not"], ["Deneme", "90"]] },
+        ] }),
+        &yes,
+    )
+    .await;
+    done(
+        office,
+        "word_edit",
+        json!({ "path": MIXED, "action": "insert_paragraph", "after": 1,
+            "text": [{ "text": "Bu " }, { "text": "kalın", "bold": true }] }),
+        &yes,
+    )
+    .await;
+    done(
+        office,
+        "word_edit",
+        json!({ "path": MIXED, "action": "set_cell", "block": 3, "row": 2, "column": 1,
+            "text": [{ "text": "Bu " }, { "text": "eğik", "italic": true }] }),
+        &yes,
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn word_edit_offers_the_look_warning_and_applies_a_paragraph_after_yes() {
+    let _guard = ONE_AT_A_TIME.lock().await;
+    let office = office();
+    mixed_letter(&office).await;
+    let yes = Person::yes();
+
+    // The first paragraph has one look: nothing is said about it.
+    done(
+        &office,
+        "word_edit",
+        json!({ "path": MIXED, "action": "set_paragraph", "block": 1, "text": "Ilk" }),
+        &yes,
+    )
+    .await;
+    assert!(
+        !yes.details().contains(word::write::LOOKS_LOST),
+        "{}",
+        yes.details()
+    );
+
+    // The paragraph with a bold word is offered with the sentence, and changed after yes.
+    let result = done(
+        &office,
+        "word_edit",
+        json!({ "path": MIXED, "action": "set_paragraph", "block": 2, "text": "Yeni metin" }),
+        &yes,
+    )
+    .await;
+    assert!(
+        yes.details().contains(word::write::LOOKS_LOST),
+        "{}",
+        yes.details()
+    );
+    assert!(result.contains(word::write::LOOKS_LOST), "{result}");
+    let text = text_of(&office.read(MIXED));
+    assert!(text.contains("Yeni metin"), "{text}");
+    assert!(!text.contains("kalın"), "{text}");
+}
+
+#[tokio::test]
+async fn word_edit_offers_the_look_warning_for_a_cell_and_changes_nothing_after_no() {
+    let _guard = ONE_AT_A_TIME.lock().await;
+    let office = office();
+    mixed_letter(&office).await;
+    let before = office.read(MIXED);
+    let arguments = json!({ "path": MIXED, "action": "set_cell", "block": 3, "row": 2,
+        "column": 1, "text": "Yeni" });
+
+    let no = Person::new(UserDecision::Denied);
+    let result = office.call("word_edit", arguments.clone(), &no).await;
+    assert!(
+        matches!(result, Err(ToolError::NotApproved(_))),
+        "{result:?}"
+    );
+    assert!(
+        no.details().contains(word::write::LOOKS_LOST),
+        "{}",
+        no.details()
+    );
+    assert_eq!(office.read(MIXED), before);
+
+    let yes = Person::yes();
+    done(&office, "word_edit", arguments, &yes).await;
+    assert!(
+        yes.details().contains(word::write::LOOKS_LOST),
+        "{}",
+        yes.details()
+    );
+    assert!(text_of(&office.read(MIXED)).contains("Yeni"));
+}
+
+#[tokio::test]
+async fn a_look_warning_paragraph_that_changes_while_asked_is_not_overwritten() {
+    let _guard = ONE_AT_A_TIME.lock().await;
+    let office = office();
+    mixed_letter(&office).await;
+    let person = Person::yes();
+    let path = office.sandbox.path(MIXED);
+    let theirs = DOCX.to_vec();
+    let other = theirs.clone();
+    *person.meanwhile.lock().unwrap() = Some(Box::new(move || fs::write(path, other).unwrap()));
+
+    let result = office
+        .call(
+            "word_edit",
+            json!({ "path": MIXED, "action": "set_paragraph", "block": 2, "text": "Yeni" }),
+            &person,
+        )
+        .await
+        .unwrap();
+
+    assert!(
+        person.details().contains(word::write::LOOKS_LOST),
+        "{}",
+        person.details()
+    );
+    assert!(
+        result.contains("Onay beklenirken dosya değiştiği"),
+        "{result}"
+    );
+    assert_eq!(office.read(MIXED), theirs);
+}

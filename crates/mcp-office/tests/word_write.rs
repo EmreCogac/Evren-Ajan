@@ -8,7 +8,10 @@ use evren_mcp_office::{
     word::{
         WordError,
         read::{ReadOptions, read},
-        write::{Align, Block, Edit, NewDocument, Run, Table, Text, create, edit},
+        write::{
+            Align, Block, Edit, LOOKS_LOST, NewDocument, Run, Table, Text, create, edit,
+            edit_described, loses_looks,
+        },
     },
 };
 use zip::{ZipArchive, ZipWriter, write::SimpleFileOptions};
@@ -528,4 +531,45 @@ fn copied_formatting_stays_in_schema_order_and_bookmarks_survive() {
         text: "x".into(),
     };
     assert_eq!(change(&cell, &set), Err(WordError::Unpreservable));
+}
+
+#[test]
+fn a_change_says_when_runs_with_other_looks_would_lose_them() {
+    const MIXED: &str = r#"<w:p><w:r><w:t xml:space="preserve">Bu </w:t></w:r><w:r><w:rPr><w:b/></w:rPr><w:t>kalın</w:t></w:r></w:p>"#;
+    const SAME: &str = r#"<w:p><w:r><w:rPr><w:b/></w:rPr><w:t xml:space="preserve">Bu </w:t></w:r><w:r><w:rPr><w:b/></w:rPr><w:t>kalın</w:t></w:r></w:p>"#;
+    const CELL: &str = r#"<w:tbl><w:tr><w:tc><w:p><w:r><w:t xml:space="preserve">Bu </w:t></w:r></w:p><w:p><w:r><w:rPr><w:i/></w:rPr><w:t>eğik</w:t></w:r></w:p></w:tc></w:tr></w:tbl>"#;
+    let set = Edit::SetParagraph {
+        block: 1,
+        text: Text::from("Yeni"),
+    };
+
+    let mixed = rich(MIXED, &[]);
+    assert_eq!(loses_looks(&mixed, &set), Ok(true));
+    let edited = edit_described(&mixed, &set).unwrap();
+    assert_eq!(edited.note.as_deref(), Some(LOOKS_LOST));
+    assert!(text_of(&edited.bytes).contains("Yeni"));
+
+    // The same look everywhere loses nothing, so nothing is said.
+    let same = rich(SAME, &[]);
+    assert_eq!(loses_looks(&same, &set), Ok(false));
+    assert_eq!(edit_described(&same, &set).unwrap().note, None);
+
+    // A cell loses the look of its second paragraph too, which goes away.
+    let cell = Edit::SetCell {
+        block: 1,
+        row: 1,
+        column: 1,
+        text: "Yeni".into(),
+    };
+    assert_eq!(loses_looks(&rich(CELL, &[]), &cell), Ok(true));
+
+    // An insert overwrites nothing.
+    let insert = Edit::InsertParagraph {
+        after: 1,
+        text: Text::from("Ek"),
+        like: None,
+        align: Align::Left,
+    };
+    assert_eq!(loses_looks(&mixed, &insert), Ok(false));
+    assert_eq!(edit_described(&mixed, &insert).unwrap().note, None);
 }

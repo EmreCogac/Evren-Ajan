@@ -9,6 +9,8 @@ use std::{
     fmt::Write as _,
 };
 
+use evren_masking::cut;
+
 use super::{Element, Item, Package, WordError, blocks, branch, cells, guarded, rows};
 
 const DEFAULT_CHARS: usize = 20_000;
@@ -19,6 +21,7 @@ const MAX_RENDERED: usize = 4_000_000;
 #[derive(Debug, Clone, Copy, Default)]
 pub struct ReadOptions {
     /// Character offset to continue from, as given by [`Document::next_start`].
+    /// Another one gives the whole page that holds it.
     pub start: usize,
     /// Zero means the default of 20 000.
     pub max_chars: usize,
@@ -50,23 +53,29 @@ pub fn read(bytes: &[u8], options: ReadOptions) -> Result<Document, WordError> {
     })
 }
 
-/// Cuts at a line end where one is near, and says how to get the rest.
+/// The page that holds `start`, never cut inside a word or a value the masking
+/// layer hides, and how to get the rest.
 fn page(text: &str, start: usize, max: usize) -> (String, Option<usize>) {
-    let rest: String = text.chars().skip(start).collect();
-    let Some((limit, _)) = rest.char_indices().nth(max) else {
-        return (rest, None);
-    };
-    let cut = match rest[..limit].rfind('\n') {
-        Some(at) if at >= limit / 2 => at + 1,
-        _ => limit,
-    };
-    let next = start + rest[..cut].chars().count();
-    let total = text.chars().count();
-    let out = format!(
-        "{}\n[Belge kesildi: {next}/{total} karakter gösterildi. Devamı için start={next} ile oku.]",
-        &rest[..cut]
-    );
-    (out, Some(next))
+    let page = cut::page(text, start, max);
+    let mut out = page.body.to_owned();
+    if page.left_out > 0 {
+        let _ = write!(
+            out,
+            "\n[Bölünemeyen {} karakterlik çok uzun bir parça gösterilemedi.]",
+            page.left_out
+        );
+    }
+    if let Some(next) = page.next {
+        let _ = match page.left_out {
+            0 => write!(
+                out,
+                "\n[Belge kesildi: {next}/{} karakter gösterildi. Devamı için start={next} ile oku.]",
+                page.total
+            ),
+            _ => write!(out, " [Devamı için start={next} ile oku.]"),
+        };
+    }
+    (out, page.next)
 }
 
 #[derive(Default)]
@@ -274,7 +283,7 @@ fn level(e: &Element) -> Option<(usize, Level)> {
     // every item.
     let text = value("w:lvlText").map_or_else(
         || format!("%{}.", index + 1),
-        |text| text.chars().take(64).collect(),
+        |text| cut::head_chars(text, 64).to_owned(),
     );
     let start = number(e.child("w:start")).unwrap_or(1);
     let level = Level {
@@ -639,5 +648,93 @@ fn textboxes<'a>(element: &'a Element, out: &mut Vec<&'a Element>) {
             }
             _ => textboxes(e, out),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use evren_masking::engine::Session;
+
+    use super::page;
+
+    // Made up, with correct checksums.
+    const DOCUMENT: &str = "[1] Kimlik No: 10000000146\n\
+        [2] Telefon 0532 123 45 67 ve (0 532) 765-43-21 numaralarıdır.\n\
+        [3] IBAN TR33 0006 1005 1978 6457 8413 26\n\
+        [4] Adres: ali.veli@example.com\n\
+        [5] Bölünmüş numara 0533 987\n    65 43 ile TR33 0006 1005 1978\n    6457 8413 26 de vardır.\n\
+        [6] uzun satır: başvuran 10000000146 numaralı kişi 0532 123 45 67 numarasından aradı ve \
+        hesabı TR33 0006 1005 1978 6457 8413 26 olarak ali.veli@example.com adresine yazdı.\n";
+
+    /// Pieces of the values that must never be readable after masking.
+    const LEAKS: [&str; 10] = [
+        "0000", "0146", "0532", "4567", "0006", "1005", "8413", "veli", "example", "987",
+    ];
+
+    fn body(out: &str, next: Option<usize>) -> &str {
+        match next {
+            Some(_) => out.rsplit_once('\n').unwrap().0,
+            None => out,
+        }
+    }
+
+    #[test]
+    fn no_start_or_limit_cuts_a_value_before_masking() {
+        let total = DOCUMENT.chars().count();
+        for max in [30, 45, 90, 200] {
+            for start in 0..total {
+                let (out, next) = page(DOCUMENT, start, max);
+                assert!(
+                    next.is_none_or(|next| next > start),
+                    "stuck at {start}/{max}"
+                );
+                let masked = Session::new().mask(body(&out, next));
+                // A placeholder's random ending may spell anything.
+                let compact: String = masked
+                    .split("[[")
+                    .map(|part| part.split_once("]]").map_or(part, |(_, after)| after))
+                    .flat_map(str::chars)
+                    .filter(|c| c.is_alphanumeric())
+                    .collect();
+                for leak in LEAKS {
+                    assert!(!compact.contains(leak), "start {start} max {max}: {masked}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn following_the_pages_shows_the_whole_text() {
+        for max in [90, 200, 10_000] {
+            let mut start = 0;
+            let mut seen = String::new();
+            loop {
+                let (out, next) = page(DOCUMENT, start, max);
+                seen.push_str(body(&out, next));
+                match next {
+                    Some(next) => start = next,
+                    None => break,
+                }
+            }
+            assert_eq!(seen, DOCUMENT, "max {max}");
+        }
+    }
+
+    #[test]
+    fn a_run_that_cannot_be_split_is_left_out_and_said_so() {
+        let text = format!("başlangıç {} son", "1".repeat(300));
+        let mut start = 0;
+        let mut seen = String::new();
+        let mut notes = String::new();
+        while {
+            let (out, next) = page(&text, start, 50);
+            seen.push_str(body(&out, next));
+            if next.is_some() {
+                notes.push_str(out.rsplit_once('\n').unwrap().1);
+            }
+            next.inspect(|&n| start = n).is_some()
+        } {}
+        assert!(!seen.contains('1') && seen.contains("başlangıç") && seen.contains("son"));
+        assert!(notes.contains("gösterilemedi"), "{notes}");
     }
 }

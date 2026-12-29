@@ -150,17 +150,17 @@ pub(super) fn formula_of(
 /// One line of text: no separators, and not too long.
 fn clean(text: &str) -> String {
     let mut out = String::new();
-    for (count, c) in text.chars().enumerate() {
-        if count == MAX_CELL_CHARS {
-            out.push('…');
-            break;
-        }
+    let shown = evren_masking::cut::head_chars(text, MAX_CELL_CHARS);
+    for c in shown.chars() {
         match c {
             '\n' => out.push_str("\\n"),
             '\t' => out.push_str("\\t"),
             c if c.is_control() => out.push(' '),
             c => out.push(c),
         }
+    }
+    if shown.len() < text.len() {
+        out.push('…');
     }
     out
 }

@@ -5,6 +5,7 @@
 
 use std::ops::Range;
 
+pub mod cut;
 pub mod email;
 pub mod engine;
 pub mod hide;
@@ -12,6 +13,8 @@ pub mod iban;
 mod known;
 pub mod phone;
 pub mod tckn;
+
+pub use engine::value_spans;
 
 /// The kinds of personal data that are recognized.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]

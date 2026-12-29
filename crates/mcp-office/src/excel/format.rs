@@ -239,6 +239,9 @@ pub(super) fn display(value: f64, shape: Shape, date_1904: bool) -> String {
     let text = match shape {
         Shape::General => general(value),
         Shape::Fixed(decimals) => format!("{value:.*}", decimals.min(15)),
+        // A number this long is no percentage: multiplied, an identity or phone
+        // number would no longer be recognised and hidden.
+        Shape::Percent(_) if value.abs() >= 1e9 => general(value),
         Shape::Percent(decimals) => {
             let percent = format!("{:.*}", decimals.min(15), value * 100.0);
             return format!("%{}", percent.replace('.', ","));
@@ -288,5 +291,38 @@ mod tests {
         );
         assert_eq!(serial(2026, 2, 30, false), None);
         assert_eq!(serial(1899, 12, 31, false), None);
+    }
+}
+
+#[cfg(test)]
+mod masking_tests {
+    use super::*;
+
+    #[test]
+    fn large_whole_numbers_stay_recognisable_in_every_format() {
+        let codes = [
+            "General",
+            "0",
+            "0.00",
+            "#,##0",
+            "#,##0.00",
+            "0%",
+            "0.00%",
+            "0.00E+00",
+            "dd.mm.yyyy",
+            "hh:mm",
+            "[h]:mm",
+            "[s]",
+            "@",
+        ];
+        for code in codes {
+            // Made up: an identity number and a mobile number.
+            for number in [10_000_000_146_u64, 5_321_234_567] {
+                let shown = display(number as f64, shape_of_code(code), false);
+                assert!(shown.contains(&number.to_string()), "{code}: {shown}");
+                let masked = evren_masking::engine::Session::new().mask(&shown);
+                assert!(!masked.contains(&number.to_string()), "{code}: {masked}");
+            }
+        }
     }
 }

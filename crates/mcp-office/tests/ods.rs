@@ -396,6 +396,12 @@ fn renaming_a_sheet_updates_formulas_and_charts() {
     assert!(part(&written.bytes, "Object 1/content.xml").contains("'Yeni Veri'.$A$1:.$A$2"));
     assert!(refused(&linked(), rename("Veri", "özet")).contains("zaten var"));
     assert!(refused(&linked(), rename("Veri", "a/b")).contains("Sayfa adı"));
+    // Excel reserves "History", in any letter case.
+    assert!(refused(&linked(), rename("Veri", "History")).contains("Sayfa adı"));
+    let add = Change::AddSheet {
+        name: "history".to_owned(),
+    };
+    assert!(refused(&linked(), add).contains("Sayfa adı"));
 }
 
 #[test]
@@ -513,4 +519,19 @@ fn refuses_files_that_are_not_ods() {
     assert_eq!(list_sheets(xlsx), Err(OdsError::NotOds));
     assert!(list_sheets(b"not a zip").is_err());
     assert!(list_sheets(&package(&[("content.xml", "<a/>")])).is_err());
+}
+
+#[test]
+fn large_numbers_and_long_cells_reach_the_masking_layer_whole() {
+    // Made up: an identity number and a mobile number.
+    let percent = "<table:table-cell office:value-type=\"percentage\" \
+                   office:value=\"10000000146\"><text:p>1000000014600%</text:p></table:table-cell>";
+    let grouped = "<table:table-cell office:value-type=\"float\" office:value=\"5321234567\">\
+                   <text:p>5.321.234.567,00</text:p></table:table-cell>";
+    // The limit of one cell falls inside the number.
+    let long = text(&format!("{} 10000000146 son", "a ".repeat(147)));
+    let bytes = ods(&sheet("S", &row(&format!("{percent}{grouped}{long}"))), &[]);
+    let shown = read(&bytes, "S", None, false);
+    assert!(shown.contains("\t10000000146\t5321234567\t"), "{shown}");
+    assert!(!shown.contains("100000…") && shown.contains('…'), "{shown}");
 }

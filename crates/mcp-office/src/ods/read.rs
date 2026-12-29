@@ -192,9 +192,25 @@ fn plain_value(cell: &Element) -> Option<String> {
     }
 }
 
+/// A number so long that it may identify someone, when its formatted text no
+/// longer holds it as written: grouped or turned into a percentage it would not
+/// be recognised and hidden.
+fn lost_number(cell: &Element, shown: &str) -> Option<String> {
+    let number: f64 = cell.attr("office:value")?.trim().parse().ok()?;
+    let plain = number.to_string().replace('.', ",");
+    // Inside a longer run of digits it does not count.
+    let whole = shown.match_indices(&plain).any(|(at, _)| {
+        let digit = |c: Option<char>| c.is_some_and(|c| c.is_ascii_digit());
+        !digit(shown[..at].chars().next_back()) && !digit(shown[at + plain.len()..].chars().next())
+    });
+    (number.abs() >= 1e9 && !whole).then_some(plain)
+}
+
 /// The text to show, or `None` for a cell that only carries a style.
 fn show(cell: &Element, formulas: bool) -> Option<String> {
-    let value = shown_text(cell).or_else(|| plain_value(cell));
+    let value = shown_text(cell)
+        .map(|shown| lost_number(cell, &shown).unwrap_or(shown))
+        .or_else(|| plain_value(cell));
     let formula = cell.attr("table:formula").map(|f| formula::to_english(&f));
     match (value, formula) {
         (Some(value), Some(formula)) if formulas => {
@@ -209,17 +225,17 @@ fn show(cell: &Element, formulas: bool) -> Option<String> {
 /// One line of text: no separators, and not too long.
 pub(super) fn clean(text: &str) -> String {
     let mut out = String::new();
-    for (count, c) in text.chars().enumerate() {
-        if count == MAX_CELL_CHARS {
-            out.push('…');
-            break;
-        }
+    let shown = evren_masking::cut::head_chars(text, MAX_CELL_CHARS);
+    for c in shown.chars() {
         match c {
             '\n' => out.push_str("\\n"),
             '\t' => out.push_str("\\t"),
             c if c.is_control() => out.push(' '),
             c => out.push(c),
         }
+    }
+    if shown.len() < text.len() {
+        out.push('…');
     }
     out
 }
