@@ -334,8 +334,8 @@ fn page_ranges_and_limits_say_where_to_continue() {
     let small = request(1, None, 15).unwrap();
     assert_eq!((small.pages.len(), small.next_page), (2, Some(3)));
 
-    let cut = request(1, None, 3).unwrap();
-    assert_eq!(cut.pages[0].text, "Say");
+    let cut = request(1, None, 6).unwrap();
+    assert_eq!(cut.pages[0].text, "Sayfa ");
     assert!(cut.pages[0].truncated);
     assert_eq!(cut.next_page, Some(2));
     assert!(cut.to_text().contains("tam değil"));

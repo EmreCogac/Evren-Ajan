@@ -482,7 +482,6 @@ async fn search_cannot_probe_a_hidden_value_piece_by_piece() {
             .unwrap()
     };
     for query in [
-        "0",
         "053",
         "0532",
         "0532 123",

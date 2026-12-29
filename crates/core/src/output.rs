@@ -86,9 +86,9 @@ mod tests {
 
     #[test]
     fn byte_limit_does_not_split_utf8() {
-        let result = limit_output("Türkçe 🙂", limits(10, 7));
-        assert_eq!(result.text, "Tür…");
-        assert!(result.text.len() <= 7);
+        let result = limit_output("Türkçe 🙂", limits(10, 12));
+        assert_eq!(result.text, "Türkçe …");
+        assert!(result.text.len() <= 12);
         assert!(result.truncated);
     }
 
@@ -125,8 +125,8 @@ mod tests {
 
     #[test]
     fn tiny_byte_limit_can_omit_marker_but_keeps_flag() {
-        let result = limit_output("abc", limits(10, 2));
-        assert_eq!(result.text, "ab");
+        let result = limit_output("a,b", limits(10, 2));
+        assert_eq!(result.text, "a,");
         assert!(result.truncated);
     }
 }
