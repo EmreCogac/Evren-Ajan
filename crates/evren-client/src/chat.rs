@@ -602,7 +602,7 @@ pub(crate) async fn open_stream(
             body: Some(body),
         })
         .await
-        .map_err(|_| EvrenError::Connection)?;
+        .map_err(EvrenError::from)?;
 
     if !(200..300).contains(&response.status) {
         let status = response.status;

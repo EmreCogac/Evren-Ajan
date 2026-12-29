@@ -7,7 +7,10 @@
 
 use std::{future::Future, pin::Pin};
 
+use evren_policy::config::ProxyCredentials;
 use evren_policy::http::{HeaderMap, HttpError, HttpResponse, Method, PolicyHttpClient};
+
+use crate::error::EvrenError;
 
 pub(crate) struct TransportRequest {
     pub(crate) method: Method,
@@ -29,6 +32,17 @@ pub(crate) enum TransportError {
     RedirectDenied,
     Connection,
     ResponseRead,
+    ProxyAuthRequired,
+}
+
+/// What a request that never got an answer means to the caller.
+impl From<TransportError> for EvrenError {
+    fn from(error: TransportError) -> Self {
+        match error {
+            TransportError::ProxyAuthRequired => Self::ProxyAuthRequired,
+            _ => Self::Connection,
+        }
+    }
 }
 
 impl From<HttpError> for TransportError {
@@ -39,6 +53,7 @@ impl From<HttpError> for TransportError {
             HttpError::RedirectDenied => Self::RedirectDenied,
             HttpError::ClientSetup | HttpError::Connection => Self::Connection,
             HttpError::ResponseRead => Self::ResponseRead,
+            HttpError::ProxyAuthRequired => Self::ProxyAuthRequired,
         }
     }
 }
@@ -77,8 +92,18 @@ pub(crate) struct PolicyTransport {
 }
 
 impl PolicyTransport {
+    #[cfg(test)]
     pub(crate) fn new() -> Result<Self, TransportError> {
         PolicyHttpClient::new()
+            .map(|client| Self { client })
+            .map_err(TransportError::from)
+    }
+
+    /// See [`PolicyHttpClient::with_stored_proxy_credentials`].
+    pub(crate) fn with_stored_proxy_credentials(
+        load: impl FnOnce() -> Option<ProxyCredentials>,
+    ) -> Result<Self, TransportError> {
+        PolicyHttpClient::with_stored_proxy_credentials(load)
             .map(|client| Self { client })
             .map_err(TransportError::from)
     }

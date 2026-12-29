@@ -14,6 +14,7 @@ use evren_policy::http::{HeaderMap, Method};
 use crate::auth::ApiKey;
 use crate::chat::{self, ChatError, ChatRequest, ChatStream};
 use crate::error::{EvrenError, RetryAfter};
+use crate::keystore::ProxyCredentialStore;
 use crate::models::{Model, parse_model, parse_models};
 use crate::ocr::{self, ApprovedOcrImage, OcrText};
 use crate::quota::{DAILY_REMAINING_TOKENS_HEADER, Quota, remaining_tokens};
@@ -39,9 +40,16 @@ pub struct EvrenClient {
 }
 
 impl EvrenClient {
-    /// Builds a client whose traffic passes through the policy allowlist.
+    /// Builds a client whose traffic passes through the policy allowlist. With
+    /// an `https://` proxy in the machine policy it also uses the proxy
+    /// credentials saved in [`ProxyCredentialStore`]; build a new client after
+    /// changing them.
     pub fn new(api_key: ApiKey) -> Result<Self, EvrenError> {
-        let transport = PolicyTransport::new().map_err(|_| setup_error(NetworkConfig::load()))?;
+        // Saved proxy credentials that cannot be read are simply not used.
+        let transport = PolicyTransport::with_stored_proxy_credentials(|| {
+            ProxyCredentialStore::native().ok()?.load().ok().flatten()
+        })
+        .map_err(|_| setup_error(NetworkConfig::load()))?;
         Ok(Self::with_transport(
             Arc::new(transport),
             DEFAULT_BASE_URL,
@@ -230,7 +238,7 @@ impl EvrenClient {
             .transport
             .send(request)
             .await
-            .map_err(|_| EvrenError::Connection)?;
+            .map_err(EvrenError::from)?;
 
         if (200..300).contains(&response.status) {
             return Ok(response);
@@ -343,7 +351,9 @@ mod tests {
             assert!(EvrenClient::for_loopback(url, key()).is_none(), "{url}");
         }
     }
+    use crate::chat::ChatMessage;
     use crate::transport::test_support::ReqwestTransport;
+    use evren_policy::http::HttpError;
 
     const SECRET: &str = "evren_llm_test-secret_123";
 
@@ -357,6 +367,43 @@ mod tests {
             &format!("{}/v1", server.uri()),
             key(),
         )
+    }
+
+    /// Stands for a proxy that answered `407` to every connection.
+    struct ProxyRefuses;
+
+    impl Transport for ProxyRefuses {
+        fn send<'a>(&'a self, _: TransportRequest) -> crate::transport::TransportFuture<'a> {
+            Box::pin(async { Err(HttpError::ProxyAuthRequired.into()) })
+        }
+
+        fn send_stream<'a>(&'a self, _: TransportRequest) -> crate::transport::StreamFuture<'a> {
+            Box::pin(async { Err(HttpError::ProxyAuthRequired.into()) })
+        }
+    }
+
+    #[tokio::test]
+    async fn a_proxy_refusal_is_reported_as_such_on_every_path() {
+        let client = EvrenClient::for_test(Arc::new(ProxyRefuses), DEFAULT_BASE_URL, key());
+        let expected = EvrenError::ProxyAuthRequired;
+
+        assert_eq!(client.list_models().await.unwrap_err(), expected);
+        assert_eq!(client.get_quota().await.unwrap_err(), expected);
+        let id = RequestId::new("req-1").expect("id");
+        assert_eq!(client.request_status(&id).await.unwrap_err(), expected);
+        let request = ChatRequest::new("model", vec![ChatMessage::user("x")]);
+        assert_eq!(
+            client.chat_stream(&request).await.err(),
+            Some(ChatError::Api(expected.clone()))
+        );
+        assert!(!expected.is_auto_retryable());
+        let message = expected.user_message();
+        assert_ne!(message, EvrenError::Connection.user_message());
+        assert_ne!(
+            message,
+            EvrenError::Unexpected { status: 401 }.user_message()
+        );
+        assert!(message.contains("kullanıcı adı") && message.contains("BT birimine"));
     }
 
     #[tokio::test]

@@ -290,7 +290,7 @@ pub(crate) async fn fetch_status(
             body: None,
         })
         .await
-        .map_err(|_| EvrenError::Connection)?;
+        .map_err(EvrenError::from)?;
     let status = response.status;
     let body = read_limited(response.body.as_mut(), MAX_STATUS_BODY_BYTES).await;
 
