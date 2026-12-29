@@ -47,6 +47,7 @@ pub struct SettingsError(#[from] io::Error);
 pub struct UserSettings {
     pub masking: Option<bool>,
     pub memory: Option<bool>,
+    pub screen: Option<bool>,
 }
 
 impl UserSettings {
@@ -57,10 +58,7 @@ impl UserSettings {
         if !data_dir.is_absolute() {
             return Self::default();
         }
-        // Without the lock a reader can collide with the replacing writer on
-        // Windows. No lock file means nothing was ever saved by this program.
-        let lock = open_regular(OpenOptions::new().read(true), &data_dir.join(LOCK_NAME)).ok();
-        let _locked = lock.filter(|lock| lock.lock_shared().is_ok());
+        let _locked = lock_for_reading(data_dir);
         Self::read(&data_dir.join(FILE_NAME))
     }
 
@@ -73,16 +71,7 @@ impl UserSettings {
         if !data_dir.is_absolute() {
             return Err(io::Error::from(io::ErrorKind::InvalidInput).into());
         }
-        fs::create_dir_all(data_dir)?;
-        let lock = open_regular(
-            OpenOptions::new()
-                .read(true)
-                .write(true)
-                .create(true)
-                .truncate(false),
-            &data_dir.join(LOCK_NAME),
-        )?;
-        lock.lock()?;
+        let _locked = lock_for_writing(data_dir)?;
         let mut settings = Self::read(&data_dir.join(FILE_NAME));
         change(&mut settings);
         settings.save(data_dir)?;
@@ -90,41 +79,74 @@ impl UserSettings {
     }
 
     fn read(path: &Path) -> Self {
-        read_contents(path)
+        read_contents(path, MAX_BYTES)
             // Notepad saves a byte order mark that TOML does not allow.
             .and_then(|contents| toml::from_str(contents.trim_start_matches('\u{feff}')).ok())
             .unwrap_or_default()
     }
 
     fn save(&self, data_dir: &Path) -> Result<(), SettingsError> {
-        static NEXT: AtomicU64 = AtomicU64::new(0);
-
         let mut contents = String::new();
-        for (name, choice) in [("masking", self.masking), ("memory", self.memory)] {
+        for (name, choice) in [
+            ("masking", self.masking),
+            ("memory", self.memory),
+            ("screen", self.screen),
+        ] {
             if let Some(value) = choice {
                 contents.push_str(&format!("{name} = {value}\n"));
             }
         }
-        let temporary = data_dir.join(format!(
-            "{FILE_NAME}.{}.{}.tmp",
-            process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        let mut options = OpenOptions::new();
-        options.write(true).create_new(true);
-        #[cfg(unix)]
-        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-        let mut file = options.open(&temporary)?;
-        let written = file
-            .write_all(contents.as_bytes())
-            .and_then(|()| file.sync_all());
-        drop(file);
-        let replaced = written.and_then(|()| fs::rename(&temporary, data_dir.join(FILE_NAME)));
-        if replaced.is_err() {
-            let _ = fs::remove_file(&temporary);
-        }
-        Ok(replaced?)
+        Ok(replace_file(data_dir, FILE_NAME, &contents)?)
     }
+}
+
+/// Keep writers out while the files in `data_dir` are read. No lock file means
+/// nothing was ever saved by this program. Without the lock a reader can collide
+/// with the replacing writer on Windows.
+pub(crate) fn lock_for_reading(data_dir: &Path) -> Option<File> {
+    open_regular(OpenOptions::new().read(true), &data_dir.join(LOCK_NAME))
+        .ok()
+        .filter(|lock| lock.lock_shared().is_ok())
+}
+
+/// Create `data_dir` and hold it for one read-change-replace.
+pub(crate) fn lock_for_writing(data_dir: &Path) -> io::Result<File> {
+    fs::create_dir_all(data_dir)?;
+    let lock = open_regular(
+        OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false),
+        &data_dir.join(LOCK_NAME),
+    )?;
+    lock.lock()?;
+    Ok(lock)
+}
+
+/// Replace `data_dir/name` whole, private to the user.
+pub(crate) fn replace_file(data_dir: &Path, name: &str, contents: &str) -> io::Result<()> {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+
+    let temporary = data_dir.join(format!(
+        "{name}.{}.{}.tmp",
+        process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ));
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    let mut file = options.open(&temporary)?;
+    let written = file
+        .write_all(contents.as_bytes())
+        .and_then(|()| file.sync_all());
+    drop(file);
+    let replaced = written.and_then(|()| fs::rename(&temporary, data_dir.join(name)));
+    if replaced.is_err() {
+        let _ = fs::remove_file(&temporary);
+    }
+    replaced
 }
 
 /// Open a regular file only, never through a link and never waiting on a pipe.
@@ -147,16 +169,14 @@ fn open_regular(options: &mut OpenOptions, path: &Path) -> io::Result<File> {
 }
 
 /// The text of a small settings file that nobody else could have written.
-fn read_contents(path: &Path) -> Option<String> {
+pub(crate) fn read_contents(path: &Path, limit: u64) -> Option<String> {
     let file = open_regular(OpenOptions::new().read(true), path).ok()?;
     if !is_own_file(&file) {
         return None;
     }
     let mut contents = String::new();
-    file.take(MAX_BYTES + 1)
-        .read_to_string(&mut contents)
-        .ok()?;
-    (contents.len() as u64 <= MAX_BYTES).then_some(contents)
+    file.take(limit + 1).read_to_string(&mut contents).ok()?;
+    (contents.len() as u64 <= limit).then_some(contents)
 }
 
 #[cfg(unix)]
@@ -223,7 +243,11 @@ mod tests {
             (None, Some(false)),
             (None, None),
         ] {
-            let settings = UserSettings { masking, memory };
+            let settings = UserSettings {
+                masking,
+                memory,
+                screen: memory,
+            };
             assert_eq!(put(&dir.0, settings).unwrap(), settings);
             assert_eq!(UserSettings::load(&dir.0), settings);
         }
@@ -245,6 +269,7 @@ mod tests {
             b"masking = false\nmasking = false",
             b"memory = true\nunknown = 1",
             b"memory = 'true'",
+            b"screen = 'true'",
             b"masking = false\n\xff",
             b"\0\0\0\0",
             too_big.as_bytes(),
@@ -265,6 +290,7 @@ mod tests {
         let settings = UserSettings {
             masking: Some(false),
             memory: None,
+            screen: None,
         };
         assert!(put(&dir.0, settings).is_err());
         assert_eq!(fs::read_dir(&dir.0).unwrap().count(), 2);
@@ -300,6 +326,7 @@ mod tests {
         let start = UserSettings {
             masking: Some(false),
             memory: Some(false),
+            screen: None,
         };
         put(&dir.0, start).unwrap();
         std::thread::scope(|scope| {
