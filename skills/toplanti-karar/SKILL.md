@@ -36,8 +36,8 @@ Bütün kurullar için geçerli tek bir biçim kuralı doğrulanmadı; aşağıd
 - Basılı ve onaylı bir defter zorunlu olabilir; bilgisayar çıktısının deftere yapıştırılıp yapıştırılamayacağını kullanıcı kurumundan öğrenmeli.
 
 ## Word aracıyla
-`word_create`: başlıklar `heading` (`level` 1 veya 2), bilgi ve imza bölümleri `table` (imza tablosunda `header: true`, sütunlar: Ad Soyad, Görevi, İmza), gündem `list` `numbered: true`, metin `paragraph` `justify`. Logo ve sayfa numarası eklenemez.
-Var olan karar defteri dosyasına ekleme: önce `word_read`; son numarayı ve biçimi oradan al; `word_edit` `insert_paragraph` ile sona paragraf ekle (`like` ile biçimi kopyala). Araç var olan tabloya satır veya yeni tablo ekleyemez; bunu kullanıcıya söyle.
+`word_create`: başlıklar `heading` (`level` 1 veya 2), bilgi ve imza bölümleri `table` (imza tablosunda `header: true`, sütunlar: Ad Soyad, Görevi, İmza; çizgisiz istenirse `borders: false`), gündem `list` `numbered: true`, metin `paragraph` `justify`. Birden çok sayfada `page_numbers: {"total": true, "align": "right"}`. Logo eklenemez.
+Var olan karar defteri dosyasına ekleme: önce `word_read`; son numarayı ve biçimi oradan al; `word_edit` `insert_paragraph` ile sona paragraf ekle (`like` ile biçimi kopyala). Defter tablo biçimindeyse `insert_rows` ile satır ekle (biçim komşu satırdan alınır), yeni tablo için `insert_table` kullan. Araç dikey birleştirilmiş hücreli veya iç tablolu satırı reddederse kullanıcıya söyle.
 
 ## Kısa örnek (uydurma veriler)
 ```

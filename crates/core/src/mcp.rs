@@ -42,6 +42,7 @@ const LEVELS: &[(&str, ApprovalLevel)] = &[
     ("table_add_sheet", ApprovalLevel::Write),
     ("table_rename_sheet", ApprovalLevel::Write),
     ("table_delete_sheet", ApprovalLevel::Delete),
+    ("table_create", ApprovalLevel::Write),
     ("word_read", ApprovalLevel::Read),
     ("word_create", ApprovalLevel::Write),
     ("word_edit", ApprovalLevel::Write),
