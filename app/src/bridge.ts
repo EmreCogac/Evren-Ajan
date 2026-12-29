@@ -1,7 +1,13 @@
 /** Every call into the core goes through this module. The shapes follow `app/src-tauri`. */
 import { Channel, invoke } from "@tauri-apps/api/core";
 
-export type Switch = { enabled: boolean; locked: boolean; explanation: string };
+export type Switch = {
+  enabled: boolean;
+  locked: boolean;
+  explanation: string;
+  /** The change waits for the next conversation. */
+  nextChat?: boolean;
+};
 export type Status = {
   signedIn: boolean;
   mode: "secure";
@@ -111,7 +117,8 @@ export type ChatMessage =
   | { type: "reasoning" | "text"; text: string }
   | { type: "tool"; id: Id; title: string; target: string; state: ToolState }
   | ({ type: "approval" } & ApprovalRequest)
-  | { type: "quota"; remainingTokens: number | null };
+  | { type: "quota"; remainingTokens: number | null }
+  | { type: "notice"; text: string };
 export type SavedTurn = { role: "user" | "assistant"; text: string };
 
 export type ChatBridge = {
@@ -120,7 +127,9 @@ export type ChatBridge = {
   drops(listener: (drop: Drop) => void): Promise<void>;
   dropAccept(): Promise<Folder>;
   chatSend(text: string, listener: (message: ChatMessage) => void): Promise<{ ended: "done" | "stopped" }>;
-  chatStop(): Promise<void>;
+  /** Resolves with something the user still has to be told, if anything. */
+  chatStop(): Promise<string | null>;
+  chatNew(): Promise<void>;
   approvalAnswer(id: Id, allow: boolean): Promise<void>;
   undoPeek(): Promise<{ target: string } | null>;
   undo(): Promise<{ target: string }>;
@@ -143,6 +152,7 @@ export const tauriChatBridge: ChatBridge = {
   dropAccept: () => invoke("drop_accept"),
   chatSend: (text, listener) => invoke("chat_send", { text, channel: channel(listener) }),
   chatStop: () => invoke("chat_stop"),
+  chatNew: () => invoke("chat_new"),
   approvalAnswer: (id, allow) => invoke("approval_answer", { id, allow }),
   undoPeek: () => invoke("undo_peek"),
   undo: () => invoke("undo"),

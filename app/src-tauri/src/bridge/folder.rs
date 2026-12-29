@@ -8,6 +8,7 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use evren_core::paths::{Existence, PathError, Workspace};
+use evren_core::session::check_folder;
 use evren_core::text::is_hidden;
 use serde::Serialize;
 
@@ -127,6 +128,10 @@ fn open(
             "Bu klasör programın kendi verilerini içeriyor. Başka bir klasör seç.",
         ));
     }
+    // Also refuses record folders that are linked to somewhere else.
+    if let Some(data_dir) = data_dir {
+        check_folder(data_dir, root).map_err(|error| refused(&error.to_string()))?;
+    }
     let display = root.to_string_lossy();
     let display = display.strip_prefix(r"\\?\").unwrap_or(&display);
     let folder = Folder {
@@ -153,13 +158,34 @@ impl Bridge {
             .map(|(_, folder)| folder.clone())
     }
 
+    /// Where the agent would work now.
+    pub(super) fn work_root(&self) -> Option<PathBuf> {
+        lock(&self.folders.current)
+            .as_ref()
+            .map(|(workspace, _)| workspace.root().to_owned())
+    }
+
+    /// Refused while the agent works: a run belongs to its folder.
+    pub fn may_change_folder(&self) -> Result<(), CommandError> {
+        self.chat.gate.while_idle(|| ())
+    }
+
     /// `path` comes from the dialog or a drop, never from the interface.
     pub async fn folder_set(&self, path: PathBuf) -> Result<Folder, CommandError> {
         let data_dir = self.data_dir.clone();
         let home = self.host.home.clone();
         let (workspace, folder) =
             blocking(move || open(&path, data_dir.as_deref(), home.as_deref())).await??;
-        *lock(&self.folders.current) = Some((Arc::new(workspace), folder.clone()));
+        self.chat.gate.while_idle(|| {
+            let mut current = lock(&self.folders.current);
+            if current
+                .as_ref()
+                .is_none_or(|(old, _)| old.root() != workspace.root())
+            {
+                self.chat.new_folder();
+            }
+            *current = Some((Arc::new(workspace), folder.clone()));
+        })?;
         lock(&self.folders.pending).take();
         Ok(folder)
     }

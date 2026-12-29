@@ -10,7 +10,7 @@ const CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self'; \
                    connect-src ipc: http://ipc.localhost; base-uri 'none'; \
                    form-action 'none'; frame-ancestors 'none'";
 
-const COMMANDS: [&str; 25] = [
+const COMMANDS: [&str; 38] = [
     "app_info",
     "status",
     "settings_set",
@@ -36,6 +36,19 @@ const COMMANDS: [&str; 25] = [
     "terms_accept",
     "models",
     "quota",
+    "model_set",
+    "chat_new",
+    "chat_send",
+    "chat_stop",
+    "approval_answer",
+    "undo_peek",
+    "undo",
+    "chat_keep",
+    "chat_continue",
+    "chat_forget",
+    "hide_list",
+    "hide_add",
+    "hide_remove",
 ];
 
 fn read(path: &str) -> String {
@@ -179,6 +192,23 @@ fn the_window_may_only_call_the_listed_commands() {
 }
 
 #[test]
+fn every_command_the_page_calls_is_registered() {
+    let bridge = read("../src/bridge.ts");
+    let called: Vec<_> = bridge
+        .split("invoke")
+        .skip(1)
+        // `invoke("name"` or `invoke<Type>("name"`, not the import.
+        .filter(|rest| rest.starts_with(['(', '<']))
+        .filter_map(|rest| rest.split_once("(\"")?.1.split_once('"'))
+        .map(|(name, _)| name)
+        .collect();
+    assert!(called.len() > 30, "{called:?}");
+    for name in called {
+        assert!(COMMANDS.contains(&name), "{name} is not registered");
+    }
+}
+
+#[test]
 fn no_command_takes_a_path_or_a_host() {
     let source = read("src/lib.rs").replace('\r', "");
     for command in source.split("#[tauri::command]").skip(1) {
@@ -200,8 +230,17 @@ fn no_command_takes_a_path_or_a_host() {
                 "version: u64",
                 "masking: Option<bool>",
                 "memory: Option<bool>",
+                // The answer to a question Rust asked.
+                "id: u64",
+                "allow: bool",
+                // A word the user wants hidden from the model.
+                "entry: String",
             ];
-            let handles = ["window: WebviewWindow", "channel: Channel<Dropped>"];
+            let handles = [
+                "window: WebviewWindow",
+                "channel: Channel<Dropped>",
+                "channel: Channel<ChatEvent>",
+            ];
             let link = parameter == "url: String" && signature.contains("fn link_open(");
             assert!(
                 link || handles.contains(&parameter) || allowed.contains(&parameter),
@@ -250,9 +289,11 @@ fn rust_dependencies_are_the_expected_ones() {
             "rfd",
             "serde",
             "tauri",
+            "tokio",
             "zeroize",
             "tauri-build",
             "evren-client",
+            "evren-policy",
             "serde_json",
             "tokio",
             "wiremock"

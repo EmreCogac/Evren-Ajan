@@ -79,6 +79,7 @@ test("the chat calls use the command names of the contract", async () => {
     await b.dropAccept();
     await b.chatSend("soru", () => {});
     await b.chatStop();
+    await b.chatNew();
     await b.approvalAnswer("7", true);
     await b.undoPeek();
     await b.undo();
@@ -98,6 +99,7 @@ test("the chat calls use the command names of the contract", async () => {
       ["drop_accept"],
       ["chat_send", "text", "channel"],
       ["chat_stop"],
+      ["chat_new"],
       ["approval_answer", "id", "allow"],
       ["undo_peek"],
       ["undo"],

@@ -508,3 +508,27 @@ test("a link in an answer opens only after it is confirmed", async () => {
   await ui.press(tr.link.open);
   assert.deepEqual(ui.called("linkOpen"), [["linkOpen", "https://ornek.test/a"]]);
 });
+
+test("a notice of the core is shown with the answer", async () => {
+  const ui = await setup();
+  await ui.enter("Listeyi düzenle");
+  await ui.say({ type: "notice", text: "Sohbet kaydedilemedi: disk dolu." });
+  await ui.end();
+  assert.ok(ui.log.textContent.includes("Sohbet kaydedilemedi"));
+});
+
+test("a stop tells what could not be saved", async () => {
+  const ui = await setup({ stopNotice: "Sohbet kaydedilemedi: disk dolu." });
+  await ui.enter("Listeyi düzenle");
+  await ui.press(tr.chat.stop);
+  assert.equal(ui.note(), "Sohbet kaydedilemedi: disk dolu.");
+});
+
+test("a new chat empties the page and asks the core", async () => {
+  const ui = await setup();
+  await ui.enter("Listeyi düzenle");
+  await ui.end();
+  await ui.press(tr.chat.newChat);
+  assert.equal(ui.called("chatNew").length, 1);
+  assert.ok(!ui.log.textContent.includes("Listeyi düzenle"));
+});

@@ -38,6 +38,7 @@ export function createChat(
   let follow = true;
   let holding = false; // a saved conversation is being opened
   let peek = 0;
+  let shownFolder: string | null = null;
 
   const announcer = el(doc, "p", { class: "sr-only", role: "status" });
   const note = el(doc, "p", { class: "note", role: "status" });
@@ -134,6 +135,13 @@ export function createChat(
     note: say,
     failed,
     changed: () => {
+      // Another folder is another conversation in the core.
+      const folder = folderBar.folder?.display ?? null;
+      if (shownFolder !== null && folder !== shownFolder && latest) {
+        clear();
+        say(tr.chat.newChatStarted);
+      }
+      shownFolder = folder;
       enable();
       void peekUndo();
     },
@@ -221,6 +229,9 @@ export function createChat(
       case "approval":
         if (!run.ended) approvals.ask(message);
         return;
+      case "notice":
+        run.turn.note(message.text);
+        break;
       default:
         return;
     }
@@ -281,8 +292,9 @@ export function createChat(
     announcer.textContent = tr.chat.stopped;
     const ask = (): Promise<void> =>
       bridge.chatStop().then(
-        () => {
+        (problem) => {
           if (latest !== run) return;
+          if (problem) say(problem);
           problems.replaceChildren();
           afterRun();
         },
@@ -293,6 +305,30 @@ export function createChat(
       );
     void ask();
   }
+
+  /** Empties the page for a conversation that starts over. */
+  function clear() {
+    log.replaceChildren(examples);
+    problems.replaceChildren();
+    latest = null;
+    keep.reset();
+  }
+
+  const newChat = button(doc, tr.chat.newChat, async () => {
+    if (current || holding) return say(tr.chat.busy);
+    holding = true;
+    try {
+      await bridge.chatNew();
+      clear();
+      say(tr.chat.newChatStarted);
+      field.focus();
+    } catch (error) {
+      failed(error);
+    } finally {
+      holding = false;
+    }
+    await peekUndo();
+  });
 
   // Undo.
   async function peekUndo() {
@@ -376,7 +412,8 @@ export function createChat(
       field,
       el(doc, "div", { class: "composer-row" }, hint, sendButton, stopButton),
     ),
-    keep,
+    el(doc, "div", { class: "actions" }, newChat),
+    keep.element,
     announcer,
   );
   return { element };

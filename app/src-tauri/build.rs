@@ -27,6 +27,19 @@ fn main() {
             "terms_accept",
             "models",
             "quota",
+            "model_set",
+            "chat_new",
+            "chat_send",
+            "chat_stop",
+            "approval_answer",
+            "undo_peek",
+            "undo",
+            "chat_keep",
+            "chat_continue",
+            "chat_forget",
+            "hide_list",
+            "hide_add",
+            "hide_remove",
         ]));
     if let Err(error) = tauri_build::try_build(attributes) {
         panic!("tauri build failed: {error:#}");

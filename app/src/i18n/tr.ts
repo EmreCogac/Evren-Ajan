@@ -136,6 +136,8 @@ export const tr = {
       terms_required: "Devam etmeden önce EVREN kullanım şartlarını okuyup onaylaman gerekiyor.",
       no_credit: "Kredin bitmiş görünüyor. EVREN portalındaki Kredi Merkezi'ne bak, sonra tekrar dene.",
       busy: "EVREN şu anda yoğun. Biraz bekleyip tekrar dene.",
+      proxy_auth:
+        "İnternet bağlantındaki vekil sunucu (proxy) kullanıcı adı ve parola istiyor. BT birimine sor.",
       policy: "Güvenlik ayarları bu işleme izin vermiyor. BT birimine bildir.",
       no_folder: "Önce bir çalışma klasörü seç.",
       busy_chat: "Önceki yanıt henüz bitmedi. Biraz bekleyip tekrar dene.",
@@ -219,6 +221,8 @@ export const tr = {
     stopped: "Yanıt durduruldu.",
     stopFailed: "Durdurma isteği iletilemedi.",
     stopAgain: "Yeniden durdur",
+    newChat: "Yeni sohbet",
+    newChatStarted: "Yeni sohbet başladı. Önceki konuşma ekrandan kaldırıldı.",
     failed: "Yanıt alınamadı",
     announce: (text: string) => `Yanıt: ${text}`,
     more: "… (devamı konuşmada)",
@@ -285,6 +289,7 @@ export const tr = {
     },
     switchOn: "Açık",
     switchOff: "Kapalı",
+    nextChat: "Bu değişiklik yeni sohbetten itibaren geçerli olacak.",
     locked: "Bu ayarı yönetici belirlemiş; buradan değiştirilemez.",
     privacy: {
       offTitle: "Maskeleme kapatılsın mı?",
