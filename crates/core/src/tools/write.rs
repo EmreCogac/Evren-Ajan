@@ -44,7 +44,7 @@ impl From<SnapshotError> for ToolError {
                 Self::Refused("Dosya 5 MB sınırından büyük olduğu için değiştirilmedi.")
             }
             SnapshotError::ChangedSince => Self::Refused(
-                "Dosya sonradan değiştirildiği için geri alınmadı. Yeni değişiklikler korunuyor.",
+                "Dosya sonradan değiştirildiği için geri alınmadı. Yeni değişiklikler korunuyor; bu adım geri alma listesinden çıkarıldı.",
             ),
         }
     }
