@@ -154,6 +154,20 @@ fn both_formats_are_created_read_and_edited() {
             read.contains("Sınıf"),
             "the reference follows the new name: {read}"
         );
+        // Excel reserves "History", in any letter case, for adding and renaming too.
+        for (tool, arguments) in [
+            (
+                "table_add_sheet",
+                json!({ "path": path, "name": "History" }),
+            ),
+            (
+                "table_rename_sheet",
+                json!({ "path": path, "sheet": "Özet", "name": "history" }),
+            ),
+        ] {
+            let (text, failed) = ask(&mut files, "tools/call", tool, arguments, true);
+            assert!(failed, "{path} {tool} must refuse History: {text}");
+        }
     }
 }
 
