@@ -14,6 +14,11 @@
 //! it on, and the administrator cannot turn it on for them. A policy that is
 //! there but cannot be used leaves memory locked off.
 //!
+//! `screen = "off"` forbids the screen helper; `"allow"`, the same as leaving it
+//! out, lets the user decide, and it stays off until they turn it on.
+//! `screen_programs = ["C:\\...\\app.exe"]` limits the helper to those programs
+//! and vouches for where they are installed (see [`crate::screen`]).
+//!
 //! The optional `[network]` table lets the administrator name an explicit
 //! corporate proxy (`proxy = "http://host:port"`) and an extra root certificate
 //! file (`ca_file = "<absolute path>"`, PEM). There is deliberately no setting
@@ -37,7 +42,10 @@ use serde::Deserialize;
 use thiserror::Error;
 use zeroize::Zeroizing;
 
-use crate::trusted_file::{Trust, TrustError};
+use crate::{
+    screen::ProgramPath,
+    trusted_file::{Trust, TrustError},
+};
 
 const MAX_POLICY_BYTES: u64 = 64 * 1024;
 
@@ -64,13 +72,15 @@ pub enum AdminPolicyError {
 }
 
 /// The effective mode and the state of the administrator lock.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PolicyConfig {
     mode: Mode,
     locked: bool,
     admin_error: Option<AdminPolicyError>,
     admin_masking: Option<AdminMasking>,
     admin_memory: AdminMemory,
+    admin_screen: AdminMemory,
+    admin_screen_programs: Option<Vec<ProgramPath>>,
 }
 
 /// The effective value of a user-facing switch.
@@ -84,6 +94,12 @@ pub struct SwitchState {
 }
 
 impl PolicyConfig {
+    #[cfg(test)]
+    pub(crate) fn from_toml(contents: &str) -> Self {
+        let trust = Trust::machine();
+        Self::resolve(None, parse_admin_policy(contents, &trust).map(Some))
+    }
+
     /// Load the machine-wide policy. Pass `None` when the user has no preference.
     pub fn load(requested_mode: Option<Mode>) -> Self {
         Self::resolve(requested_mode, load_machine_policy())
@@ -170,6 +186,46 @@ impl PolicyConfig {
         }
     }
 
+    /// Whether the screen helper may be used. Pass the user's saved choice,
+    /// `None` if there is none.
+    pub fn screen(&self, user_choice: Option<bool>) -> SwitchState {
+        let (enabled, locked, explanation) = if self.admin_error.is_some() {
+            (
+                false,
+                true,
+                "Yönetici ayarları kullanılamadığı için ekran yardımcısı kapalı ve kilitli. BT birimine bildir.",
+            )
+        } else {
+            match (self.admin_screen, user_choice) {
+                (AdminMemory::Off, _) => (
+                    false,
+                    true,
+                    "Ekran yardımcısı yöneticin tarafından kapatıldı.",
+                ),
+                (AdminMemory::Allow, Some(true)) => (
+                    true,
+                    false,
+                    "Ekran yardımcısını sen açtın. Yalnızca seçtiğin programlarda çalışır.",
+                ),
+                (AdminMemory::Allow, _) => (
+                    false,
+                    false,
+                    "Ekran yardımcısı kapalı. Ajan programlarının penceresini göremez. İstersen açabilirsin.",
+                ),
+            }
+        };
+        SwitchState {
+            enabled,
+            locked,
+            explanation,
+        }
+    }
+
+    /// The only programs the administrator allows, if they limited them.
+    pub(crate) fn screen_programs(&self) -> Option<&[ProgramPath]> {
+        self.admin_screen_programs.as_deref()
+    }
+
     fn resolve(
         requested_mode: Option<Mode>,
         admin: Result<Option<AdminPolicy>, AdminPolicyError>,
@@ -183,6 +239,8 @@ impl PolicyConfig {
                     admin_error: Some(error),
                     admin_masking: None,
                     admin_memory: AdminMemory::Off,
+                    admin_screen: AdminMemory::Off,
+                    admin_screen_programs: Some(Vec::new()),
                 };
             }
         };
@@ -199,6 +257,14 @@ impl PolicyConfig {
             admin_error: None,
             admin_masking: admin.masking,
             admin_memory: admin.memory,
+            admin_screen: admin.screen,
+            admin_screen_programs: admin.screen_programs.map(|programs| {
+                // Already vetted by `parse_admin_policy`.
+                programs
+                    .iter()
+                    .filter_map(|path| ProgramPath::parse(path))
+                    .collect()
+            }),
         }
     }
 }
@@ -401,6 +467,8 @@ struct AdminPolicy {
     locked: bool,
     masking: Option<AdminMasking>,
     memory: AdminMemory,
+    screen: AdminMemory,
+    screen_programs: Option<Vec<String>>,
     network: RawNetwork,
 }
 
@@ -472,6 +540,10 @@ fn parse_admin_policy(contents: &str, trust: &Trust) -> Result<AdminPolicy, Admi
     let policy: AdminPolicy = toml::from_str(contents).map_err(|_| AdminPolicyError::Invalid)?;
     // A bad network section invalidates the whole file, so the mode stays locked too.
     policy.network.validate(trust)?;
+    let mut programs = policy.screen_programs.iter().flatten();
+    if programs.any(|path| ProgramPath::parse(path).is_none()) {
+        return Err(AdminPolicyError::Invalid);
+    }
     Ok(policy)
 }
 

@@ -10,9 +10,26 @@ const CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self'; \
                    connect-src ipc: http://ipc.localhost; base-uri 'none'; \
                    form-action 'none'; frame-ancestors 'none'";
 
-const COMMANDS: [&str; 8] = [
+const COMMANDS: [&str; 25] = [
     "app_info",
     "status",
+    "settings_set",
+    "link_open",
+    "portal_open",
+    "clipboard_key_find",
+    "clipboard_key_save",
+    "folder",
+    "folder_pick",
+    "drops",
+    "drop_accept",
+    "memory_list",
+    "memory_replace",
+    "memory_delete",
+    "memory_clear",
+    "skills",
+    "skill_pick",
+    "skill_add",
+    "skill_remove",
     "key_save",
     "key_delete",
     "terms",
@@ -162,7 +179,7 @@ fn the_window_may_only_call_the_listed_commands() {
 }
 
 #[test]
-fn no_command_takes_a_url_a_path_or_a_host() {
+fn no_command_takes_a_path_or_a_host() {
     let source = read("src/lib.rs").replace('\r', "");
     for command in source.split("#[tauri::command]").skip(1) {
         let signature = command.split_once('{').unwrap().0;
@@ -171,8 +188,23 @@ fn no_command_takes_a_url_a_path_or_a_host() {
         // The only type with a comma of its own.
         let others = parameters.replace("bridge: State<'_, Bridge>", "");
         for parameter in others.split(',').map(str::trim) {
+            // `url` belongs to `link_open` alone; the bridge checks the address.
+            let allowed = [
+                "",
+                "key: String",
+                // A record's id and its new text, never a location.
+                "id: String",
+                "text: String",
+                // A skill's name, never a location.
+                "name: String",
+                "version: u64",
+                "masking: Option<bool>",
+                "memory: Option<bool>",
+            ];
+            let handles = ["window: WebviewWindow", "channel: Channel<Dropped>"];
+            let link = parameter == "url: String" && signature.contains("fn link_open(");
             assert!(
-                ["", "key: String", "version: u64"].contains(&parameter),
+                link || handles.contains(&parameter) || allowed.contains(&parameter),
                 "{parameter}"
             );
         }
@@ -210,8 +242,11 @@ fn rust_dependencies_are_the_expected_ones() {
     assert_eq!(
         dependencies,
         [
+            "arboard",
             "evren-client",
+            "evren-core",
             "evren-policy",
+            "open",
             "rfd",
             "serde",
             "tauri",

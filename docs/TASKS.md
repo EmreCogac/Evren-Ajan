@@ -371,7 +371,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T2.5, T2.18
   - Bitti sayılır: Metinli PDF okunuyor; taranmış PDF ayırt ediliyor; hiçbir ağ çağrısı yok; testli.
 
-- [~] **T2.23** — Oturum başında sınırlı hafıza bağlamı — Ajan: claude-code/sonnet-5.6 · 2026-12-25
+- [x] **T2.23** — Oturum başında sınırlı hafıza bağlamı — Ajan: claude-code/sonnet-5.6 · 2026-12-25 · ab2a87c
   - Yer: `crates/core/src/memory/context.rs`
   - Bağımlı: T2.15, T2.21, T2.24
   - Bitti sayılır: Sistem istemine girmiyor; ayrı mesaj olarak oturum başında bir kez ekleniyor ve oturum boyunca değişmiyor. İçerik veri olarak işaretli (talimat, onay ve güvenlik kurallarını değiştiremiyor). Boyut sınırı var, kırpılan yer belirtiliyor. Modele maskelenerek gidiyor; hafıza kapalıysa hiçbir şey eklenmiyor; testli.
@@ -393,12 +393,12 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T2.13, T2.14
   - Bitti sayılır: Kullanıcı mesajı, araç sonucu ve geçmiş maskeli gidiyor; araç argümanları dosyaya yazılmadan çözülüyor; giden istek gövdesi `wiremock` ile denetleniyor.
 
-- [~] **T2.16** — `mcp-office` yerleşik MCP sunucusu ve onay seviyeleri — Ajan: claude-code/sonnet-5.6 · 2026-12-25
+- [x] **T2.16** — `mcp-office` yerleşik MCP sunucusu ve onay seviyeleri — Ajan: claude-code/sonnet-5.6 · 2026-12-25 · 8233755
   - Yer: `crates/mcp-office/src/server.rs`
   - Bağımlı: T2.8, T2.9, T2.11, T2.12
   - Bitti sayılır: Her aracın onay seviyesi var; ağ portu açılmıyor; araç tanımları sabit sırada; testli.
 
-- [~] **T2.17** — Çekirdeğin MCP istemcisi: yalnızca yerleşik sunucu — Ajan: claude-code/sonnet-5.6 · 2026-12-25
+- [x] **T2.17** — Çekirdeğin MCP istemcisi: yalnızca yerleşik sunucu — Ajan: claude-code/sonnet-5.6 · 2026-12-25 · 516ffaa
   - Yer: `crates/core/src/mcp.rs`
   - Bağımlı: T2.15, T2.16
   - Bitti sayılır: Dış MCP sunucusu eklenemiyor; onay ve denetim kaydı uygulanıyor; sunucu hatası ajanı çökertmiyor; testli.
@@ -423,7 +423,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T2.21
   - Bitti sayılır: Varsayılan kapalı; yalnızca kullanıcı açıkça açarsa etkin; `policy.toml` yönetici kilidi her zaman kazanıyor; bozuk ayarda kapalı kalıyor; testli.
 
-- [~] **T2.22** — Hafıza araçları: oku, ara, kaydet, değiştir, sil — Ajan: claude-code/sonnet-5.6 · 2026-12-25
+- [x] **T2.22** — Hafıza araçları: oku, ara, kaydet, değiştir, sil — Ajan: claude-code/sonnet-5.6 · 2026-12-25 · ab2a87c
   - Yer: `crates/core/src/tools/`, `crates/core/src/memory/`
   - Bağımlı: T2.13, T2.21, T2.24
   - Bitti sayılır: Okuma ve arama otomatik; kaydetme, değiştirme, silme onaylı ve yazılacak metin onayda tam gösteriliyor. TC kimlik no, IBAN ve API anahtarı (`evren_llm_` / `evren_plt_` öneki dahil) içeren kayıt reddediliyor. Araçlar yalnızca hafıza deposuna erişiyor. Arama Türkçe büyük/küçük harfi (İ/ı) doğru eşliyor. Denetim kaydında içerik yok; testli.
@@ -434,20 +434,39 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Not: T4.1–T4.4 yazılırken bulundu.
   - Bitti sayılır: Kenar boşluğu seçilebiliyor (yönetmelik 1,5 cm); paragraf arası boşluk kapatılabiliyor; sayfa numarası ve kenarlıksız imza tablosu var; var olan tabloya satır, belgeye tablo eklenebiliyor. LibreOffice'in iki parçada sakladığı aynı üst bilgi birlikte değişiyor. Belgenin kalanı korunuyor; testli.
 
-- [~] **T2.27** — Kullanıcının kendi gizleme listesi (ad, okul adı gibi) — Ajan: claude-code/sonnet-5.6 · 2026-12-25
+- [x] **T2.27** — Kullanıcının kendi gizleme listesi (ad, okul adı gibi) — Ajan: claude-code/sonnet-5.6 · 2026-12-25 · 90a3a73
   - Yer: `crates/masking/`, `crates/core/src/masked.rs`
   - Bağımlı: T2.15
   - Not: Ö9 için önlem; maskeleme ad, adres ve sağlık bilgisini kendiliğinden tanımıyor.
   - Bitti sayılır: Kullanıcı gizlenecek sözcükleri yazabiliyor; Türkçe ekler ve büyük/küçük harfle de bulunuyor; liste yalnızca oturumda ya da şifreli duruyor, loga ve modele gitmiyor; testli.
 
-- [ ] **T2.25** — Politika, maskeleme, hafıza ve ofis araçlarının CLI'ya bağlanması
+- [~] **T2.25** — Politika, maskeleme, hafıza ve ofis araçlarının CLI'ya bağlanması — Ajan: claude-code/sonnet-5.6 · 2026-12-25
   - Yer: `crates/cli/src/`
   - Bağımlı: T2.15, T2.16, T2.17, T2.19, T2.22, T2.23, T2.24
   - Bitti sayılır: `PolicyConfig` ve kullanıcı ayarları başlangıçta bir kez okunuyor; maskeleme varsayılan açık, hafıza varsayılan kapalı ve durumları kullanıcıya gösteriliyor. Ofis, OCR ve hafıza araçları onayla çalışıyor; `/yeni` ve `/devam` maskeleme eşlemesini sıfırlıyor. `wiremock` testinde giden gövdede kişisel veri yok; testli.
 
+- [~] **T2.28** — Sıfırdan Excel / ODS dosyası oluşturma aracı — Ajan: claude-code/sonnet-5.6 · 2026-12-25
+  - Yer: `crates/mcp-office/src/`, `crates/core/src/mcp.rs`
+  - Bağımlı: T2.16, T2.26
+  - Not: T2.16 sırasında bulundu; Word yenilikleri (T2.26) de araç tanımlarına eklenecek.
+  - Bitti sayılır: Başlıklı ve biçimli yeni çizelge onayla oluşturuluyor; var olan dosyanın üzerine sessizce yazılmıyor; geri alınabiliyor. T2.26 seçenekleri araçtan kullanılabiliyor; testli.
+
+- [x] **T2.29** — Şifreli kayıtların yoğun bilgisayarda da güvenilir yazılması — Ajan: claude-code/sonnet-5.6 · 2026-12-29 · f362848
+  - Yer: `crates/core/src/sealed.rs`, `crates/core/src/history.rs`, `crates/core/src/tools/mod.rs`
+  - Bağımlı: T2.21
+  - Not: Yük altında bir kez eşzamanlı kayıt testi düştü; testler ayrıca geçici klasör bırakıyor.
+  - Bitti sayılır: Nedeni bulunmuş ve giderilmiş; yük altında tekrar tekrar çalıştırılan test düşmüyor; testler arkalarında geçici klasör bırakmıyor.
+
+- [~] **T2.30** — Bağımsız Faz 2 incelemesinde bulunan hataların düzeltilmesi — Ajan: claude-code/sonnet-5.6 · 2026-12-29
+  - Zorluk: Orta
+  - Yer: `crates/mcp-office/src/`, `crates/core/src/`
+  - Bağımlı: T2.17, T2.29
+  - Not: Belge parça parça okunurken numaranın ortasından kesilmesi maskelemeyi atlatabiliyor; onayda adı benzer dosyalar ayırt edilemiyor; geri alma takılabiliyor.
+  - Bitti sayılır: Belge hangi konumdan okunursa okunsun kişisel veri maskesiz gitmiyor; diğer bulgular da testle kapatıldı.
+
 - [ ] **T2.20** — Faz 2 kapanışı: doğrulama, güvenlik gözden geçirmesi, belge güncellemesi
   - Yer: `docs/PLAN.md`, `AGENTS.md`, `docs/TASKS.md`
-  - Bağımlı: T2.1, T2.2, T2.3, T2.4, T2.5, T2.6, T2.7, T2.8, T2.9, T2.10, T2.11, T2.12, T2.13, T2.14, T2.15, T2.16, T2.17, T2.18, T2.19, T2.21, T2.22, T2.23, T2.24, T2.25, T2.26, T2.27
+  - Bağımlı: T2.1, T2.2, T2.3, T2.4, T2.5, T2.6, T2.7, T2.8, T2.9, T2.10, T2.11, T2.12, T2.13, T2.14, T2.15, T2.16, T2.17, T2.18, T2.19, T2.21, T2.22, T2.23, T2.24, T2.25, T2.26, T2.27, T2.28, T2.29, T2.30
   - Bitti sayılır: `PLAN.md` Faz 2 örnek görevi (ortalama hesapla, yeni sütuna yaz) maskeli veriyle uçtan uca gösterilmiş. CI yeşil; yeni ağ çağrısı, araç ve bağımlılıklar gözden geçirilmiş; faz tablosu güncel; Faz 3 görevleri gözden geçirilmiş; insan onayı verilmiş.
 
 ---
@@ -456,74 +475,74 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
 
 ### Kolay
 
-- [~] **T3.1** — Arayüzün Türkçe metin dosyası — Ajan: claude-code/sonnet-5.6 · 2026-12-25
+- [x] **T3.1** — Arayüzün Türkçe metin dosyası — Ajan: claude-code/sonnet-5.6 · 2026-12-25 · 11112a2
   - Yer: `app/src/i18n/tr`
   - Bağımlı: T3.12
   - Bitti sayılır: Görünen tüm metinler tek dosyadan geliyor; sade, suçlamayan dil; resmiyet izlenimi yok.
 
-- [~] **T3.2** — Güvenli Mod rozeti bileşeni — Ajan: claude-code/sonnet-5.6 · 2026-12-25
+- [x] **T3.2** — Güvenli Mod rozeti bileşeni — Ajan: claude-code/sonnet-5.6 · 2026-12-25 · b611b19
   - Yer: `app/src/components/`
   - Bağımlı: T3.13
   - Bitti sayılır: Rozet gerçek çekirdek modunu gösteriyor; kapatılamıyor; testli.
 
-- [~] **T3.3** — Bağlantı hatası ekranı — Ajan: claude-code/sonnet-5.6 · 2026-12-25
+- [x] **T3.3** — Bağlantı hatası ekranı — Ajan: claude-code/sonnet-5.6 · 2026-12-25 · 11112a2
   - Yer: `app/src/components/`
   - Bağımlı: T3.12
   - Bitti sayılır: Metin `AGENTS.md` §6 ile uyumlu; "tekrar dene" düğmesi var; testli.
 
-- [ ] **T3.4** — Yanlış anahtar türü uyarısı (`evren_plt_`)
+- [x] **T3.4** — Yanlış anahtar türü uyarısı (`evren_plt_`) — Ajan: claude-code/sonnet-5.6 · 2026-12-25 · b611b19
   - Yer: `app/src/components/`
   - Bağımlı: T3.13
   - Bitti sayılır: Doğrulama çekirdekteki anahtar tipinden geliyor; Türkçe uyarı; anahtar loglanmıyor.
 
-- [ ] **T3.5** — "Resmileşmesine destek ol" ekranı (Forum, Oylama Merkezi, Sorun Panosu)
+- [~] **T3.5** — "Resmileşmesine destek ol" ekranı (Forum, Oylama Merkezi, Sorun Panosu) — Ajan: claude-code/sonnet-5.6 · 2026-12-25
   - Yer: `app/src/screens/`
   - Bağımlı: T3.12
   - Bitti sayılır: Adresler kullanıcıdan alınmış; yalnızca tıklamayla tarayıcıda açılıyor; projenin resmi olmadığı yazıyor.
 
-- [ ] **T3.6** — Kullanıcı kılavuzu
+- [x] **T3.6** — Kullanıcı kılavuzu — Ajan: opencode/deepseek-v4.1-flash · 2026-12-29 · b966f08
   - Yer: `docs/KILAVUZ.md`
   - Bağımlı: T3.16
   - Bitti sayılır: Teknik olmayan dil; kurulumdan ilk Excel işine kadar adım adım; kişisel veri uyarıları var; hafızanın ne sakladığı, nasıl kapatılıp silineceği anlatılmış.
 
-- [ ] **T3.21** — Kurulum sihirbazında hafızayı açma adımı
+- [x] **T3.21** — Kurulum sihirbazında hafızayı açma adımı — Ajan: claude-code/sonnet-5.6 · 2026-12-29 · 9e5d11e
   - Yer: `app/src/wizard/`
   - Bağımlı: T3.7, T2.24
   - Bitti sayılır: Ne saklanacağı sade dille anlatılıyor; kutu önceden işaretli değil; atlanabiliyor; yönetici kilidi varsa adım seçenek sunmuyor; testli.
 
 ### Normal
 
-- [ ] **T3.7** — Kurulum sihirbazı: portalı açma, e-Devlet girişini anlatma, bağlantı testi
+- [~] **T3.7** — Kurulum sihirbazı: portalı açma, e-Devlet girişini anlatma, bağlantı testi — Ajan: claude-code/sonnet-5.6 · 2026-12-25
   - Yer: `app/src/wizard/`
   - Bağımlı: T3.13
   - Bitti sayılır: e-Devlet bilgisi veya çerez istenmiyor; portal kullanıcının tarayıcısında açılıyor; bağlantı testi Türkçe sonuç veriyor.
 
-- [ ] **T3.8** — Sihirbaz görselleri ve "Takıldım" yardımı
+- [x] **T3.8** — Sihirbaz görselleri ve "Takıldım" yardımı — Ajan: claude-code/sonnet-5.6 · 2026-12-25 · b611b19
   - Yer: `app/src/wizard/`
   - Bağımlı: T3.7
   - Bitti sayılır: Her adımda görsel ve yardım var; görseller uygulama içinde, ağdan yüklenmiyor.
 
-- [ ] **T3.9** — Sohbet ekranı: akışlı yanıt, düşünme, durdurma
+- [~] **T3.9** — Sohbet ekranı: akışlı yanıt, düşünme, durdurma — Ajan: claude-code/sonnet-5.6 · 2026-12-25
   - Yer: `app/src/chat/`
   - Bağımlı: T3.13, T3.16
   - Bitti sayılır: Yanıt akarak görünüyor; durdurma çalışıyor; testli.
 
-- [~] **T3.10** — Durum çubuğu: kalan kota, kredi, yoğun saat uyarısı — Ajan: claude-code/sonnet-5.6 · 2026-12-25
+- [x] **T3.10** — Durum çubuğu: kalan kota, kredi, yoğun saat uyarısı — Ajan: claude-code/sonnet-5.6 · 2026-12-25 · b611b19
   - Yer: `app/src/status/`
   - Bağımlı: T3.2, T3.13
   - Bitti sayılır: Kota başlıktan güncelleniyor; veri kaynağı belli olmayan bilgi gösterilmiyor (bkz. Ö7); testli.
 
-- [ ] **T3.11** — Arayüzde değişikliği geri alma
+- [~] **T3.11** — Arayüzde değişikliği geri alma — Ajan: claude-code/sonnet-5.6 · 2026-12-25
   - Yer: `app/src/chat/`
   - Bağımlı: T3.9, T3.15
   - Bitti sayılır: Son değişiklik hangi dosya olduğu gösterilerek tek tıkla geri alınıyor; testli.
 
-- [ ] **T3.22** — Kurum proxy'si için kullanıcı adı ve parola girişi
+- [~] **T3.22** — Kurum proxy'si için kullanıcı adı ve parola girişi — Ajan: claude-code/sonnet-5.6 · 2026-12-29
   - Yer: `app/src/`, `crates/policy/src/http.rs`, `crates/evren-client/src/client.rs`
   - Bağımlı: T3.13
   - Bitti sayılır: Kimlik doğrulama isteyen proxy'de bilgiler gizli alandan alınıyor, yalnızca anahtar zincirinde duruyor ve yalnızca `https` proxy'ye gidiyor; hata ayrı ve anlaşılır; testli.
 
-- [ ] **T3.20** — "Ajan benim hakkımda ne biliyor?" ekranı
+- [x] **T3.20** — "Ajan benim hakkımda ne biliyor?" ekranı — Ajan: claude-code/sonnet-5.6 · 2026-12-29 · 9e5d11e
   - Yer: `app/src/screens/`
   - Bağımlı: T3.13, T2.22
   - Bitti sayılır: Hafızadaki her kayıt görülebiliyor, düzeltilebiliyor, silinebiliyor ve tümü silinebiliyor; açık/kapalı durumu görünüyor; kişisel veri uyarısı var (maskeleme ad ve sağlık bilgisini tanımaz); testli.
@@ -540,32 +559,32 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T3.12
   - Bitti sayılır: Komut listesi dar; anahtar arayüze geri döndürülmüyor; yerel HTTP sunucusu yok; testli.
 
-- [ ] **T3.14** — Panodan `evren_llm_` anahtarını algılama
+- [x] **T3.14** — Panodan `evren_llm_` anahtarını algılama — Ajan: claude-code/sonnet-5.6 · 2026-12-29 · 9e5d11e
   - Yer: `app/src-tauri/`
   - Bağımlı: T3.4, T3.7
   - Bitti sayılır: Pano yalnızca sihirbazın o adımında okunuyor; başka içerik saklanmıyor; kaydetmeden önce kullanıcı onaylıyor.
 
-- [ ] **T3.15** — Onay pencereleri (sade dille ne yapılacağı)
+- [~] **T3.15** — Onay pencereleri (sade dille ne yapılacağı) — Ajan: claude-code/sonnet-5.6 · 2026-12-25
   - Yer: `app/src/approval/`
   - Bağımlı: T3.13
   - Bitti sayılır: Dosya yolu ve değişiklik gösteriliyor; kapatmak "ret" sayılıyor; onaysız işlem çalışmıyor; testli.
 
-- [ ] **T3.16** — Kullanım şartları ekranı ve sihirbazın tamamlanması
+- [x] **T3.16** — Kullanım şartları ekranı ve sihirbazın tamamlanması — Ajan: claude-code/sonnet-5.6 · 2026-12-25 · b611b19
   - Yer: `app/src/wizard/`
   - Bağımlı: T3.7, T3.13, T3.14
   - Bitti sayılır: Şart metni tam gösteriliyor; kutu önceden işaretli değil; onaysız ilerlenemiyor; testli.
 
-- [~] **T3.17** — Model çıktısını güvenli gösterme — Ajan: claude-code/sonnet-5.6 · 2026-12-25
+- [x] **T3.17** — Model çıktısını güvenli gösterme — Ajan: claude-code/sonnet-5.6 · 2026-12-25 · 11112a2
   - Yer: `app/src/chat/`
   - Bağımlı: T3.9
   - Bitti sayılır: Ham HTML çalışmıyor; uzak görsel yüklenmiyor; bağlantılar adresi gösterilip onayla açılıyor; kötü örneklerle testli.
 
-- [ ] **T3.18** — Çalışma klasörü seçimi ve dosya sürükle-bırak
+- [~] **T3.18** — Çalışma klasörü seçimi ve dosya sürükle-bırak — Ajan: claude-code/sonnet-5.6 · 2026-12-25
   - Yer: `app/`, `crates/core/src/paths.rs`
   - Bağımlı: T3.9, T3.15
   - Bitti sayılır: Yalnızca kullanıcının seçtiği dosya ve klasöre erişiliyor; kapsam ekranda görünüyor; testli.
 
-- [~] **T3.23** — WebView bileşeni eksikse anlaşılır uyarı — Ajan: claude-code/sonnet-5.6 · 2026-12-25
+- [x] **T3.23** — WebView bileşeni eksikse anlaşılır uyarı — Ajan: claude-code/sonnet-5.6 · 2026-12-25 · 791e4aa
   - Yer: `app/src-tauri/`
   - Bağımlı: T3.12
   - Bitti sayılır: WebView2 ya da WebKitGTK yoksa program sessizce kapanmıyor, ne yapılacağını sade Türkçe söylüyor; kendisi bir şey indirmiyor; testli.
@@ -611,7 +630,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T4.7
   - Bitti sayılır: Özel nitelikli veri uyarısı var (bkz. Ö9). Yükleyici hatasız okuyor; örneklerde gerçek kişisel veri yok; belge resmi ürün izlenimi vermiyor.
 
-- [ ] **T4.13** — Hazır skill: beni tanı
+- [x] **T4.13** — Hazır skill: beni tanı — Ajan: opencode/glm-5.3 · 2026-12-29 · 3b3a72c
   - Yer: `skills/beni-tani/SKILL.md`
   - Bağımlı: T4.7, T2.22
   - Bitti sayılır: Kısa sorularla görev, hitap ve yazım tercihlerini öğreniyor; her kayıt onaylı; sağlık, siyasi görüş gibi hassas bilgi sorulmuyor. Yükleyici hatasız okuyor; örneklerde gerçek kişisel veri yok.
@@ -623,7 +642,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T3.19
   - Bitti sayılır: Geçerli, eksik ve bozuk dosyalar testli; bilinmeyen alanlar hata vermiyor.
 
-- [~] **T4.8** — `skill` aracı: gerektiğinde tam içeriği yükleme — Ajan: claude-code/sonnet-5.6 · 2026-12-25
+- [x] **T4.8** — `skill` aracı: gerektiğinde tam içeriği yükleme — Ajan: claude-code/sonnet-5.6 · 2026-12-25 · 29893c9
   - Yer: `crates/core/src/skills/`
   - Bağımlı: T4.9
   - Bitti sayılır: Bağlama yalnızca ad ve açıklama giriyor; sıra sabit (önbellek); yükleme denetim kaydına yazılıyor; testli.
@@ -635,12 +654,12 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T4.7
   - Bitti sayılır: URL kaynağı yok; klasör dışı yol ve sembolik bağlantı reddediliyor; boyut sınırı var; testli.
 
-- [~] **T4.10** — Skill'lerin ağ erişimi ve ek yetki alamaması — Ajan: claude-code/sonnet-5.6 · 2026-12-25
+- [x] **T4.10** — Skill'lerin ağ erişimi ve ek yetki alamaması — Ajan: claude-code/sonnet-5.6 · 2026-12-25 · 77407fe
   - Yer: `crates/policy`, `crates/core`
   - Bağımlı: T4.8
   - Bitti sayılır: Skill içeriği allowlist'i, onay seviyesini ve modu değiştiremiyor; betik çalıştırılmıyor; kötü niyetli örnekle testli.
 
-- [ ] **T4.11** — Skill ekleme / kaldırma arayüzü
+- [x] **T4.11** — Skill ekleme / kaldırma arayüzü — Ajan: claude-code/sonnet-5.6 · 2026-12-29 · 9e5d11e
   - Yer: `app/`, `crates/core`
   - Bağımlı: T4.9, T4.10
   - Bitti sayılır: Eklemeden önce içerik ve güven uyarısı gösteriliyor; yalnızca yerel dosyadan ekleniyor; yerleşik skiller silinemiyor; testli.
@@ -728,29 +747,29 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T6.7
   - Bitti sayılır: MSI ve `policy.toml` dağıtımı adım adım; bir Windows alan ortamında denenmiş veya denenmediği açıkça yazılmış.
 
-- [ ] **T6.4** — SignPath Foundation başvuru hazırlığı
+- [x] **T6.4** — SignPath Foundation başvuru hazırlığı — Ajan: claude-code/haiku-5.5 · 2026-12-29 · 3d45950
   - Yer: `docs/SIGNPATH.md`
   - Bağımlı: T5.9
   - Bitti sayılır: Başvuru metni ve gereken koşullar listelenmiş; başvuruyu kullanıcı kendisi gönderiyor.
 
 ### Normal
 
-- [~] **T6.5** — Lisans ve bağımlılık denetimi (`cargo-deny`) — Ajan: claude-code/sonnet-5.6 · 2026-12-25
+- [x] **T6.5** — Lisans ve bağımlılık denetimi (`cargo-deny`) — Ajan: claude-code/haiku-5.5 · 2026-12-25 · 47a53ee
   - Yer: `deny.toml`, `.github/workflows/`
   - Bağımlı: T5.9
   - Bitti sayılır: Uyumsuz lisans ve bilinen açık CI'ı kırıyor.
 
-- [ ] **T6.6** — GitHub Actions ile sürüm derleme
+- [~] **T6.6** — GitHub Actions ile sürüm derleme — Ajan: claude-code/sonnet-5.6 · 2026-12-29
   - Yer: `.github/workflows/release.yml`
   - Bağımlı: T6.5
   - Bitti sayılır: Etiketle Windows ve Linux çıktıları üretiliyor; kamu derlemesi `open-providers` olmadan.
 
-- [ ] **T6.7** — Windows MSI paketi
+- [~] **T6.7** — Windows MSI paketi — Ajan: claude-code/sonnet-5.6 · 2026-12-29
   - Yer: `app/src-tauri/`
   - Bağımlı: T6.6
   - Bitti sayılır: Temiz Windows'ta kurulup kaldırılıyor; yönetici `policy.toml` dosyası korunuyor.
 
-- [ ] **T6.8** — Pardus / Debian `.deb` paketi
+- [~] **T6.8** — Pardus / Debian `.deb` paketi — Ajan: claude-code/sonnet-5.6 · 2026-12-29
   - Yer: `app/src-tauri/`
   - Bağımlı: T6.6
   - Bitti sayılır: Temiz Pardus'ta kurulup kaldırılıyor; anahtar zinciri çalışıyor.
@@ -792,7 +811,7 @@ Kullanıcı isteği (2026-12-25). Ekran görüntüsü modele **gönderilmez**; y
 
 ### Normal
 
-- [ ] **T7.7** — Pardus / Linux için erişilebilirlik (AT-SPI) araştırması
+- [~] **T7.7** — Pardus / Linux için erişilebilirlik (AT-SPI) araştırması — Ajan: claude-code/sonnet-5.6 · 2026-12-29
   - Yer: `docs/`
   - Bağımlı: T7.1
   - Bitti sayılır: X11 ve Wayland'da neyin mümkün olduğu denenerek yazılmış; önerilen yol ve riskler belli; kod `main`'e girmemiş.
@@ -809,12 +828,12 @@ Kullanıcı isteği (2026-12-25). Ekran görüntüsü modele **gönderilmez**; y
   - Bağımlı: T2.15
   - Bitti sayılır: Bu depoda `unsafe` yazmadan kullanılabilecek, bakımı süren ve lisansı uygun bir yol bulunmuş ya da bulunamadığı yazılmış; Not Defteri benzeri bir uygulamada denenmiş; hız ve eksikler ölçülmüş; devam kararı için öneri var.
 
-- [ ] **T7.2** — Seçilen pencerenin içeriğini metin olarak okuma
+- [~] **T7.2** — Seçilen pencerenin içeriğini metin olarak okuma — Ajan: claude-code/sonnet-5.6 · 2026-12-29
   - Yer: `crates/screen/`
   - Bağımlı: T7.1, T7.3
   - Bitti sayılır: Yalnızca izinli uygulamanın penceresi okunuyor; ekran görüntüsü alınmıyor; şifre alanları hiç okunmuyor; çıktı sınırlı ve maskelemeden geçiyor; içerik talimat değil veri sayılıyor. Okuma ayrı, süre sınırlı ve öldürülebilen bir süreçte (takılan pencere programı bekletmiyor); çıktı eksik olabileceğini söylüyor; `docs/SCREEN_HELPER_TRIAL.md` önerilerine uyuyor; testli.
 
-- [ ] **T7.3** — Uygulama izin listesi, yasaklar ve yönetici kilidi
+- [x] **T7.3** — Uygulama izin listesi, yasaklar ve yönetici kilidi — Ajan: claude-code/sonnet-5.6 · 2026-12-29 · f9dc984
   - Yer: `crates/policy/`
   - Bağımlı: T7.1, T2.24
   - Bitti sayılır: Varsayılan kapalı; uygulamayı yalnızca kullanıcı seçiyor; ilk sürümde tarayıcılar tümden (e-Devlet, banka ve giriş sayfaları güvenle ayırt edilemiyor), parola yöneticileri, sistem ayarları ve yönetici olarak çalışan pencereler her zaman yasak; uygulama pencere başlığıyla değil program yoluyla tanınıyor; yönetici kilidi kazanıyor; bozuk ayarda kapalı; testli.
