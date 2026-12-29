@@ -25,6 +25,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+use evren_masking::cut;
 use hayro_interpret::{
     BlendMode, ClipPath, Context, Device, DrawMode, DrawProps, Image, ImageData, ImageDrawProps,
     InterpreterCache, InterpreterSettings, InterpreterWarning, SoftMask,
@@ -239,11 +240,7 @@ fn extract(pdf: &Pdf, request: Request) -> Result<Document, PdfError> {
                 next_page = Some(number);
                 break;
             }
-            let end = page
-                .text
-                .char_indices()
-                .nth(room)
-                .map_or(page.text.len(), |(i, _)| i);
+            let end = cut::head_chars(&page.text, room).len();
             page.text.truncate(end);
             page.truncated = true;
             next_page = (number < last).then_some(number + 1);

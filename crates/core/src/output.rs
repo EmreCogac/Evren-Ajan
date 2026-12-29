@@ -1,5 +1,7 @@
 //! Helpers for bounding text returned by tools.
 
+use evren_masking::cut::Borders;
+
 /// The marker appended when output had to be shortened.
 pub const TRUNCATION_MARKER: &str = "…";
 
@@ -18,29 +20,20 @@ pub struct LimitedOutput {
 }
 
 /// Bounds `input` by lines and UTF-8 bytes without writing the original text.
+/// The cut is made before masking, so it never splits a word or a value the
+/// masking layer hides, even if less than the limit is then kept.
 pub fn limit_output(input: &str, limits: OutputLimits) -> LimitedOutput {
-    if input.is_empty() {
-        return LimitedOutput {
-            text: String::new(),
-            truncated: false,
-        };
-    }
-
-    let byte_prefix = utf8_prefix(input, limits.max_bytes);
-    let retained_bytes = byte_prefix
+    let line_end: usize = input
         .split_inclusive('\n')
         .take(limits.max_lines)
         .map(str::len)
         .sum();
-    let byte_prefix = &byte_prefix[..retained_bytes];
-
-    if byte_prefix == input {
+    if line_end == input.len() && input.len() <= limits.max_bytes {
         return LimitedOutput {
             text: input.to_owned(),
             truncated: false,
         };
     }
-
     if limits.max_lines == 0 || limits.max_bytes == 0 {
         return LimitedOutput {
             text: String::new(),
@@ -49,33 +42,21 @@ pub fn limit_output(input: &str, limits: OutputLimits) -> LimitedOutput {
     }
 
     // Do not let the marker turn the final retained line into an extra line.
-    let prefix_without_line_end = byte_prefix.trim_end_matches(['\r', '\n']);
-    let marker_bytes = TRUNCATION_MARKER.len();
-    if limits.max_bytes < marker_bytes {
-        return LimitedOutput {
-            text: prefix_without_line_end.to_owned(),
-            truncated: true,
-        };
-    }
-    let prefix_budget = limits.max_bytes.saturating_sub(marker_bytes);
-    let prefix = utf8_prefix(prefix_without_line_end, prefix_budget);
-    let mut text = String::with_capacity(prefix.len() + marker_bytes);
-    text.push_str(prefix);
-    text.push_str(TRUNCATION_MARKER);
+    let kept = input[..line_end].trim_end_matches(['\r', '\n']).len();
+    let marker = if limits.max_bytes < TRUNCATION_MARKER.len() {
+        ""
+    } else {
+        TRUNCATION_MARKER
+    };
+    let budget = kept.min(limits.max_bytes - marker.len());
+    let end = Borders::new(input).before(0, budget).unwrap_or(0);
+    let mut text = input[..end].trim_end_matches(['\r', '\n']).to_owned();
+    text.push_str(marker);
 
     LimitedOutput {
         text,
         truncated: true,
     }
-}
-
-fn utf8_prefix(input: &str, max_bytes: usize) -> &str {
-    let end = input.len().min(max_bytes);
-    let mut boundary = end;
-    while boundary > 0 && !input.is_char_boundary(boundary) {
-        boundary -= 1;
-    }
-    &input[..boundary]
 }
 
 #[cfg(test)]
@@ -105,9 +86,9 @@ mod tests {
 
     #[test]
     fn byte_limit_does_not_split_utf8() {
-        let result = limit_output("Türkçe 🙂", limits(10, 7));
-        assert_eq!(result.text, "Tür…");
-        assert!(result.text.len() <= 7);
+        let result = limit_output("Türkçe 🙂", limits(10, 12));
+        assert_eq!(result.text, "Türkçe …");
+        assert!(result.text.len() <= 12);
         assert!(result.truncated);
     }
 
@@ -144,8 +125,38 @@ mod tests {
 
     #[test]
     fn tiny_byte_limit_can_omit_marker_but_keeps_flag() {
-        let result = limit_output("abc", limits(10, 2));
-        assert_eq!(result.text, "ab");
+        let result = limit_output("a,b", limits(10, 2));
+        assert_eq!(result.text, "a,");
         assert!(result.truncated);
+    }
+}
+
+#[cfg(test)]
+mod cut_tests {
+    use super::*;
+
+    #[test]
+    fn a_result_is_never_cut_inside_a_value_or_a_word() {
+        // Made up values.
+        let text = "Kimlik No: 10000000146\nTelefon 0532 123 45 67 ve ali.veli@example.com\n";
+        for max_bytes in 3..text.len() {
+            let limits = OutputLimits {
+                max_lines: 10,
+                max_bytes,
+            };
+            let shown = limit_output(text, limits).text;
+            let body = shown.trim_end_matches(TRUNCATION_MARKER);
+            for value in ["10000000146", "0532 123 45 67", "ali.veli@example.com"] {
+                let started = &value[..3];
+                assert!(
+                    !body.contains(started) || body.contains(value),
+                    "{max_bytes}: {shown}"
+                );
+            }
+            assert!(
+                !body.ends_with("Kim") && !body.ends_with("Telef"),
+                "{shown}"
+            );
+        }
     }
 }

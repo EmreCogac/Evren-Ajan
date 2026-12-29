@@ -469,3 +469,41 @@ async fn unknown_ids_and_bad_arguments_change_nothing() {
     );
     assert_eq!(setup.store.list().unwrap().len(), 1);
 }
+
+#[tokio::test]
+async fn search_cannot_probe_a_hidden_value_piece_by_piece() {
+    let setup = Setup::new(UserDecision::Approved);
+    // Made up.
+    setup.add("Müdür telefonu 0532 123 45 67, e-posta ali.veli@example.com, dosya 2025");
+    let search = async |query: &str| {
+        setup
+            .call("search_memory", json!({"query": query}))
+            .await
+            .unwrap()
+    };
+    for query in [
+        "053",
+        "0532",
+        "0532 123",
+        "123",
+        "45",
+        "67",
+        "@example",
+        "veli@",
+        "ali.veli",
+        "example.com",
+        "0532 123 45 68",
+    ] {
+        assert!(search(query).await.contains("bulunamadı"), "{query}");
+    }
+    // What the model may see, and a whole value it was given a placeholder for.
+    for query in [
+        "müdür",
+        "2025",
+        "0532 123 45 67",
+        "05321234567",
+        "ali.veli@example.com",
+    ] {
+        assert!(search(query).await.contains("telefonu"), "{query}");
+    }
+}

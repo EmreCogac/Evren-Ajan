@@ -6,6 +6,7 @@
 
 use std::sync::Arc;
 
+use evren_masking::value_spans;
 use evren_policy::{approval::ApprovalLevel, audit::AuditLog};
 use serde_json::{Value, json};
 
@@ -135,6 +136,24 @@ fn fold(text: &str) -> String {
             other => other,
         })
         .collect()
+}
+
+/// The folded text without the values the masking layer hides, and those values
+/// by their letters and digits alone.
+fn split_values(text: &str) -> (String, Vec<String>) {
+    let mut rest = String::new();
+    let mut values = Vec::new();
+    let mut done = 0;
+    for range in value_spans(text) {
+        rest.push_str(&text[done..range.start]);
+        rest.push(' ');
+        done = range.end;
+        let mut value = fold(&text[range]);
+        value.retain(char::is_alphanumeric);
+        values.push(value);
+    }
+    rest.push_str(&text[done..]);
+    (fold(&rest), values)
 }
 
 /// The text as lines that cannot pass for lines of this program.
@@ -305,17 +324,21 @@ struct SearchMemory(Memory);
 impl SearchMemory {
     fn run(memory: &Memory, arguments: &Value) -> Result<ToolOutput, ToolError> {
         let query = text_argument(arguments, "query")?;
-        let words = fold(query);
-        let words: Vec<&str> = words.split_whitespace().collect();
-        if words.is_empty() || query.chars().count() > MAX_QUERY_CHARS {
+        // The search sees what the model may see. A hidden value is only found
+        // by the whole of it, as a placeholder restores it: otherwise found or
+        // not found would give it away piece by piece.
+        let (rest, values) = split_values(query);
+        let words: Vec<&str> = rest.split_whitespace().collect();
+        if (words.is_empty() && values.is_empty()) || query.chars().count() > MAX_QUERY_CHARS {
             return Err(ToolError::InvalidArguments);
         }
         let records = memory.store.list().map_err(refused)?;
         let found: Vec<&MemoryRecord> = records
             .iter()
             .filter(|record| {
-                let text = fold(record.text());
+                let (text, stored) = split_values(record.text());
                 words.iter().all(|word| text.contains(word))
+                    && values.iter().all(|value| stored.contains(value))
             })
             .collect();
         listing(&found, arguments)

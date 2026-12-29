@@ -178,6 +178,24 @@ impl Session {
     }
 
     fn mask_with(&mut self, text: &str, list: Option<&HideList>) -> String {
+        let found = self.find_all(text, list);
+        let mut out = String::with_capacity(text.len());
+        let mut done = 0;
+        for (start, (end, label)) in found {
+            out.push_str(&text[done..start]);
+            out.push_str(self.placeholder(&text[start..end], label));
+            done = end;
+        }
+        out.push_str(&text[done..]);
+        out
+    }
+
+    /// Where the values are: start offset to end offset and label.
+    fn find_all(
+        &self,
+        text: &str,
+        list: Option<&HideList>,
+    ) -> BTreeMap<usize, (usize, &'static str)> {
         // Start offset to end offset and label. The ranges never overlap.
         let mut found: BTreeMap<usize, (usize, &'static str)> = BTreeMap::new();
 
@@ -209,16 +227,7 @@ impl Session {
         if let Some(list) = list {
             add_listed(&mut found, text, &plain, list);
         }
-
-        let mut out = String::with_capacity(text.len());
-        let mut done = 0;
-        for (start, (end, label)) in found {
-            out.push_str(&text[done..start]);
-            out.push_str(self.placeholder(&text[start..end], label));
-            done = end;
-        }
-        out.push_str(&text[done..]);
-        out
+        found
     }
 
     /// How many different values have been hidden so far.
@@ -519,6 +528,24 @@ impl Session {
             Token::No
         }
     }
+}
+
+/// The byte ranges [`Session::mask`] would hide in `text` as a whole. A value found once
+/// is also looked for where it is written differently, as later in a conversation.
+pub fn value_spans(text: &str) -> Vec<Range<usize>> {
+    let mut session = Session::new();
+    session.mask(text);
+    session
+        .find_all(text, None)
+        .into_iter()
+        .map(|(start, (mut end, _))| {
+            // What shortening cut in half is only recognised with its mark.
+            if text[end..].starts_with(CUT) {
+                end += CUT.len_utf8();
+            }
+            start..end
+        })
+        .collect()
 }
 
 /// Four characters starting with a letter, so no date or number in a file name looks like one.
