@@ -7,7 +7,9 @@ import { button } from "../components/button.ts";
 import { connectionError, type ConnectionActions } from "../components/connection-error.ts";
 import { el, nextId } from "../components/dom.ts";
 import { textField } from "../components/field.ts";
+import { openDialog } from "../components/dialog.ts";
 import { notice } from "../components/notice.ts";
+import { portalBlock } from "../components/portal.ts";
 import { spell } from "../chat/hidden.ts";
 import { tr } from "../i18n/tr.ts";
 import { picture, type PictureName } from "./pictures.ts";
@@ -38,15 +40,7 @@ export function createWizard(
   // Bumped on every screen, so that a late answer cannot move the user.
   let screen = 0;
 
-  const memoryNeeded = () => bridge.setMemory !== undefined || status.memory.locked;
-  const names = (): StepName[] => [
-    "welcome",
-    "getKey",
-    "paste",
-    "terms",
-    ...(memoryNeeded() ? (["memory"] as const) : []),
-    "finish",
-  ];
+  const names: StepName[] = ["welcome", "getKey", "paste", "terms", "memory", "finish"];
 
   const help = (text: string) =>
     el(doc, "details", { class: "help" }, el(doc, "summary", {}, tr.wizard.stuck), el(doc, "p", {}, text));
@@ -55,9 +49,8 @@ export function createWizard(
   const back = (to: StepName) => button(doc, tr.back, () => go(to));
 
   function page(name: StepName, title: string, text: { picture: string; help: string }, ...content: Node[]) {
-    const all = names();
     show([
-      el(doc, "p", { class: "progress" }, tr.wizard.progress(all.indexOf(name) + 1, all.length)),
+      el(doc, "p", { class: "progress" }, tr.wizard.progress(names.indexOf(name) + 1, names.length)),
       el(doc, "h1", {}, title),
       picture(doc, name, text.picture),
       ...content,
@@ -93,16 +86,13 @@ export function createWizard(
 
   function getKey() {
     const text = tr.wizard.getKey;
-    const address = bridge.portalAddress;
     page(
       "getKey",
       text.title,
       text,
       el(doc, "p", {}, text.intro),
       el(doc, "ol", {}, ...text.steps.map((step) => el(doc, "li", {}, step))),
-      ...(address
-        ? [el(doc, "p", {}, text.address), el(doc, "p", { class: "copy" }, address)]
-        : [el(doc, "p", {}, text.noAddress)]),
+      ...(bridge.portalAddress ? portalBlock(doc, bridge) : [el(doc, "p", {}, text.noAddress)]),
       notice(doc, text.never),
       actions(back("welcome"), button(doc, text.done, () => go("paste"), "primary")),
     );
@@ -158,6 +148,40 @@ export function createWizard(
       if (event.key === "Enter") void save();
     });
 
+    const fromClipboard = () => {
+      if (saving) return;
+      saving = true;
+      field.setError(null);
+      input.value = "";
+      progress.textContent = text.looking;
+      const stale = () => mine !== screen;
+      const stop = (message: string) => {
+        saving = false;
+        progress.textContent = "";
+        field.setError(message);
+      };
+      return (async () => {
+        const { found } = await bridge.clipboardKeyFind();
+        if (stale()) return;
+        if (!found) return stop(text.notFound);
+        progress.textContent = "";
+        const answer = await openDialog(doc, {
+          title: text.foundTitle,
+          content: [el(doc, "p", {}, text.found)],
+          dismiss: tr.cancel,
+          actions: [{ label: text.foundSave, value: "save" }],
+        });
+        if (stale()) return;
+        if (answer !== "save") return void (saving = false);
+        progress.textContent = text.saving;
+        await bridge.clipboardKeySave();
+        status = { ...status, signedIn: true };
+        if (!stale()) go("terms");
+      })().catch((error) => {
+        if (!stale()) stop(problem(error));
+      });
+    };
+
     const leave = () => {
       input.value = "";
       go("getKey");
@@ -168,7 +192,8 @@ export function createWizard(
       text,
       el(doc, "p", {}, text.intro),
       field.element,
-      reveal,
+      actions(reveal, button(doc, text.clipboard, fromClipboard)),
+      el(doc, "p", { class: "hint" }, text.clipboardHint),
       progress,
       ...(status.signedIn
         ? [notice(doc, text.saved), actions(button(doc, text.keep, () => ((input.value = ""), go("terms"))))]
@@ -257,22 +282,21 @@ export function createWizard(
     });
   }
 
-  const afterTerms = () => go(memoryNeeded() ? "memory" : "finish");
+  const afterTerms = () => go("memory");
 
   function memory() {
     const text = tr.wizard.memory;
     const mine = screen;
-    const { setMemory } = bridge;
-    const choice = !status.memory.locked && setMemory !== undefined;
+    const choice = !status.memory.locked;
     const id = nextId("memory");
     const box = el(doc, "input", { type: "checkbox", id });
     box.checked = status.memory.enabled;
     const error = el(doc, "p", { class: "field-error", role: "alert" });
     const save = (enabled: boolean) => {
       if (enabled === status.memory.enabled) return go("finish");
-      return setMemory!(enabled).then(
-        () => {
-          status = { ...status, memory: { ...status.memory, enabled } };
+      return bridge.settingsSet({ memory: enabled }).then(
+        (updated) => {
+          status = updated;
           if (mine === screen) go("finish");
         },
         (failure) => {
@@ -301,9 +325,8 @@ export function createWizard(
   function finish() {
     const text = tr.wizard.finish;
     const mine = screen;
-    const previous: StepName = memoryNeeded() ? "memory" : "terms";
     const result = el(doc, "div", { role: "status" }, el(doc, "p", {}, text.testing));
-    const controls = actions(back(previous));
+    const controls = actions(back("memory"));
     page("finish", text.title, text, result, controls);
 
     const test = async () => {
@@ -328,7 +351,7 @@ export function createWizard(
     };
     test().then(succeed, (error) => {
       if (mine !== screen) return;
-      failed(error, { retry: () => test().then(() => go("finish")), onBack: () => go(previous) });
+      failed(error, { retry: () => test().then(() => go("finish")), onBack: () => go("memory") });
     });
   }
 

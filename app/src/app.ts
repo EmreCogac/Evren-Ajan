@@ -1,5 +1,5 @@
 /** Decides where to start from what the core says, and moves between the screens. */
-import type { Bridge, Status, Terms } from "./bridge.ts";
+import type { Bridge, ChatBridge, Status, Terms } from "./bridge.ts";
 import { connectionError } from "./components/connection-error.ts";
 import { el } from "./components/dom.ts";
 import { notice } from "./components/notice.ts";
@@ -7,24 +7,45 @@ import { createScreens } from "./components/screens.ts";
 import { tr } from "./i18n/tr.ts";
 import { aboutScreen } from "./screens/about.ts";
 import { startScreen } from "./screens/start.ts";
+import { openSettings } from "./settings/index.ts";
 import { createWizard, type StepName } from "./wizard/wizard.ts";
 
-export function startApp(doc: Document, root: HTMLElement, bridge: Bridge): Promise<void> {
+export function startApp(doc: Document, root: HTMLElement, bridge: Bridge & ChatBridge): Promise<void> {
   const show = createScreens(root);
 
   const wizard = (status: Status) =>
     createWizard(doc, { bridge, status, show, onDone: () => void boot() });
 
+  // Built once, so that the conversation survives a visit to another screen.
+  let home: Node[] | null = null;
+  // The settings can change what the status says.
+  let current: Status;
   const main = (status: Status) => {
-    const showMain = () =>
-      show(
-        startScreen(doc, {
+    current = status;
+    const showMain = () => show(home!);
+    home ??= startScreen(doc, {
+      bridge,
+      status,
+      onSettings: () =>
+        openSettings(doc, {
           bridge,
-          status,
-          onAbout: () => show(aboutScreen(doc, { onBack: showMain })),
-          onChangeKey: () => wizard(status).go("paste"),
+          status: current,
+          show,
+          onBack: (left) => {
+            current = left;
+            showMain();
+          },
+          onChangeKey: () => wizard(current).go("paste"),
+          onSignedOut: () => {
+            // Without a key nothing of the conversation stays on the screen.
+            home = null;
+            void boot();
+          },
         }),
-      );
+      onAbout: () => show(aboutScreen(doc, { onBack: showMain })),
+      onChangeKey: () => wizard(current).go("paste"),
+      onReadTerms: () => wizard(current).go("terms"),
+    });
     showMain();
   };
 
