@@ -1,0 +1,15 @@
+[workspace]
+
+[package]
+name = "probe"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+atspi = { version = "0.30", default-features = false, features = ["proxies", "tokio"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "time"] }
+zbus = { version = "5.5", default-features = false, features = ["tokio"] }
+
+[profile.release]
+strip = true

@@ -1,0 +1,78 @@
+name: T7.7 trial
+
+on:
+  push:
+    branches:
+      - task/T7.7-trial
+
+permissions:
+  contents: read
+
+jobs:
+  atspi:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - debian: bookworm
+            image: debian@sha256:b67460dbc208490b4a9bc304fbf64bdbba683ac535343686e2fe5639eeffd9e6
+          - debian: trixie
+            image: debian@sha256:db311a288aef4e4e0a3c2c1de9a948150774c7a16ac449fc117c899faff8902c
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Build the probe
+        working-directory: trial/probe
+        run: |
+          rustup toolchain install stable --profile minimal --target x86_64-unknown-linux-musl
+          cargo +stable build --release --target x86_64-unknown-linux-musl
+      - name: Try (${{ matrix.debian }})
+        run: docker run --rm --security-opt seccomp=unconfined -v "$PWD:/work:ro" ${{ matrix.image }} bash /work/trial/setup.sh
+
+  crates:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Size, licences, audit
+        working-directory: trial/probe
+        run: |
+          rustup toolchain install stable --profile minimal
+          cargo +stable build --release
+          ls -l target/release/probe
+          cargo +stable tree -e normal --prefix none --format '{p} {l}' | sed 's/ (\*)//; s/ (proc-macro)//' | sort -u > tree.txt
+          echo "crates: $(wc -l < tree.txt)"; cat tree.txt
+          cargo install cargo-audit --locked -q
+          cargo audit
+          echo "--- unsafe blocks in the direct crates"
+          for c in atspi atspi-proxies atspi-common zbus; do
+            d=$(ls -d ~/.cargo/registry/src/*/$c-[0-9]* | sort -V | tail -1)
+            echo "$d: $(grep -rn 'unsafe *{\|unsafe impl' "$d/src" | wc -l)"
+          done
+
+  sandboxes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Build the probe
+        working-directory: trial/probe
+        run: |
+          rustup toolchain install stable --profile minimal --target x86_64-unknown-linux-musl
+          cargo +stable build --release --target x86_64-unknown-linux-musl
+      - name: Install
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq flatpak xvfb at-spi2-core dbus-user-session
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          flatpak install --user -y --noninteractive flathub org.gnome.Calculator
+          sudo snap install gnome-calculator
+      - name: Try
+        run: dbus-run-session -- bash trial/sandboxes.sh
