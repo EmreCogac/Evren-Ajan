@@ -440,7 +440,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Not: Ö9 için önlem; maskeleme ad, adres ve sağlık bilgisini kendiliğinden tanımıyor.
   - Bitti sayılır: Kullanıcı gizlenecek sözcükleri yazabiliyor; Türkçe ekler ve büyük/küçük harfle de bulunuyor; liste yalnızca oturumda ya da şifreli duruyor, loga ve modele gitmiyor; testli.
 
-- [~] **T2.25** — Politika, maskeleme, hafıza ve ofis araçlarının CLI'ya bağlanması — Ajan: claude-code/sonnet-5.6 · 2026-12-25
+- [x] **T2.25** — Politika, maskeleme, hafıza ve ofis araçlarının CLI'ya bağlanması — Ajan: claude-code/sonnet-5.6 · 2026-12-30 · b99ad08
   - Yer: `crates/cli/src/`
   - Bağımlı: T2.15, T2.16, T2.17, T2.19, T2.22, T2.23, T2.24
   - Bitti sayılır: `PolicyConfig` ve kullanıcı ayarları başlangıçta bir kez okunuyor; maskeleme varsayılan açık, hafıza varsayılan kapalı ve durumları kullanıcıya gösteriliyor. Ofis, OCR ve hafıza araçları onayla çalışıyor; `/yeni` ve `/devam` maskeleme eşlemesini sıfırlıyor. `wiremock` testinde giden gövdede kişisel veri yok; testli.
