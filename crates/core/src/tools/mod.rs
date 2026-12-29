@@ -11,6 +11,7 @@ use crate::{paths::Workspace, tool::ToolError};
 pub mod memory;
 pub mod ocr;
 pub mod read;
+pub mod screen;
 pub mod write;
 
 /// Logged in place of a path that the workspace rules refused, so that nothing
