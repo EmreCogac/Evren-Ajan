@@ -11,6 +11,7 @@ pub mod output;
 pub mod paths;
 pub mod prompt;
 pub mod registry;
+mod retry;
 mod sealed;
 pub mod skills;
 pub mod snapshot;
