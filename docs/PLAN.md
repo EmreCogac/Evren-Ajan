@@ -103,7 +103,7 @@ Bu dosya projenin faz faz yol haritasıdır. Her faz bitmeden bir sonrakine geç
 - [ ] Onay pencereleri (ne yapılacağı sade dille)
 - [ ] Durum çubuğu: 🔒 Güvenli Mod rozeti, kalan kota, kredi, yoğun saat uyarısı
 - [x] Bağlantı hatası: "EVREN'e erişilemiyor… Sorun sürerse BT birimine veya amirine bildir."
-- [ ] Hafıza ekranı (gör, düzelt, sil) ve sihirbazda isteğe bağlı açma adımı
+- [x] Hafıza ekranı (gör, düzelt, sil) ve sihirbazda isteğe bağlı açma adımı
 - [ ] Tam Türkçe arayüz
 
 **Bitti sayılır:** Teknik olmayan bir test kullanıcısı yardım almadan kurulumu bitirip bir Excel işini yaptırabiliyor.
@@ -115,7 +115,7 @@ Bu dosya projenin faz faz yol haritasıdır. Her faz bitmeden bir sonrakine geç
 **Amaç:** Hazır iş kalıpları ve kullanıcının kendi skill'lerini ekleyebilmesi.
 
 - [x] SKILL.md formatında skill yükleyici (OpenCode / Claude ile uyumlu)
-- [ ] Skill ekleme / kaldırma arayüzü
+- [x] Skill ekleme / kaldırma arayüzü
 - [ ] Hazır skiller:
   - [x] Resmi yazı (Resmi Yazışma Yönetmeliği'ne uygun)
   - [x] Dilekçe
@@ -123,7 +123,7 @@ Bu dosya projenin faz faz yol haritasıdır. Her faz bitmeden bir sonrakine geç
   - [x] Toplantı tutanağı / karar defteri
   - [x] Not çizelgesi ve sınıf listeleri
   - [x] BEP hazırlama
-  - [ ] Beni tanı (hafızayı ilk doldurma)
+  - [x] Beni tanı (hafızayı ilk doldurma)
 - [x] Skill'ler ağ erişimi isteyemez (policy kontrolü)
 
 ---

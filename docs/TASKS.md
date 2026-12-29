@@ -451,7 +451,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Not: T2.16 sırasında bulundu; Word yenilikleri (T2.26) de araç tanımlarına eklenecek.
   - Bitti sayılır: Başlıklı ve biçimli yeni çizelge onayla oluşturuluyor; var olan dosyanın üzerine sessizce yazılmıyor; geri alınabiliyor. T2.26 seçenekleri araçtan kullanılabiliyor; testli.
 
-- [~] **T2.29** — Şifreli kayıtların yoğun bilgisayarda da güvenilir yazılması — Ajan: claude-code/sonnet-5.6 · 2026-12-25
+- [x] **T2.29** — Şifreli kayıtların yoğun bilgisayarda da güvenilir yazılması — Ajan: claude-code/sonnet-5.6 · 2026-12-29 · f362848
   - Yer: `crates/core/src/sealed.rs`, `crates/core/src/history.rs`, `crates/core/src/tools/mod.rs`
   - Bağımlı: T2.21
   - Not: Yük altında bir kez eşzamanlı kayıt testi düştü; testler ayrıca geçici klasör bırakıyor.
@@ -500,12 +500,12 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T3.12
   - Bitti sayılır: Adresler kullanıcıdan alınmış; yalnızca tıklamayla tarayıcıda açılıyor; projenin resmi olmadığı yazıyor.
 
-- [~] **T3.6** — Kullanıcı kılavuzu — Ajan: opencode/deepseek-v4.1-flash · 2026-12-29
+- [x] **T3.6** — Kullanıcı kılavuzu — Ajan: opencode/deepseek-v4.1-flash · 2026-12-29 · b966f08
   - Yer: `docs/KILAVUZ.md`
   - Bağımlı: T3.16
   - Bitti sayılır: Teknik olmayan dil; kurulumdan ilk Excel işine kadar adım adım; kişisel veri uyarıları var; hafızanın ne sakladığı, nasıl kapatılıp silineceği anlatılmış.
 
-- [~] **T3.21** — Kurulum sihirbazında hafızayı açma adımı — Ajan: claude-code/sonnet-5.6 · 2026-12-25
+- [x] **T3.21** — Kurulum sihirbazında hafızayı açma adımı — Ajan: claude-code/sonnet-5.6 · 2026-12-29 · 9e5d11e
   - Yer: `app/src/wizard/`
   - Bağımlı: T3.7, T2.24
   - Bitti sayılır: Ne saklanacağı sade dille anlatılıyor; kutu önceden işaretli değil; atlanabiliyor; yönetici kilidi varsa adım seçenek sunmuyor; testli.
@@ -542,7 +542,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T3.13
   - Bitti sayılır: Kimlik doğrulama isteyen proxy'de bilgiler gizli alandan alınıyor, yalnızca anahtar zincirinde duruyor ve yalnızca `https` proxy'ye gidiyor; hata ayrı ve anlaşılır; testli.
 
-- [~] **T3.20** — "Ajan benim hakkımda ne biliyor?" ekranı — Ajan: claude-code/sonnet-5.6 · 2026-12-25
+- [x] **T3.20** — "Ajan benim hakkımda ne biliyor?" ekranı — Ajan: claude-code/sonnet-5.6 · 2026-12-29 · 9e5d11e
   - Yer: `app/src/screens/`
   - Bağımlı: T3.13, T2.22
   - Bitti sayılır: Hafızadaki her kayıt görülebiliyor, düzeltilebiliyor, silinebiliyor ve tümü silinebiliyor; açık/kapalı durumu görünüyor; kişisel veri uyarısı var (maskeleme ad ve sağlık bilgisini tanımaz); testli.
@@ -559,7 +559,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T3.12
   - Bitti sayılır: Komut listesi dar; anahtar arayüze geri döndürülmüyor; yerel HTTP sunucusu yok; testli.
 
-- [~] **T3.14** — Panodan `evren_llm_` anahtarını algılama — Ajan: claude-code/sonnet-5.6 · 2026-12-25
+- [x] **T3.14** — Panodan `evren_llm_` anahtarını algılama — Ajan: claude-code/sonnet-5.6 · 2026-12-29 · 9e5d11e
   - Yer: `app/src-tauri/`
   - Bağımlı: T3.4, T3.7
   - Bitti sayılır: Pano yalnızca sihirbazın o adımında okunuyor; başka içerik saklanmıyor; kaydetmeden önce kullanıcı onaylıyor.
@@ -630,7 +630,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T4.7
   - Bitti sayılır: Özel nitelikli veri uyarısı var (bkz. Ö9). Yükleyici hatasız okuyor; örneklerde gerçek kişisel veri yok; belge resmi ürün izlenimi vermiyor.
 
-- [~] **T4.13** — Hazır skill: beni tanı — Ajan: opencode/glm-5.3 · 2026-12-29
+- [x] **T4.13** — Hazır skill: beni tanı — Ajan: opencode/glm-5.3 · 2026-12-29 · 3b3a72c
   - Yer: `skills/beni-tani/SKILL.md`
   - Bağımlı: T4.7, T2.22
   - Bitti sayılır: Kısa sorularla görev, hitap ve yazım tercihlerini öğreniyor; her kayıt onaylı; sağlık, siyasi görüş gibi hassas bilgi sorulmuyor. Yükleyici hatasız okuyor; örneklerde gerçek kişisel veri yok.
@@ -659,7 +659,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T4.8
   - Bitti sayılır: Skill içeriği allowlist'i, onay seviyesini ve modu değiştiremiyor; betik çalıştırılmıyor; kötü niyetli örnekle testli.
 
-- [~] **T4.11** — Skill ekleme / kaldırma arayüzü — Ajan: claude-code/sonnet-5.6 · 2026-12-25
+- [x] **T4.11** — Skill ekleme / kaldırma arayüzü — Ajan: claude-code/sonnet-5.6 · 2026-12-29 · 9e5d11e
   - Yer: `app/`, `crates/core`
   - Bağımlı: T4.9, T4.10
   - Bitti sayılır: Eklemeden önce içerik ve güven uyarısı gösteriliyor; yalnızca yerel dosyadan ekleniyor; yerleşik skiller silinemiyor; testli.
@@ -747,7 +747,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T6.7
   - Bitti sayılır: MSI ve `policy.toml` dağıtımı adım adım; bir Windows alan ortamında denenmiş veya denenmediği açıkça yazılmış.
 
-- [~] **T6.4** — SignPath Foundation başvuru hazırlığı — Ajan: claude-code/haiku-5.5 · 2026-12-29
+- [x] **T6.4** — SignPath Foundation başvuru hazırlığı — Ajan: claude-code/haiku-5.5 · 2026-12-29 · 3d45950
   - Yer: `docs/SIGNPATH.md`
   - Bağımlı: T5.9
   - Bitti sayılır: Başvuru metni ve gereken koşullar listelenmiş; başvuruyu kullanıcı kendisi gönderiyor.
@@ -833,7 +833,7 @@ Kullanıcı isteği (2026-12-25). Ekran görüntüsü modele **gönderilmez**; y
   - Bağımlı: T7.1, T7.3
   - Bitti sayılır: Yalnızca izinli uygulamanın penceresi okunuyor; ekran görüntüsü alınmıyor; şifre alanları hiç okunmuyor; çıktı sınırlı ve maskelemeden geçiyor; içerik talimat değil veri sayılıyor. Okuma ayrı, süre sınırlı ve öldürülebilen bir süreçte (takılan pencere programı bekletmiyor); çıktı eksik olabileceğini söylüyor; `docs/SCREEN_HELPER_TRIAL.md` önerilerine uyuyor; testli.
 
-- [~] **T7.3** — Uygulama izin listesi, yasaklar ve yönetici kilidi — Ajan: claude-code/sonnet-5.6 · 2026-12-29
+- [x] **T7.3** — Uygulama izin listesi, yasaklar ve yönetici kilidi — Ajan: claude-code/sonnet-5.6 · 2026-12-29 · f9dc984
   - Yer: `crates/policy/`
   - Bağımlı: T7.1, T2.24
   - Bitti sayılır: Varsayılan kapalı; uygulamayı yalnızca kullanıcı seçiyor; ilk sürümde tarayıcılar tümden (e-Devlet, banka ve giriş sayfaları güvenle ayırt edilemiyor), parola yöneticileri, sistem ayarları ve yönetici olarak çalışan pencereler her zaman yasak; uygulama pencere başlığıyla değil program yoluyla tanınıyor; yönetici kilidi kazanıyor; bozuk ayarda kapalı; testli.
