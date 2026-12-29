@@ -689,7 +689,13 @@ mod tests {
                     "stuck at {start}/{max}"
                 );
                 let masked = Session::new().mask(body(&out, next));
-                let compact: String = masked.chars().filter(|c| c.is_alphanumeric()).collect();
+                // A placeholder's random ending may spell anything.
+                let compact: String = masked
+                    .split("[[")
+                    .map(|part| part.split_once("]]").map_or(part, |(_, after)| after))
+                    .flat_map(str::chars)
+                    .filter(|c| c.is_alphanumeric())
+                    .collect();
                 for leak in LEAKS {
                     assert!(!compact.contains(leak), "start {start} max {max}: {masked}");
                 }
