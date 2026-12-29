@@ -77,30 +77,33 @@ impl RegisteredTool {
     }
 }
 
-/// Make a caller-supplied target safe to show in an approval prompt: line
-/// breaks and other whitespace become single spaces, hidden and
-/// bidirectional characters are spelled out as `<U+202E>`, and the text is cut
-/// to `MAX_TARGET_CHARS` in the middle, so that the file name at the end stays.
-/// `None` if nothing visible remains.
+/// Make a caller-supplied target safe to show in an approval prompt, so that
+/// different names read differently: hidden and bidirectional characters, line
+/// breaks, tabs, unusual spaces and repeated, leading or trailing spaces are
+/// spelled out as `<U+202E>`, and the text is cut to `MAX_TARGET_CHARS` in the
+/// middle, so that the file name at the end stays. `None` if nothing visible
+/// remains.
 fn clean_target(target: &str) -> Option<String> {
     // Each piece is one character as it will be shown, never cut apart.
     let mut pieces: Vec<String> = Vec::new();
-    let mut pending_space = false;
     let mut visible = false;
-    for c in target.chars() {
-        if c.is_whitespace() {
-            pending_space = !pieces.is_empty();
-            continue;
-        }
-        if std::mem::take(&mut pending_space) {
-            pieces.push(" ".to_owned());
-        }
-        pieces.push(if is_hidden(c) {
-            spelled(c)
-        } else {
-            visible = true;
-            c.to_string()
-        });
+    let mut previous = None;
+    let mut rest = target.chars();
+    while let Some(c) = rest.next() {
+        let next = rest.clone().next();
+        let lone_space =
+            c == ' ' && previous.is_some_and(|p| p != ' ') && next.is_some_and(|n| n != ' ');
+        // Text that looks like a spelled out character must not pass for one.
+        let imitation = c == '<' && rest.as_str().starts_with("U+");
+        visible |= !c.is_whitespace() && !is_hidden(c);
+        pieces.push(
+            if imitation || is_hidden(c) || (c.is_whitespace() && !lone_space) {
+                spelled(c)
+            } else {
+                c.to_string()
+            },
+        );
+        previous = Some(c);
     }
     if !visible {
         return None;
@@ -708,7 +711,11 @@ mod tests {
             .await
             .unwrap();
 
-        assert_eq!(approver.seen()[0].2, "a.txt Approve: yes<U+202E><U+0000> b");
+        assert_eq!(
+            approver.seen()[0].2,
+            "<U+0020><U+0020>a.txt<U+000D><U+000A>Approve: \
+             yes<U+202E><U+0000><U+0020><U+0020>b<U+0020>"
+        );
     }
 
     #[test]
@@ -920,5 +927,36 @@ mod tests {
         assert_eq!(error, ToolError::UnknownTool);
         let shown = format!("{error} {error:?}");
         assert!(!shown.contains("secret-name-123"), "{shown}");
+    }
+}
+
+#[cfg(test)]
+mod target_tests {
+    use super::clean_target;
+
+    #[test]
+    fn different_names_are_shown_differently() {
+        let names = [
+            "rapor 2025.xlsx",
+            "rapor  2025.xlsx",
+            "rapor\u{a0}2025.xlsx",
+            "rapor\u{2003}2025.xlsx",
+            "rapor\t2025.xlsx",
+            "rapor\n2025.xlsx",
+            "rapor\r\n2025.xlsx",
+            "rapor<U+00A0>2025.xlsx",
+            " rapor 2025.xlsx",
+            "rapor 2025.xlsx ",
+            "rapor<U+0020>2025.xlsx",
+        ];
+        let shown: std::collections::BTreeSet<String> =
+            names.iter().map(|n| clean_target(n).unwrap()).collect();
+        assert_eq!(shown.len(), names.len(), "{shown:?}");
+        assert!(
+            shown
+                .iter()
+                .all(|s| !s.contains(['\n', '\r', '\t', '\u{a0}']))
+        );
+        assert_eq!(clean_target("rapor 2025.xlsx").unwrap(), "rapor 2025.xlsx");
     }
 }

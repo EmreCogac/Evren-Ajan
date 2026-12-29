@@ -2,6 +2,7 @@
 
 use std::{fs::File, io::Read};
 
+use evren_masking::cut::Borders;
 use evren_policy::{approval::ApprovalLevel, audit::AuditLog};
 use serde_json::{Value, json};
 
@@ -161,12 +162,24 @@ impl ReadFile {
         if first > total.max(1) {
             return Err(ToolError::Refused(PAST_END));
         }
-        let selected: String = text
-            .split_inclusive('\n')
-            .skip(first - 1)
-            .take(count.min(LIMITS.max_lines))
-            .collect();
-        let limited = limit_output(&selected, LIMITS);
+        let length = |lines: usize, from: usize| -> usize {
+            let lines = text[from..].split_inclusive('\n').take(lines);
+            lines.map(str::len).sum()
+        };
+        let mut first = first;
+        let mut begin = length(first - 1, 0);
+        let mut end = begin + length(count.min(LIMITS.max_lines), begin);
+        // The model chooses the window: a value wrapped over its edge would be
+        // shown in halves, so the other lines of it come along.
+        let borders = Borders::new(text);
+        while !borders.allows(begin) {
+            begin = text[..begin - 1].rfind('\n').map_or(0, |at| at + 1);
+            first -= 1;
+        }
+        while !borders.allows(end) {
+            end += length(1, end);
+        }
+        let limited = limit_output(&text[begin..end], LIMITS);
         let shown = limited.text.split_inclusive('\n').count();
         let last = (first + shown).saturating_sub(1);
 
@@ -361,6 +374,33 @@ mod tests {
             json!({"path": "a", "limit": 0}),
         ] {
             assert_eq!(read(&sandbox, arguments), Err(ToolError::InvalidArguments));
+        }
+    }
+}
+
+#[cfg(test)]
+mod cut_tests {
+    use serde_json::json;
+
+    use super::*;
+    use crate::tools::testing::Sandbox;
+
+    #[test]
+    fn a_number_wrapped_over_two_lines_is_not_split_by_the_line_window() {
+        let sandbox = Sandbox::new();
+        // Made up.
+        sandbox.write(
+            "a.txt",
+            b"ilk satir\nIBAN TR33 0006 1005 1978\n6457 8413 26 son\nbitti\n",
+        );
+        let reader = ReadFile(sandbox.context.clone());
+        for (offset, limit) in [(3, 1), (2, 1), (3, 2)] {
+            let shown = reader
+                .run(&json!({"path": "a.txt", "offset": offset, "limit": limit}))
+                .unwrap();
+            let shown = shown.content();
+            assert!(shown.contains("TR33 0006"), "{offset},{limit}: {shown}");
+            assert!(shown.contains("8413 26"), "{offset},{limit}: {shown}");
         }
     }
 }

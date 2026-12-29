@@ -1156,6 +1156,7 @@ dependencies = [
 name = "evren-mcp-office"
 version = "0.1.0"
 dependencies = [
+ "evren-masking",
  "flate2",
  "hayro-interpret",
  "hayro-syntax",

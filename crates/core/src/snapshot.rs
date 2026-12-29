@@ -23,7 +23,10 @@ pub enum SnapshotError {
     Path(#[from] PathError),
     #[error("Dosya 5 MB sınırından büyük olduğu için değiştirilmedi.")]
     TooLarge,
-    #[error("Dosya sonradan değiştirildiği için geri alınmadı. Yeni değişikliklerin korunuyor.")]
+    #[error(
+        "Dosya sonradan değiştirildiği için geri alınmadı. Yeni değişikliklerin korunuyor; \
+             bu adım geri alma listesinden çıkarıldı."
+    )]
     ChangedSince,
 }
 
@@ -140,12 +143,21 @@ impl Snapshots {
 
     /// Takes back the newest change and returns its workspace-relative path,
     /// or `None` when there is nothing left. A file that was edited by someone
-    /// else in the meantime is left alone.
+    /// else in the meantime is left alone: that is reported once, and the
+    /// change is dropped so that older ones can still be undone.
     pub fn undo(&mut self) -> Result<Option<String>, SnapshotError> {
         let Some(change) = self.changes.last() else {
             return Ok(None);
         };
-        match self.current(&change.target)? {
+        let now = match self.current(&change.target) {
+            // Grown past the limit since, so certainly edited by someone else.
+            Err(SnapshotError::TooLarge) => {
+                self.changes.pop();
+                return Err(SnapshotError::ChangedSince);
+            }
+            now => now?,
+        };
+        match now {
             Some(now) if now == change.after => match &change.before {
                 Before::Content(previous) => {
                     self.workspace.replace_file(&change.target, previous)?;
@@ -160,7 +172,10 @@ impl Snapshots {
             },
             // Someone else removed the new file: it is already undone.
             None if matches!(change.before, Before::Missing(_)) => {}
-            _ => return Err(SnapshotError::ChangedSince),
+            _ => {
+                self.changes.pop();
+                return Err(SnapshotError::ChangedSince);
+            }
         }
         Ok(self
             .changes
@@ -203,7 +218,7 @@ mod tests {
         sandbox.write("a.txt", b"kullanici");
         assert_eq!(changes.undo(), Err(SnapshotError::ChangedSince));
         assert_eq!(fs::read(sandbox.path("a.txt")).unwrap(), b"kullanici");
-        assert_eq!(changes.len(), 1);
+        assert!(changes.is_empty());
     }
 
     #[test]
@@ -227,5 +242,32 @@ mod tests {
             snapshots(&sandbox).write("../x.txt", b"x"),
             Err(SnapshotError::Path(PathError::ParentTraversal))
         );
+    }
+}
+
+#[cfg(test)]
+mod stuck_tests {
+    use std::fs;
+
+    use super::*;
+    use crate::tools::testing::Sandbox;
+
+    #[test]
+    fn a_change_that_cannot_be_undone_is_reported_once_and_does_not_block_older_ones() {
+        let sandbox = Sandbox::new();
+        sandbox.write("a.txt", b"eski");
+        let mut changes = Snapshots::new(sandbox.context.workspace().clone());
+        changes.write("a.txt", b"ajan").unwrap();
+        changes.write("b.txt", b"ajan").unwrap();
+        changes.write("c.txt", b"ajan").unwrap();
+        sandbox.write("b.txt", b"kullanici");
+        fs::remove_file(sandbox.path("c.txt")).unwrap();
+        sandbox.write("c.txt", &vec![b'x'; MAX_SNAPSHOT_FILE_BYTES + 1]);
+
+        assert_eq!(changes.undo(), Err(SnapshotError::ChangedSince));
+        assert_eq!(changes.undo(), Err(SnapshotError::ChangedSince));
+        assert_eq!(changes.undo().unwrap().unwrap(), "a.txt");
+        assert_eq!(fs::read(sandbox.path("a.txt")).unwrap(), b"eski");
+        assert_eq!(fs::read(sandbox.path("b.txt")).unwrap(), b"kullanici");
     }
 }
