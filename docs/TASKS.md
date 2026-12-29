@@ -408,7 +408,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T1.29
   - Bitti sayılır: Boyut ve açılmış boyut sınırı (zip bombası), XML dış varlıkları kapalı, makrolar asla çalıştırılmıyor; kötü örneklerle testli.
 
-- [~] **T2.19** — Taranmış PDF için EVREN `/v1/ocr` — Ajan: claude-code/sonnet-5.6 · 2026-12-25
+- [x] **T2.19** — Taranmış PDF için EVREN `/v1/ocr` — Ajan: claude-code/sonnet-5.6 · 2026-12-30 · ea1f24c
   - Yer: `crates/evren-client/src/ocr.rs`, `crates/mcp-office/src/pdf.rs`
   - Bağımlı: T2.12, T2.15
   - Bitti sayılır: Görüntü maskelenemediği için her gönderimde açık uyarı ve onay; yalnızca base64 data URI; `policy` istemcisi; `wiremock` ile testli.
@@ -519,7 +519,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
 
 ### Normal
 
-- [~] **T3.7** — Kurulum sihirbazı: portalı açma, e-Devlet girişini anlatma, bağlantı testi — Ajan: claude-code/sonnet-5.6 · 2026-12-25
+- [x] **T3.7** — Kurulum sihirbazı: portalı açma, e-Devlet girişini anlatma, bağlantı testi — Ajan: claude-code/sonnet-5.6 · 2026-12-30 · b611b19
   - Yer: `app/src/wizard/`
   - Bağımlı: T3.13
   - Bitti sayılır: e-Devlet bilgisi veya çerez istenmiyor; portal kullanıcının tarayıcısında açılıyor; bağlantı testi Türkçe sonuç veriyor.
@@ -529,7 +529,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T3.7
   - Bitti sayılır: Her adımda görsel ve yardım var; görseller uygulama içinde, ağdan yüklenmiyor.
 
-- [~] **T3.9** — Sohbet ekranı: akışlı yanıt, düşünme, durdurma — Ajan: claude-code/sonnet-5.6 · 2026-12-25
+- [x] **T3.9** — Sohbet ekranı: akışlı yanıt, düşünme, durdurma — Ajan: claude-code/sonnet-5.6 · 2026-12-30 · 5c851a9
   - Yer: `app/src/chat/`
   - Bağımlı: T3.13, T3.16
   - Bitti sayılır: Yanıt akarak görünüyor; durdurma çalışıyor; testli.
@@ -539,7 +539,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T3.2, T3.13
   - Bitti sayılır: Kota başlıktan güncelleniyor; veri kaynağı belli olmayan bilgi gösterilmiyor (bkz. Ö7); testli.
 
-- [~] **T3.11** — Arayüzde değişikliği geri alma — Ajan: claude-code/sonnet-5.6 · 2026-12-25
+- [x] **T3.11** — Arayüzde değişikliği geri alma — Ajan: claude-code/sonnet-5.6 · 2026-12-30 · 5c851a9
   - Yer: `app/src/chat/`
   - Bağımlı: T3.9, T3.15
   - Bitti sayılır: Son değişiklik hangi dosya olduğu gösterilerek tek tıkla geri alınıyor; testli.
@@ -561,7 +561,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T2.20
   - Bitti sayılır: Sıkı CSP; uzak içerik yok; en az yetki; Tauri HTTP, shell ve updater eklentileri yok; Windows ve Linux'ta açılıyor.
 
-- [~] **T3.13** — Arayüz ile çekirdek bağlantısı (Tauri komutları ve olayları) — Ajan: claude-code/sonnet-5.6 · 2026-12-25
+- [x] **T3.13** — Arayüz ile çekirdek bağlantısı (Tauri komutları ve olayları) — Ajan: claude-code/sonnet-5.6 · 2026-12-30 · 5c851a9
   - Yer: `app/src-tauri/`
   - Bağımlı: T3.12
   - Bitti sayılır: Komut listesi dar; anahtar arayüze geri döndürülmüyor; yerel HTTP sunucusu yok; testli.
@@ -571,7 +571,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T3.4, T3.7
   - Bitti sayılır: Pano yalnızca sihirbazın o adımında okunuyor; başka içerik saklanmıyor; kaydetmeden önce kullanıcı onaylıyor.
 
-- [~] **T3.15** — Onay pencereleri (sade dille ne yapılacağı) — Ajan: claude-code/sonnet-5.6 · 2026-12-25
+- [x] **T3.15** — Onay pencereleri (sade dille ne yapılacağı) — Ajan: claude-code/sonnet-5.6 · 2026-12-30 · 5c851a9
   - Yer: `app/src/approval/`
   - Bağımlı: T3.13
   - Bitti sayılır: Dosya yolu ve değişiklik gösteriliyor; kapatmak "ret" sayılıyor; onaysız işlem çalışmıyor; testli.
@@ -586,7 +586,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T3.9
   - Bitti sayılır: Ham HTML çalışmıyor; uzak görsel yüklenmiyor; bağlantılar adresi gösterilip onayla açılıyor; kötü örneklerle testli.
 
-- [~] **T3.18** — Çalışma klasörü seçimi ve dosya sürükle-bırak — Ajan: claude-code/sonnet-5.6 · 2026-12-25
+- [x] **T3.18** — Çalışma klasörü seçimi ve dosya sürükle-bırak — Ajan: claude-code/sonnet-5.6 · 2026-12-30 · 5c851a9
   - Yer: `app/`, `crates/core/src/paths.rs`
   - Bağımlı: T3.9, T3.15
   - Bitti sayılır: Yalnızca kullanıcının seçtiği dosya ve klasöre erişiliyor; kapsam ekranda görünüyor; testli.
@@ -744,12 +744,12 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T6.6
   - Bitti sayılır: Her sürüme SBOM ekleniyor; Rust ve arayüz bağımlılıkları dahil.
 
-- [~] **T6.2** — BT birimleri için kurulum ve `policy.toml` kılavuzu — Ajan: opencode/glm-5.3 · 2026-12-29
+- [x] **T6.2** — BT birimleri için kurulum ve `policy.toml` kılavuzu — Ajan: opencode/glm-5.3 · 2026-12-30 · 00b0916
   - Yer: `docs/BT_KILAVUZU.md`
   - Bağımlı: T6.7, T6.8
   - Bitti sayılır: Her ayar örnekle anlatılmış; örnek dosya çekirdeğin okuyucusuyla doğrulanmış; proxy, CA ve hafıza kilidi adımları var.
 
-- [~] **T6.3** — GPO ile toplu dağıtım dokümanı — Ajan: opencode/glm-5.3 · 2026-12-29
+- [x] **T6.3** — GPO ile toplu dağıtım dokümanı — Ajan: opencode/glm-5.3 · 2026-12-30 · 00b0916
   - Yer: `docs/GPO.md`
   - Bağımlı: T6.7
   - Bitti sayılır: MSI ve `policy.toml` dağıtımı adım adım; bir Windows alan ortamında denenmiş veya denenmediği açıkça yazılmış.
@@ -835,7 +835,7 @@ Kullanıcı isteği (2026-12-25). Ekran görüntüsü modele **gönderilmez**; y
   - Bağımlı: T2.15
   - Bitti sayılır: Bu depoda `unsafe` yazmadan kullanılabilecek, bakımı süren ve lisansı uygun bir yol bulunmuş ya da bulunamadığı yazılmış; Not Defteri benzeri bir uygulamada denenmiş; hız ve eksikler ölçülmüş; devam kararı için öneri var.
 
-- [~] **T7.2** — Seçilen pencerenin içeriğini metin olarak okuma — Ajan: claude-code/sonnet-5.6 · 2026-12-29
+- [x] **T7.2** — Seçilen pencerenin içeriğini metin olarak okuma — Ajan: claude-code/sonnet-5.6 · 2026-12-30 · b219c18
   - Yer: `crates/screen/`
   - Bağımlı: T7.1, T7.3
   - Bitti sayılır: Yalnızca izinli uygulamanın penceresi okunuyor; ekran görüntüsü alınmıyor; şifre alanları hiç okunmuyor; çıktı sınırlı ve maskelemeden geçiyor; içerik talimat değil veri sayılıyor. Okuma ayrı, süre sınırlı ve öldürülebilen bir süreçte (takılan pencere programı bekletmiyor); çıktı eksik olabileceğini söylüyor; `docs/SCREEN_HELPER_TRIAL.md` önerilerine uyuyor; testli.
