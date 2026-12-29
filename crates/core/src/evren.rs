@@ -1,15 +1,15 @@
 //! [`ChatModel`] on top of the EVREN gateway.
 
 use std::sync::{
-    Arc,
+    Arc, Mutex, PoisonError,
     atomic::{AtomicU64, Ordering},
 };
 
 use evren_client::{
-    chat::{ChatMessage, ChatRequest, ChatToolCall},
+    chat::{ChatError, ChatMessage, ChatRequest, ChatToolCall},
     client::EvrenClient,
     retry::RetryPolicy,
-    tool_calls::{FinishKind, collect_turn_with},
+    tool_calls::{FinishKind, ToolCallError, collect_turn_with},
 };
 
 use crate::{
@@ -25,6 +25,7 @@ pub struct EvrenModel {
     client: Arc<EvrenClient>,
     model: String,
     remaining_tokens: AtomicU64,
+    failure: Mutex<Option<ChatError>>,
 }
 
 impl EvrenModel {
@@ -34,7 +35,23 @@ impl EvrenModel {
             client: client.into(),
             model: model.into(),
             remaining_tokens: AtomicU64::new(UNKNOWN_QUOTA),
+            failure: Mutex::default(),
         }
+    }
+
+    /// Why the latest request failed, for an interface that decides by the
+    /// kind of error and not by its words. `None` when the gateway answered.
+    pub fn take_failure(&self) -> Option<ChatError> {
+        self.failure
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
+    }
+
+    fn failed(&self, error: ChatError) -> ModelError {
+        let message = error.user_message();
+        *self.failure.lock().unwrap_or_else(PoisonError::into_inner) = Some(error);
+        ModelError(message)
     }
 
     /// Asks another model from the next request on.
@@ -84,6 +101,7 @@ impl ChatModel for EvrenModel {
         tools_json: &'a [u8],
         on_delta: &'a mut (dyn FnMut(Delta<'_>) + Send),
     ) -> Result<ModelTurn, ModelError> {
+        self.take_failure();
         let request = ChatRequest::new(&self.model, messages.iter().map(wire).collect())
             .with_tools_json(tools_json)
             .map_err(|_| ModelError(BAD_REQUEST))?;
@@ -91,7 +109,7 @@ impl ChatModel for EvrenModel {
             .client
             .chat_stream_with_retry(&request, &RetryPolicy::default())
             .await
-            .map_err(|error| ModelError(error.user_message()))?;
+            .map_err(|error| self.failed(error))?;
         if let Some(remaining) = stream.remaining_tokens() {
             self.remaining_tokens.store(remaining, Ordering::Relaxed);
         }
@@ -107,7 +125,10 @@ impl ChatModel for EvrenModel {
             }
         })
         .await
-        .map_err(|error| ModelError(error.user_message()))?;
+        .map_err(|error| match error {
+            ToolCallError::Stream(error) => self.failed(error),
+            other => ModelError(other.user_message()),
+        })?;
 
         if assembled.finish == FinishKind::ContentFilter {
             return Err(ModelError(FILTERED));

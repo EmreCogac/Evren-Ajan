@@ -1,0 +1,742 @@
+//! The conversation: one [`AgentSession`], at most one run at a time, and the
+//! questions a run asks. Approvals are held here: the page can only answer a
+//! question this side asked, once, and everything else means no.
+
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+
+use evren_client::chat::ChatError;
+use evren_client::error::EvrenError;
+use evren_core::agent::{AgentError, AgentEvent};
+use evren_core::history::{HistoryError, HistoryStore};
+use evren_core::masked::HiddenWords;
+use evren_core::message::Message;
+use evren_core::session::{self, AgentSession, SessionConfig, SessionError, tool_title};
+use evren_core::tool::ToolError;
+use evren_policy::approval::{
+    ApprovalLevel, ApprovalRequest, ApprovalUnavailable, Approver, UserDecision,
+};
+use evren_policy::audit::Outcome;
+use evren_policy::settings::UserSettings;
+use serde::Serialize;
+use tokio::sync::{MutexGuard, oneshot, watch};
+use zeroize::Zeroizing;
+
+use super::folder::path_error;
+use super::host::LazyVault;
+use super::{Bridge, CommandError, blocking, lock};
+
+/// Longer than anyone types; a longer text belongs in a file.
+const MAX_TEXT_BYTES: usize = 100_000;
+const MAX_MODEL_BYTES: usize = 200;
+
+#[derive(Clone, Serialize)]
+#[serde(
+    tag = "type",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum ChatEvent {
+    Reasoning {
+        text: String,
+    },
+    Text {
+        text: String,
+    },
+    Tool {
+        id: u64,
+        title: String,
+        target: String,
+        state: &'static str,
+    },
+    Approval {
+        id: u64,
+        title: String,
+        target: String,
+        level: &'static str,
+        details: Option<String>,
+    },
+    Quota {
+        remaining_tokens: u64,
+    },
+    Notice {
+        text: String,
+    },
+}
+
+/// Where the messages of one run go. `false` means nobody is listening.
+pub type Sink = Arc<dyn Fn(ChatEvent) -> bool + Send + Sync>;
+
+#[derive(Serialize)]
+pub struct ChatEnd {
+    pub ended: &'static str,
+}
+
+const DONE: ChatEnd = ChatEnd { ended: "done" };
+const STOPPED: ChatEnd = ChatEnd { ended: "stopped" };
+
+#[derive(Serialize)]
+pub struct ChatLine {
+    pub role: &'static str,
+    pub text: String,
+}
+
+#[derive(Serialize)]
+pub struct Target {
+    pub target: String,
+}
+
+#[derive(Serialize)]
+pub struct HideList {
+    pub entries: Vec<String>,
+    pub active: bool,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HideAdded {
+    pub not_hidden_alone: Vec<String>,
+}
+
+struct Run {
+    serial: u64,
+    stop: watch::Sender<bool>,
+    sink: Sink,
+    /// The id of the tool step under way; its question carries the same one.
+    step: u64,
+    waiting: HashMap<u64, oneshot::Sender<bool>>,
+}
+
+impl Run {
+    fn stopped(&self) -> bool {
+        *self.stop.borrow()
+    }
+}
+
+#[derive(Default)]
+struct GateState {
+    run: Option<Run>,
+    /// Never reused, so a late answer cannot meet another question.
+    ids: u64,
+    serials: u64,
+    /// The run that holds the session and so is the only one that may ask.
+    active: u64,
+}
+
+/// The current run, shared by the commands and the agent's approver.
+#[derive(Clone, Default)]
+pub(super) struct Gate(Arc<Mutex<GateState>>);
+
+/// Ends its run when the command that began it returns or is dropped.
+struct RunGuard {
+    gate: Gate,
+    serial: u64,
+}
+
+impl RunGuard {
+    fn activate(&self) {
+        lock(&self.gate.0).active = self.serial;
+    }
+}
+
+impl Drop for RunGuard {
+    fn drop(&mut self) {
+        let mut state = lock(&self.gate.0);
+        if state.run.as_ref().is_some_and(|run| run.serial == self.serial) {
+            state.run = None;
+        }
+    }
+}
+
+fn busy_chat() -> CommandError {
+    CommandError::new(
+        "busy_chat",
+        "Ajan şu anda bir işle uğraşıyor. Bitmesini bekle veya Durdur'a bas.",
+    )
+}
+
+impl Gate {
+    fn begin(&self, sink: Sink) -> Result<(RunGuard, watch::Receiver<bool>), CommandError> {
+        let mut state = lock(&self.0);
+        if state.run.as_ref().is_some_and(|run| !run.stopped()) {
+            return Err(busy_chat());
+        }
+        state.serials += 1;
+        let serial = state.serials;
+        let (stop, stopped) = watch::channel(false);
+        state.run = Some(Run {
+            serial,
+            stop,
+            sink,
+            step: 0,
+            waiting: HashMap::new(),
+        });
+        let guard = RunGuard {
+            gate: self.clone(),
+            serial,
+        };
+        Ok((guard, stopped))
+    }
+
+    pub(super) fn busy(&self) -> bool {
+        lock(&self.0).run.as_ref().is_some_and(|run| !run.stopped())
+    }
+
+    /// Runs `change` only if no run is under way, and none can begin meanwhile.
+    pub(super) fn while_idle<T>(&self, change: impl FnOnce() -> T) -> Result<T, CommandError> {
+        let state = lock(&self.0);
+        if state.run.as_ref().is_some_and(|run| !run.stopped()) {
+            return Err(busy_chat());
+        }
+        Ok(change())
+    }
+
+    /// Ends the current run: every open question is answered with no.
+    pub(super) fn stop(&self) {
+        if let Some(run) = &mut lock(&self.0).run {
+            run.stop.send_replace(true);
+            run.waiting.clear();
+        }
+    }
+
+    fn answer(&self, id: u64, allow: bool) -> Result<(), CommandError> {
+        let waiting = lock(&self.0)
+            .run
+            .as_mut()
+            .and_then(|run| run.waiting.remove(&id));
+        waiting
+            .and_then(|answer| answer.send(allow).ok())
+            .ok_or_else(|| {
+                CommandError::new("not_found", "Bu onay sorusu artık geçerli değil.")
+            })
+    }
+
+    fn next_step(&self, serial: u64) -> u64 {
+        let mut state = lock(&self.0);
+        state.ids += 1;
+        let id = state.ids;
+        if let Some(run) = state.run.as_mut().filter(|run| run.serial == serial) {
+            run.step = id;
+        }
+        id
+    }
+
+    fn emit(&self, serial: u64, event: ChatEvent) {
+        let sink = lock(&self.0)
+            .run
+            .as_ref()
+            .filter(|run| run.serial == serial && !run.stopped())
+            .map(|run| Arc::clone(&run.sink));
+        // Sent outside the lock.
+        if sink.is_some_and(|sink| !sink(event)) {
+            self.stop();
+        }
+    }
+}
+
+impl Approver for Gate {
+    async fn request_approval(
+        &self,
+        request: ApprovalRequest<'_>,
+    ) -> Result<Option<UserDecision>, ApprovalUnavailable> {
+        let (answer, sink, serial, id) = {
+            let mut state = lock(&self.0);
+            let active = state.active;
+            let Some(run) = state
+                .run
+                .as_mut()
+                .filter(|run| run.serial == active && !run.stopped())
+            else {
+                return Ok(Some(UserDecision::Denied));
+            };
+            let (sender, answer) = oneshot::channel();
+            run.waiting.insert(run.step, sender);
+            (answer, Arc::clone(&run.sink), run.serial, run.step)
+        };
+        let asked = sink(ChatEvent::Approval {
+            id,
+            title: tool_title(request.tool).to_owned(),
+            target: request.target.to_owned(),
+            level: match request.level {
+                ApprovalLevel::Read | ApprovalLevel::Write => "write",
+                ApprovalLevel::Delete => "delete",
+                ApprovalLevel::Command => "command",
+            },
+            details: request.details.map(str::to_owned),
+        });
+        if !asked {
+            self.stop();
+            return Ok(Some(UserDecision::Denied));
+        }
+        let Ok(allow) = answer.await else {
+            return Ok(None);
+        };
+        // A yes that a stop overtook is no longer a yes.
+        let current = lock(&self.0)
+            .run
+            .as_ref()
+            .is_some_and(|run| run.serial == serial && !run.stopped());
+        Ok(Some(if allow && current {
+            UserDecision::Approved
+        } else {
+            UserDecision::Denied
+        }))
+    }
+}
+
+type Session = AgentSession<Gate>;
+
+#[derive(Default)]
+struct Slot {
+    session: Option<Session>,
+    /// [`Chat::epoch`] when the session was made.
+    epoch: u64,
+    /// What `chat_stop` still has to tell the user.
+    stop_notice: Option<String>,
+}
+
+#[derive(Default)]
+pub(super) struct Chat {
+    pub(super) gate: Gate,
+    slot: tokio::sync::Mutex<Slot>,
+    hidden: HiddenWords,
+    /// The model the user picked; otherwise the first that can use tools.
+    model: Mutex<Option<String>>,
+    /// Raised when the folder or the key changes: an older session is dropped.
+    epoch: AtomicU64,
+    /// The page was loaded again, so the next use starts an empty conversation.
+    fresh: AtomicBool,
+    /// Whether masking and memory wait for the next conversation.
+    pending: Mutex<(bool, bool)>,
+}
+
+impl Chat {
+    pub(super) fn new_folder(&self) {
+        self.epoch.fetch_add(1, Ordering::SeqCst);
+        *lock(&self.pending) = (false, false);
+    }
+
+    pub(super) fn pending(&self) -> (bool, bool) {
+        *lock(&self.pending)
+    }
+
+    /// Drops a session made for another folder or key.
+    fn current(&self, slot: &mut Slot) {
+        if slot.epoch != self.epoch.load(Ordering::SeqCst) {
+            slot.session = None;
+        }
+    }
+}
+
+async fn halted(stop: &mut watch::Receiver<bool>) {
+    // An error means the run is gone, which also ends the work.
+    let _ = stop.wait_for(|stopped| *stopped).await;
+}
+
+fn refused(message: impl Into<String>) -> CommandError {
+    CommandError::new("refused", message)
+}
+
+fn no_folder() -> CommandError {
+    CommandError::new("no_folder", "Önce çalışılacak bir klasör seç.")
+}
+
+fn save_failed(error: HistoryError) -> String {
+    format!("Sohbet kaydedilemedi: {error}")
+}
+
+fn session_error(error: SessionError) -> CommandError {
+    match error {
+        SessionError::Policy(problem) => EvrenError::Policy(problem).into(),
+        SessionError::Folder(problem) => path_error(problem),
+        SessionError::NoSavedChat => CommandError::new("not_found", error.to_string()),
+        SessionError::Locked(explanation) => CommandError::new("locked", explanation),
+        SessionError::History(HistoryError::KeyStore(problem)) => problem.into(),
+        other => refused(other.to_string()),
+    }
+}
+
+/// Decides by the kind of failure, never by its words.
+fn run_error(error: &AgentError, failure: Option<ChatError>) -> CommandError {
+    match failure {
+        // Sending it again could run a tool twice, so it must not look retryable.
+        Some(ChatError::Api(EvrenError::ExecutionUnknown)) => refused(error.to_string()),
+        Some(ChatError::Api(problem)) => problem.into(),
+        Some(ChatError::Interrupted | ChatError::TimedOut) => EvrenError::Connection.into(),
+        _ => refused(error.to_string()),
+    }
+}
+
+/// What a saved conversation showed: the questions and the answers.
+fn lines(history: &[Message]) -> Vec<ChatLine> {
+    let mut lines: Vec<ChatLine> = Vec::new();
+    for message in history {
+        let (role, text) = match message {
+            Message::User { content } => ("user", content),
+            Message::Assistant {
+                content: Some(content),
+                ..
+            } if !content.is_empty() => ("assistant", content),
+            _ => continue,
+        };
+        match lines.last_mut() {
+            Some(last) if role == "assistant" && last.role == role => {
+                last.text.push_str("\n\n");
+                last.text.push_str(text);
+            }
+            _ => lines.push(ChatLine {
+                role,
+                text: text.clone(),
+            }),
+        }
+    }
+    lines
+}
+
+impl Bridge {
+    pub async fn chat_send(
+        &self,
+        text: Zeroizing<String>,
+        sink: Sink,
+    ) -> Result<ChatEnd, CommandError> {
+        if text.trim().is_empty() {
+            return Err(refused("Önce bir mesaj yaz."));
+        }
+        if text.len() > MAX_TEXT_BYTES {
+            return Err(refused(
+                "Mesaj çok uzun. Daha kısa yaz ya da metni klasöre dosya olarak koy.",
+            ));
+        }
+        if self.folder().is_none() {
+            return Err(no_folder());
+        }
+        let (run, mut stop) = self.chat.gate.begin(Arc::clone(&sink))?;
+        // A stopped run may still be letting go of the session.
+        let mut slot = tokio::select! {
+            biased;
+            () = halted(&mut stop) => return Ok(STOPPED),
+            slot = self.chat.slot.lock() => slot,
+        };
+        run.activate();
+        // Connecting can take long, so it can be stopped.
+        tokio::select! {
+            biased;
+            () = halted(&mut stop) => return Ok(STOPPED),
+            ready = self.open_session(&mut slot) => ready?,
+        }
+        let session = self.prepare(&mut slot).await?;
+        for text in session.take_notices() {
+            sink(ChatEvent::Notice { text });
+        }
+
+        let gate = self.chat.gate.clone();
+        let serial = run.serial;
+        let (mut id, mut title, mut target) = (0, String::new(), String::new());
+        let mut observer = |event: AgentEvent<'_>| {
+            let event = match event {
+                AgentEvent::Text(text) => ChatEvent::Text { text: text.into() },
+                AgentEvent::Reasoning(text) => ChatEvent::Reasoning { text: text.into() },
+                AgentEvent::ToolStarted {
+                    name, target: on, ..
+                } => {
+                    id = gate.next_step(serial);
+                    title = tool_title(name).to_owned();
+                    target = on.to_owned();
+                    ChatEvent::Tool {
+                        id,
+                        title: title.clone(),
+                        target: target.clone(),
+                        state: "started",
+                    }
+                }
+                AgentEvent::ToolFinished { result, .. } => ChatEvent::Tool {
+                    id,
+                    title: title.clone(),
+                    target: target.clone(),
+                    state: match result {
+                        Ok(()) => "done",
+                        Err(ToolError::NotApproved(_)) => "denied",
+                        Err(_) => "failed",
+                    },
+                },
+                AgentEvent::CutOff => ChatEvent::Notice {
+                    text: "Cevap uzunluk sınırında yarım kaldı. \"devam et\" yazabilirsin.".into(),
+                },
+                AgentEvent::SaveFailed(error) => ChatEvent::Notice {
+                    text: save_failed(error),
+                },
+                AgentEvent::History(_) => return,
+            };
+            gate.emit(serial, event);
+        };
+        let result = tokio::select! {
+            biased;
+            () = halted(&mut stop) => None,
+            result = session.run(&text, &mut observer) => Some(result),
+        };
+        let Some(result) = result else {
+            let problem = session.interrupted().err().map(save_failed);
+            slot.stop_notice = problem;
+            return Ok(STOPPED);
+        };
+        if let Some(remaining_tokens) = session.remaining_tokens() {
+            sink(ChatEvent::Quota { remaining_tokens });
+        }
+        match result {
+            Ok(()) => Ok(DONE),
+            Err(error) => Err(run_error(&error, session.take_model_failure())),
+        }
+    }
+
+    /// Makes the session for the current folder, if there is none.
+    async fn open_session(&self, slot: &mut Slot) -> Result<(), CommandError> {
+        let epoch = self.chat.epoch.load(Ordering::SeqCst);
+        self.chat.current(slot);
+        if slot.session.is_some() {
+            return Ok(());
+        }
+        let folder = self.work_root().ok_or_else(no_folder)?;
+        let client = self.client().await?;
+        let chosen = lock(&self.chat.model).clone();
+        let model = match chosen {
+            Some(model) => model,
+            None => client
+                .list_models()
+                .await?
+                .into_iter()
+                .find(|model| model.supports_tools())
+                .map(|model| model.id)
+                .ok_or_else(|| refused("Araç kullanabilen bir model bulunamadı."))?,
+        };
+        let data_dir = self.data_dir.clone().ok_or_else(CommandError::unexpected)?;
+        let settings = self.saved_settings(data_dir.clone()).await?;
+        let session = AgentSession::start(SessionConfig {
+            policy: self.policy.clone(),
+            settings,
+            data_dir,
+            folder,
+            client: Arc::new(client),
+            model,
+            approver: self.chat.gate.clone(),
+            keys: session::Keys::Vault(Arc::new(LazyVault(Arc::clone(&self.host.vault)))),
+            hidden: self.chat.hidden.clone(),
+        })
+        .await
+        .map_err(session_error)?;
+        slot.session = Some(session);
+        slot.epoch = epoch;
+        Ok(())
+    }
+
+    /// The user's choices as they are on disk now.
+    async fn saved_settings(
+        &self,
+        data_dir: std::path::PathBuf,
+    ) -> Result<UserSettings, CommandError> {
+        let settings = blocking(move || UserSettings::load(&data_dir)).await?;
+        *lock(&self.choices) = settings;
+        Ok(settings)
+    }
+
+    /// Brings an open session up to date before it is used.
+    async fn prepare<'a>(&self, slot: &'a mut Slot) -> Result<&'a mut Session, CommandError> {
+        let data_dir = self.data_dir.clone().ok_or_else(CommandError::unexpected)?;
+        let settings = self.saved_settings(data_dir).await?;
+        let session = slot.session.as_mut().ok_or_else(no_folder)?;
+        session
+            .apply_settings(settings)
+            .await
+            .map_err(session_error)?;
+        if self.chat.fresh.swap(false, Ordering::SeqCst) {
+            session.new_chat().await.map_err(session_error)?;
+        }
+        if let Some(model) = lock(&self.chat.model).clone() {
+            session.set_model(model);
+        }
+        session.refresh_memory_notes();
+        self.note_pending(session);
+        Ok(session)
+    }
+
+    fn note_pending(&self, session: &Session) {
+        *lock(&self.chat.pending) = (
+            session.masking_active() != session.masking().enabled,
+            session.memory_active() != session.memory().enabled,
+        );
+    }
+
+    /// The session slot, for work that must not run beside a run.
+    async fn quiet(&self) -> Result<MutexGuard<'_, Slot>, CommandError> {
+        if self.chat.gate.busy() {
+            return Err(busy_chat());
+        }
+        Ok(self.chat.slot.lock().await)
+    }
+
+    /// Returns what the user still has to be told about the stopped run.
+    pub async fn chat_stop(&self) -> Option<String> {
+        self.chat.gate.stop();
+        self.chat.slot.lock().await.stop_notice.take()
+    }
+
+    /// Whether closing now could cut off work.
+    pub fn is_working(&self) -> bool {
+        self.chat.gate.busy() || self.chat.slot.try_lock().is_err()
+    }
+
+    /// The page was loaded again: nobody owns the run or the conversation.
+    pub fn page_reset(&self) {
+        self.chat.gate.stop();
+        self.chat.fresh.store(true, Ordering::SeqCst);
+    }
+
+    /// Before the key changes: the session holds a client with the old one.
+    pub(super) async fn end_session(&self) {
+        self.chat.epoch.fetch_add(1, Ordering::SeqCst);
+        self.chat.gate.stop();
+        let mut slot = self.chat.slot.lock().await;
+        self.chat.current(&mut slot);
+    }
+
+    pub fn approval_answer(&self, id: u64, allow: bool) -> Result<(), CommandError> {
+        self.chat.gate.answer(id, allow)
+    }
+
+    pub fn model_set(&self, id: String) -> Result<(), CommandError> {
+        if id.is_empty() || id.len() > MAX_MODEL_BYTES || id.chars().any(char::is_control) {
+            return Err(refused("Bu model seçilemiyor."));
+        }
+        self.chat
+            .gate
+            .while_idle(|| *lock(&self.chat.model) = Some(id))
+    }
+
+    pub async fn chat_new(&self) -> Result<(), CommandError> {
+        let mut slot = self.quiet().await?;
+        self.chat.current(&mut slot);
+        if let Some(session) = &mut slot.session {
+            if session.newest_change().is_none() {
+                // A new session also picks up skills added since.
+                slot.session = None;
+            } else {
+                session.new_chat().await.map_err(session_error)?;
+            }
+        }
+        self.chat.fresh.store(false, Ordering::SeqCst);
+        *lock(&self.chat.pending) = (false, false);
+        Ok(())
+    }
+
+    /// Drops a session that has nothing to lose, so that the next one reads the
+    /// skills again.
+    pub(super) fn reload_if_unused(&self) {
+        if let Ok(mut slot) = self.chat.slot.try_lock()
+            && slot.session.as_ref().is_some_and(|session| {
+                session.history().is_empty()
+                    && session.newest_change().is_none()
+                    && !session.is_saving()
+            })
+        {
+            slot.session = None;
+        }
+    }
+
+    pub async fn chat_keep(&self) -> Result<(), CommandError> {
+        let mut slot = self.quiet().await?;
+        self.open_session(&mut slot).await?;
+        let session = self.prepare(&mut slot).await?;
+        session.start_saving().map_err(session_error)
+    }
+
+    pub async fn chat_continue(&self) -> Result<Vec<ChatLine>, CommandError> {
+        let mut slot = self.quiet().await?;
+        self.open_session(&mut slot).await?;
+        let session = self.prepare(&mut slot).await?;
+        session.resume_latest().await.map_err(session_error)?;
+        self.note_pending(session);
+        Ok(lines(session.history()))
+    }
+
+    pub async fn chat_forget(&self) -> Result<(), CommandError> {
+        let mut slot = self.quiet().await?;
+        self.chat.current(&mut slot);
+        if let Some(session) = &mut slot.session {
+            return session
+                .delete_saved_chats()
+                .and_then(|deletion| deletion.confirm())
+                .map_err(session_error);
+        }
+        let audit = self.change_audit().await?;
+        let data_dir = self.data_dir.clone().ok_or_else(CommandError::unexpected)?;
+        let vault = LazyVault(Arc::clone(&self.host.vault));
+        blocking(move || {
+            const TOOL: &str = "delete_history";
+            const TARGET: &str = "kayıtlı sohbetler";
+            audit
+                .record(TOOL, TARGET, Outcome::Requested)
+                .map_err(|_| CommandError::unexpected())?;
+            let deleted = HistoryStore::open(data_dir.join("history"), vault)
+                .and_then(|store| store.reset());
+            let outcome = if deleted.is_ok() {
+                Outcome::Done
+            } else {
+                Outcome::Failed
+            };
+            let _ = audit.record(TOOL, TARGET, outcome);
+            deleted.map_err(|error| session_error(error.into()))
+        })
+        .await?
+    }
+
+    pub fn undo_peek(&self) -> Option<Target> {
+        if self.chat.gate.busy() {
+            return None;
+        }
+        let mut slot = self.chat.slot.try_lock().ok()?;
+        self.chat.current(&mut slot);
+        let target = slot.session.as_ref()?.newest_change()?;
+        Some(Target { target })
+    }
+
+    pub async fn undo(&self) -> Result<Target, CommandError> {
+        let mut slot = self.quiet().await?;
+        self.chat.current(&mut slot);
+        let undone = slot
+            .session
+            .as_ref()
+            .map(|session| session.undo())
+            .transpose()
+            .map_err(|error| refused(error.to_string()))?;
+        undone
+            .flatten()
+            .map(|target| Target { target })
+            .ok_or_else(|| CommandError::new("not_found", "Geri alınacak bir değişiklik yok."))
+    }
+
+    pub fn hide_list(&self) -> HideList {
+        HideList {
+            entries: self.chat.hidden.entries(),
+            // "Off" that still waits for the next conversation is on for now.
+            active: self.masking_state().enabled || self.chat.pending().0,
+        }
+    }
+
+    pub fn hide_add(&self, entry: &str) -> Result<HideAdded, CommandError> {
+        let added = self
+            .chat
+            .hidden
+            .add(entry)
+            .map_err(|error| refused(error.to_string()))?;
+        Ok(HideAdded {
+            not_hidden_alone: added.not_hidden_alone,
+        })
+    }
+
+    pub fn hide_remove(&self, entry: &str) {
+        self.chat.hidden.remove(entry);
+    }
+}
+
+#[cfg(test)]
+mod tests;

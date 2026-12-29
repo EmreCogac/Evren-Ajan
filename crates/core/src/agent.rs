@@ -303,7 +303,12 @@ impl<M: ChatModel, A: Approver + Sync> Agent<M, A> {
             .await;
         observer.on_event(AgentEvent::ToolFinished {
             name,
-            result: result.as_ref().map(drop).map_err(|error| *error),
+            result: match &result {
+                // A tool that explains its failure to the model still failed.
+                Ok(output) if output.is_failure() => Err(ToolError::ExecutionFailed),
+                Ok(_) => Ok(()),
+                Err(error) => Err(*error),
+            },
         });
         match result {
             Ok(output) => limit_output(output.content(), RESULT_LIMITS).text,
