@@ -10,18 +10,38 @@ use std::sync::Arc;
 use evren_policy::config::{AdminPolicyError, NetworkConfig};
 use evren_policy::http::header::{ACCEPT, AUTHORIZATION, CONTENT_TYPE, HeaderValue, RETRY_AFTER};
 use evren_policy::http::{HeaderMap, Method};
+use tokio::time::timeout;
 
 use crate::auth::ApiKey;
 use crate::chat::{self, ChatError, ChatRequest, ChatStream};
 use crate::error::{EvrenError, RetryAfter};
+use crate::keystore::ProxyCredentialStore;
 use crate::models::{Model, parse_model, parse_models};
 use crate::ocr::{self, ApprovedOcrImage, OcrText};
 use crate::quota::{DAILY_REMAINING_TOKENS_HEADER, Quota, remaining_tokens};
-use crate::retry::{self, RequestId, RequestStatus, RetryPolicy};
+use crate::retry::{
+    self, BodyRead, REQUEST_TIMEOUT, RequestId, RequestStatus, RetryPolicy, read_limited,
+};
 use crate::transport::{PolicyTransport, Transport, TransportRequest, TransportResponse};
 
 /// Base address of the OpenAI-compatible EVREN gateway, including `/v1`.
 pub const DEFAULT_BASE_URL: &str = "https://evren-llmapi.ssyz.org.tr/v1";
+
+const MAX_MODELS_BODY_BYTES: usize = 4 * 1024 * 1024;
+/// The terms text may be 1 MiB and JSON escaping can make it several times longer.
+const MAX_TERMS_BODY_BYTES: usize = 8 * 1024 * 1024;
+const MAX_SMALL_BODY_BYTES: usize = 64 * 1024;
+
+/// How much of the answer to `path` is read into memory.
+fn body_limit(path: &str) -> usize {
+    if path == "/terms/text" {
+        MAX_TERMS_BODY_BYTES
+    } else if path.starts_with("/models") {
+        MAX_MODELS_BODY_BYTES
+    } else {
+        MAX_SMALL_BODY_BYTES
+    }
+}
 
 /// Why no client could be built: the machine policy, when it is the reason.
 fn setup_error(network: Result<NetworkConfig, AdminPolicyError>) -> EvrenError {
@@ -39,9 +59,16 @@ pub struct EvrenClient {
 }
 
 impl EvrenClient {
-    /// Builds a client whose traffic passes through the policy allowlist.
+    /// Builds a client whose traffic passes through the policy allowlist. With
+    /// an `https://` proxy in the machine policy it also uses the proxy
+    /// credentials saved in [`ProxyCredentialStore`]; build a new client after
+    /// changing them.
     pub fn new(api_key: ApiKey) -> Result<Self, EvrenError> {
-        let transport = PolicyTransport::new().map_err(|_| setup_error(NetworkConfig::load()))?;
+        // Saved proxy credentials that cannot be read are simply not used.
+        let transport = PolicyTransport::with_stored_proxy_credentials(|| {
+            ProxyCredentialStore::native().ok()?.load().ok().flatten()
+        })
+        .map_err(|_| setup_error(NetworkConfig::load()))?;
         Ok(Self::with_transport(
             Arc::new(transport),
             DEFAULT_BASE_URL,
@@ -226,11 +253,10 @@ impl EvrenClient {
             headers,
             body,
         };
-        let response = self
-            .transport
-            .send(request)
+        // Never sent again from here: it may already have run.
+        let response = timeout(REQUEST_TIMEOUT, self.read_whole(request, body_limit(path)))
             .await
-            .map_err(|_| EvrenError::Connection)?;
+            .map_err(|_| EvrenError::Connection)??;
 
         if (200..300).contains(&response.status) {
             return Ok(response);
@@ -247,6 +273,34 @@ impl EvrenClient {
             code.as_deref(),
             retry_after,
         ))
+    }
+
+    /// Reads at most `limit` bytes. A longer successful answer is refused; a
+    /// longer error answer keeps its status, which is all that is needed.
+    async fn read_whole(
+        &self,
+        request: TransportRequest,
+        limit: usize,
+    ) -> Result<TransportResponse, EvrenError> {
+        let mut response = self
+            .transport
+            .send_stream(request)
+            .await
+            .map_err(EvrenError::from)?;
+        let status = response.status;
+        let body = match read_limited(response.body.as_mut(), limit).await {
+            BodyRead::Complete(body) => body,
+            BodyRead::TooLarge(_) if (200..300).contains(&status) => {
+                return Err(EvrenError::Unexpected { status });
+            }
+            BodyRead::TooLarge(start) => start,
+            BodyRead::Failed => return Err(EvrenError::Connection),
+        };
+        Ok(TransportResponse {
+            status,
+            headers: response.headers,
+            body,
+        })
     }
 
     /// Builds the single identity header. Never adds `X-API-Key` alongside it.
@@ -343,7 +397,11 @@ mod tests {
             assert!(EvrenClient::for_loopback(url, key()).is_none(), "{url}");
         }
     }
+    use crate::chat::ChatMessage;
     use crate::transport::test_support::ReqwestTransport;
+    use crate::transport::test_support::{ScriptedTransport, Step};
+    use evren_policy::http::HttpError;
+    use std::{sync::atomic::Ordering, time::Duration};
 
     const SECRET: &str = "evren_llm_test-secret_123";
 
@@ -357,6 +415,110 @@ mod tests {
             &format!("{}/v1", server.uri()),
             key(),
         )
+    }
+
+    /// Stands for a proxy that answered `407` to every connection.
+    struct ProxyRefuses;
+
+    impl Transport for ProxyRefuses {
+        fn send_stream<'a>(&'a self, _: TransportRequest) -> crate::transport::StreamFuture<'a> {
+            Box::pin(async { Err(HttpError::ProxyAuthRequired.into()) })
+        }
+    }
+
+    #[tokio::test]
+    async fn a_proxy_refusal_is_reported_as_such_on_every_path() {
+        let client = EvrenClient::for_test(Arc::new(ProxyRefuses), DEFAULT_BASE_URL, key());
+        let expected = EvrenError::ProxyAuthRequired;
+
+        assert_eq!(client.list_models().await.unwrap_err(), expected);
+        assert_eq!(client.get_quota().await.unwrap_err(), expected);
+        let id = RequestId::new("req-1").expect("id");
+        assert_eq!(client.request_status(&id).await.unwrap_err(), expected);
+        let request = ChatRequest::new("model", vec![ChatMessage::user("x")]);
+        assert_eq!(
+            client.chat_stream(&request).await.err(),
+            Some(ChatError::Api(expected.clone()))
+        );
+        assert!(!expected.is_auto_retryable());
+        let message = expected.user_message();
+        assert_ne!(message, EvrenError::Connection.user_message());
+        assert_ne!(
+            message,
+            EvrenError::Unexpected { status: 401 }.user_message()
+        );
+        assert!(message.contains("kullanıcı adı") && message.contains("BT birimine"));
+    }
+
+    fn scripted(status: u16, steps: Vec<Step>) -> (Arc<ScriptedTransport>, EvrenClient) {
+        let transport = Arc::new(ScriptedTransport::new(status, steps));
+        let client = EvrenClient::for_test(transport.clone(), DEFAULT_BASE_URL, key());
+        (transport, client)
+    }
+
+    #[tokio::test]
+    async fn a_body_above_the_cap_is_refused_without_its_content() {
+        for (path, limit) in [
+            ("/models", MAX_MODELS_BODY_BYTES),
+            ("/quota", MAX_SMALL_BODY_BYTES),
+            ("/terms/status", MAX_SMALL_BODY_BYTES),
+            ("/terms/text", MAX_TERMS_BODY_BYTES),
+        ] {
+            let (_, client) = scripted(200, vec![Step::Chunk(vec![b'z'; limit])]);
+            assert_eq!(client.get(path).await.expect("fits").body.len(), limit);
+
+            let steps = vec![Step::Chunk(vec![b'z'; limit]), Step::Chunk(b"z".to_vec())];
+            let (transport, client) = scripted(200, steps);
+            let error = client.get(path).await.err().expect("too large");
+            assert_eq!(error, EvrenError::Unexpected { status: 200 }, "{path}");
+            assert!(!format!("{error:?} {}", error.user_message()).contains("zzz"));
+            assert_eq!(transport.seen().len(), 1);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_huge_error_body_keeps_its_status() {
+        let steps = vec![Step::Chunk(vec![b'z'; MAX_SMALL_BODY_BYTES + 1])];
+        let (_, client) = scripted(429, steps);
+        assert_eq!(
+            client.get_quota().await.unwrap_err(),
+            EvrenError::RateLimited { retry_after: None }
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_body_that_only_trickles_hits_the_total_time_limit() {
+        // Each read is well inside the per-read limit.
+        let steps = (0..1000)
+            .flat_map(|_| {
+                [
+                    Step::Delay(Duration::from_secs(50)),
+                    Step::Chunk(b"a".to_vec()),
+                ]
+            })
+            .collect();
+        let (transport, client) = scripted(200, steps);
+        let started = tokio::time::Instant::now();
+
+        let error = client
+            .post_json("/terms/accept", b"{}".to_vec())
+            .await
+            .err()
+            .expect("times out");
+
+        assert_eq!(error, EvrenError::Connection);
+        assert_eq!(started.elapsed(), REQUEST_TIMEOUT);
+        assert_eq!(transport.seen().len(), 1);
+        assert!(transport.body_dropped().load(Ordering::SeqCst));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_body_that_stops_is_a_connection_error() {
+        let (_, client) = scripted(200, vec![Step::Chunk(b"{".to_vec()), Step::Hang]);
+        assert_eq!(
+            client.list_models().await.unwrap_err(),
+            EvrenError::Connection
+        );
     }
 
     #[tokio::test]

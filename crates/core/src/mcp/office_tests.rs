@@ -475,6 +475,50 @@ async fn word_documents_are_created_replaced_and_undone() {
     assert!(word::read::read(DOCX, word::read::ReadOptions::default()).is_ok());
 }
 
+#[tokio::test]
+async fn a_new_table_is_asked_for_in_full_never_replaces_silently_and_is_undone() {
+    let _guard = ONE_AT_A_TIME.lock().await;
+    let office = office();
+    for path in ["yeni.xlsx", "yeni.ods"] {
+        let arguments = json!({ "path": path, "sheets": [{
+            "name": "Liste",
+            "header": ["Ad", "Telefon", "Ortalama"],
+            "rows": [["Deneme Kişi", "05550000000", "=AVERAGE(1,2)"]],
+        }] });
+        let no = Person::new(UserDecision::Denied);
+        let denied = office.call("table_create", arguments.clone(), &no).await;
+        assert!(
+            matches!(denied, Err(ToolError::NotApproved(_))),
+            "{denied:?}"
+        );
+        assert!(!office.sandbox.path(path).exists());
+        {
+            let seen = no.seen.lock().unwrap();
+            assert_eq!(seen[0].level, ApprovalLevel::Write);
+            let details = &seen[0].details;
+            assert!(details.contains("05550000000") && details.contains("AVERAGE"));
+        }
+
+        let person = Person::yes();
+        office
+            .call("table_create", arguments.clone(), &person)
+            .await
+            .unwrap();
+        let written = office.read(path);
+        let again = office.call("table_create", arguments, &person).await;
+        assert!(
+            matches!(&again, Ok(text) if text.contains("zaten var")) || again.is_err(),
+            "{again:?}"
+        );
+        assert_eq!(person.asked(), 1, "a refusal is not asked about");
+        assert_eq!(office.read(path), written);
+        assert_eq!(office.writes.undo(), Ok(Some(path.to_owned())));
+        assert!(!office.sandbox.path(path).exists());
+    }
+    let log = office.sandbox.audit_text();
+    assert!(log.contains("table_create") && !log.contains("Deneme"));
+}
+
 #[cfg(windows)]
 #[tokio::test]
 async fn a_file_held_open_by_another_program_is_left_alone() {
@@ -530,7 +574,7 @@ async fn the_definitions_are_the_same_bytes_on_every_start() {
     let second = office().registry.definitions_json();
     assert_eq!(first, second);
     println!("office definitions: {} bytes", first.len());
-    assert!(first.len() < 8 * 1024, "{}", first.len());
+    assert!(first.len() < 9 * 1024, "{}", first.len());
     let office = office();
     let registered: Vec<&str> = office.registry.names().collect();
     let mut listed: Vec<&str> = LEVELS.iter().map(|(name, _)| *name).collect();

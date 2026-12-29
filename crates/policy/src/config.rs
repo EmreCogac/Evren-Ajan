@@ -40,6 +40,7 @@ use std::{fmt, path::PathBuf};
 use reqwest::Url;
 use serde::Deserialize;
 use thiserror::Error;
+use zeroize::Zeroizing;
 
 use crate::{
     screen::ProgramPath,
@@ -185,6 +186,36 @@ impl PolicyConfig {
         }
     }
 
+    /// A policy as an administrator file would resolve, for tests of other
+    /// crates: `masking` fixes masking, `memory_off` forbids memory.
+    #[cfg(any(test, feature = "test-util"))]
+    pub fn for_tests(masking: Option<bool>, memory_off: bool) -> Self {
+        Self::resolve(
+            None,
+            Ok(Some(AdminPolicy {
+                masking: masking.map(|on| {
+                    if on {
+                        AdminMasking::On
+                    } else {
+                        AdminMasking::Off
+                    }
+                }),
+                memory: if memory_off {
+                    AdminMemory::Off
+                } else {
+                    AdminMemory::Allow
+                },
+                ..AdminPolicy::default()
+            })),
+        )
+    }
+
+    /// A policy file that is there but cannot be used, for tests.
+    #[cfg(any(test, feature = "test-util"))]
+    pub fn unusable_for_tests() -> Self {
+        Self::resolve(None, Err(AdminPolicyError::Invalid))
+    }
+
     /// Whether the screen helper may be used. Pass the user's saved choice,
     /// `None` if there is none.
     pub fn screen(&self, user_choice: Option<bool>) -> SwitchState {
@@ -304,6 +335,13 @@ impl NetworkConfig {
         self.proxy.is_some()
     }
 
+    /// The only kind of proxy that may receive credentials.
+    pub fn has_https_proxy(&self) -> bool {
+        self.proxy
+            .as_ref()
+            .is_some_and(|url| url.scheme() == "https")
+    }
+
     pub fn has_custom_ca(&self) -> bool {
         self.ca_file.is_some()
     }
@@ -368,18 +406,19 @@ impl CaFile {
     }
 }
 
-/// Basic-auth credentials for the corporate proxy. Debug output is redacted.
+/// Basic-auth credentials for the corporate proxy. Debug output is redacted and
+/// the text is overwritten when the value is dropped.
 #[derive(Clone)]
 pub struct ProxyCredentials {
-    username: String,
-    password: String,
+    username: Zeroizing<String>,
+    password: Zeroizing<String>,
 }
 
 impl ProxyCredentials {
     pub fn new(username: impl Into<String>, password: impl Into<String>) -> Self {
         Self {
-            username: username.into(),
-            password: password.into(),
+            username: Zeroizing::new(username.into()),
+            password: Zeroizing::new(password.into()),
         }
     }
 
@@ -772,6 +811,20 @@ mod tests {
                 config.ca_file().map(CaFile::path),
                 Some(Path::new(&ca_path(&fixture)))
             );
+        }
+    }
+
+    #[test]
+    fn only_an_https_proxy_can_take_credentials() {
+        let fixture = Fixture::new("cfg-https-proxy");
+        for (table, expected) in [
+            ("", false),
+            ("[network]\nproxy = 'http://proxy.example:3128'", false),
+            ("[network]\nproxy = 'https://proxy.example'", true),
+            ("[network]\nproxy = 'HTTPS://proxy.example:8443'", true),
+        ] {
+            let config = network(&fixture, table).unwrap();
+            assert_eq!(config.has_https_proxy(), expected, "{table}");
         }
     }
 

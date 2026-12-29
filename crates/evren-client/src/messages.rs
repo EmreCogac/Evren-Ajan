@@ -35,6 +35,9 @@ pub fn user_message(error: &EvrenError) -> &'static str {
         EvrenError::Connection => {
             "EVREN'e erişilemiyor. Anahtarını kontrol et veya bağlantıyı test et. Sorun sürerse BT birimine veya amirine bildir."
         }
+        EvrenError::ProxyAuthRequired => {
+            "Vekil sunucu (proxy) kullanıcı adı ve parola istiyor. Proxy kullanıcı adını ve parolasını gir veya BT birimine sor."
+        }
         EvrenError::Policy(problem) => match problem {
             AdminPolicyError::Unreadable => {
                 "Yönetici ayarları okunamadı. Güvenli Mod kilitli. BT birimine bildir."
@@ -72,6 +75,7 @@ mod tests {
             EvrenError::InsufficientCredits,
             EvrenError::Unexpected { status: 500 },
             EvrenError::Connection,
+            EvrenError::ProxyAuthRequired,
             EvrenError::InvalidModelId,
         ];
 

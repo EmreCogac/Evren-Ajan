@@ -97,6 +97,7 @@ impl From<EvrenError> for CommandError {
             | EvrenError::ServiceBusy { .. } => {
                 ("busy", "EVREN şu anda yoğun. Biraz bekleyip tekrar dene.")
             }
+            EvrenError::ProxyAuthRequired => ("proxy_auth", error.user_message()),
             EvrenError::Policy(problem) => return Self::new("policy", problem.to_string()),
             EvrenError::ExecutionUnknown
             | EvrenError::Unexpected { .. }

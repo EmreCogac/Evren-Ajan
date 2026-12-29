@@ -332,6 +332,11 @@ impl ToolRegistry {
         }
     }
 
+    /// Takes tools away. Their definitions leave the model request with them.
+    pub(crate) fn retain(&mut self, keep: impl Fn(&str) -> bool) {
+        self.tools.retain(|name, _| keep(name));
+    }
+
     pub fn len(&self) -> usize {
         self.tools.len()
     }

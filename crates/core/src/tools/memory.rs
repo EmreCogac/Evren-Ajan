@@ -157,7 +157,7 @@ fn split_values(text: &str) -> (String, Vec<String>) {
 }
 
 /// The text as lines that cannot pass for lines of this program.
-fn quoted(text: &str) -> String {
+pub(crate) fn quoted(text: &str) -> String {
     let mut shown = String::new();
     for line in text.split('\n') {
         shown.push_str("\n│ ");

@@ -164,7 +164,7 @@ pub(crate) async fn send(
             body: Some(body),
         })
         .await
-        .map_err(|_| EvrenError::Connection)?;
+        .map_err(EvrenError::from)?;
     let status = response.status;
     let body = read_limited(response.body.as_mut(), MAX_OCR_RESPONSE_BYTES).await;
 
