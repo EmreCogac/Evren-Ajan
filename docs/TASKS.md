@@ -457,9 +457,16 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Not: Yük altında bir kez eşzamanlı kayıt testi düştü; testler ayrıca geçici klasör bırakıyor.
   - Bitti sayılır: Nedeni bulunmuş ve giderilmiş; yük altında tekrar tekrar çalıştırılan test düşmüyor; testler arkalarında geçici klasör bırakmıyor.
 
+- [~] **T2.30** — Bağımsız Faz 2 incelemesinde bulunan hataların düzeltilmesi — Ajan: claude-code/sonnet-5.6 · 2026-12-29
+  - Zorluk: Orta
+  - Yer: `crates/mcp-office/src/`, `crates/core/src/`
+  - Bağımlı: T2.17, T2.29
+  - Not: Belge parça parça okunurken numaranın ortasından kesilmesi maskelemeyi atlatabiliyor; onayda adı benzer dosyalar ayırt edilemiyor; geri alma takılabiliyor.
+  - Bitti sayılır: Belge hangi konumdan okunursa okunsun kişisel veri maskesiz gitmiyor; diğer bulgular da testle kapatıldı.
+
 - [ ] **T2.20** — Faz 2 kapanışı: doğrulama, güvenlik gözden geçirmesi, belge güncellemesi
   - Yer: `docs/PLAN.md`, `AGENTS.md`, `docs/TASKS.md`
-  - Bağımlı: T2.1, T2.2, T2.3, T2.4, T2.5, T2.6, T2.7, T2.8, T2.9, T2.10, T2.11, T2.12, T2.13, T2.14, T2.15, T2.16, T2.17, T2.18, T2.19, T2.21, T2.22, T2.23, T2.24, T2.25, T2.26, T2.27, T2.28, T2.29
+  - Bağımlı: T2.1, T2.2, T2.3, T2.4, T2.5, T2.6, T2.7, T2.8, T2.9, T2.10, T2.11, T2.12, T2.13, T2.14, T2.15, T2.16, T2.17, T2.18, T2.19, T2.21, T2.22, T2.23, T2.24, T2.25, T2.26, T2.27, T2.28, T2.29, T2.30
   - Bitti sayılır: `PLAN.md` Faz 2 örnek görevi (ortalama hesapla, yeni sütuna yaz) maskeli veriyle uçtan uca gösterilmiş. CI yeşil; yeni ağ çağrısı, araç ve bağımlılıklar gözden geçirilmiş; faz tablosu güncel; Faz 3 görevleri gözden geçirilmiş; insan onayı verilmiş.
 
 ---
