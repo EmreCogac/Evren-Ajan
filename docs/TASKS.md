@@ -428,7 +428,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T2.13, T2.21, T2.24
   - Bitti sayılır: Okuma ve arama otomatik; kaydetme, değiştirme, silme onaylı ve yazılacak metin onayda tam gösteriliyor. TC kimlik no, IBAN ve API anahtarı (`evren_llm_` / `evren_plt_` öneki dahil) içeren kayıt reddediliyor. Araçlar yalnızca hafıza deposuna erişiyor. Arama Türkçe büyük/küçük harfi (İ/ı) doğru eşliyor. Denetim kaydında içerik yok; testli.
 
-- [~] **T2.26** — Resmi yazı için Word aracının eksikleri — Ajan: claude-code/sonnet-5.6 · 2026-12-25
+- [x] **T2.26** — Resmi yazı için Word aracının eksikleri — Ajan: claude-code/sonnet-5.6 · 2026-12-30 · c86d766
   - Yer: `crates/mcp-office/src/word/`
   - Bağımlı: T2.11
   - Not: T4.1–T4.4 yazılırken bulundu.
@@ -445,7 +445,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T2.15, T2.16, T2.17, T2.19, T2.22, T2.23, T2.24
   - Bitti sayılır: `PolicyConfig` ve kullanıcı ayarları başlangıçta bir kez okunuyor; maskeleme varsayılan açık, hafıza varsayılan kapalı ve durumları kullanıcıya gösteriliyor. Ofis, OCR ve hafıza araçları onayla çalışıyor; `/yeni` ve `/devam` maskeleme eşlemesini sıfırlıyor. `wiremock` testinde giden gövdede kişisel veri yok; testli.
 
-- [~] **T2.28** — Sıfırdan Excel / ODS dosyası oluşturma aracı — Ajan: claude-code/sonnet-5.6 · 2026-12-25
+- [x] **T2.28** — Sıfırdan Excel / ODS dosyası oluşturma aracı — Ajan: claude-code/sonnet-5.6 · 2026-12-30 · c86d766
   - Yer: `crates/mcp-office/src/`, `crates/core/src/mcp.rs`
   - Bağımlı: T2.16, T2.26
   - Not: T2.16 sırasında bulundu; Word yenilikleri (T2.26) de araç tanımlarına eklenecek.
@@ -766,17 +766,17 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T5.9
   - Bitti sayılır: Uyumsuz lisans ve bilinen açık CI'ı kırıyor.
 
-- [~] **T6.6** — GitHub Actions ile sürüm derleme — Ajan: claude-code/sonnet-5.6 · 2026-12-29
+- [x] **T6.6** — GitHub Actions ile sürüm derleme — Ajan: claude-code/sonnet-5.6 · 2026-12-30 · 9fe6f37
   - Yer: `.github/workflows/release.yml`
   - Bağımlı: T6.5
   - Bitti sayılır: Etiketle Windows ve Linux çıktıları üretiliyor; kamu derlemesi `open-providers` olmadan.
 
-- [~] **T6.7** — Windows MSI paketi — Ajan: claude-code/sonnet-5.6 · 2026-12-29
+- [x] **T6.7** — Windows MSI paketi — Ajan: claude-code/sonnet-5.6 · 2026-12-30 · 9fe6f37
   - Yer: `app/src-tauri/`
   - Bağımlı: T6.6
   - Bitti sayılır: Temiz Windows'ta kurulup kaldırılıyor; yönetici `policy.toml` dosyası korunuyor.
 
-- [~] **T6.8** — Pardus / Debian `.deb` paketi — Ajan: claude-code/sonnet-5.6 · 2026-12-29
+- [x] **T6.8** — Pardus / Debian `.deb` paketi — Ajan: claude-code/sonnet-5.6 · 2026-12-30 · 9fe6f37
   - Yer: `app/src-tauri/`
   - Bağımlı: T6.6
   - Bitti sayılır: Temiz Pardus'ta kurulup kaldırılıyor; anahtar zinciri çalışıyor.
@@ -818,7 +818,7 @@ Kullanıcı isteği (2026-12-25). Ekran görüntüsü modele **gönderilmez**; y
 
 ### Normal
 
-- [~] **T7.7** — Pardus / Linux için erişilebilirlik (AT-SPI) araştırması — Ajan: claude-code/sonnet-5.6 · 2026-12-29
+- [x] **T7.7** — Pardus / Linux için erişilebilirlik (AT-SPI) araştırması — Ajan: claude-code/sonnet-5.6 · 2026-12-30 · cb7311f
   - Yer: `docs/`
   - Bağımlı: T7.1
   - Bitti sayılır: X11 ve Wayland'da neyin mümkün olduğu denenerek yazılmış; önerilen yol ve riskler belli; kod `main`'e girmemiş.
