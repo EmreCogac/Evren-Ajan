@@ -25,17 +25,21 @@ fn ask(files: &mut Files, method: &str, name: &str, mut arguments: Value) -> (St
     let exists = files.0.contains_key("a.docx");
     let request = json!({ "jsonrpc": "2.0", "id": 1, "method": method,
         "params": { "name": name, "arguments": arguments, "exists": exists } });
-    let reply = Server::builtin()
-        .handle(request.to_string().as_bytes(), files)
-        .unwrap();
-    let reply: Value = serde_json::from_slice(&reply).unwrap();
-    (
-        reply["result"]["content"][0]["text"]
-            .as_str()
-            .unwrap()
-            .to_owned(),
-        reply["result"]["isError"].as_bool().unwrap(),
-    )
+    // The tests run side by side and share the few parser slots.
+    loop {
+        let reply = Server::builtin()
+            .handle(request.to_string().as_bytes(), files)
+            .unwrap();
+        let reply: Value = serde_json::from_slice(&reply).unwrap();
+        let text = reply["result"]["content"][0]["text"].as_str().unwrap();
+        if !text.contains("hâlâ işleniyor") {
+            return (
+                text.to_owned(),
+                reply["result"]["isError"].as_bool().unwrap(),
+            );
+        }
+        std::thread::yield_now();
+    }
 }
 
 fn run(files: &mut Files, name: &str, arguments: Value) -> String {
