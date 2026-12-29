@@ -20,6 +20,7 @@ use cap_fs_ext::{DirExt, FollowSymlinks, OpenOptionsExt as _, OpenOptionsFollowE
 use cap_std::fs::{Dir, MetadataExt, OpenOptions};
 
 use super::{DirEntry, EntryKind, FileAccess, PathError};
+use crate::retry;
 
 const FILE_ATTRIBUTE_DIRECTORY: u64 = 0x10;
 // Junctions and every other reparse point, whatever their tag.
@@ -148,8 +149,8 @@ impl Root {
         require_exact_name(&parent, last)?;
 
         options.follow(FollowSymlinks::No);
-        let file = parent
-            .open_with(last, &options)
+        // Refused before anything is read or written, so it can be asked again.
+        let file = retry::while_in_use(|| parent.open_with(last, &options))
             .map_err(|error| io_error(&error))?
             .into_std();
 
@@ -193,7 +194,7 @@ impl Root {
     pub(super) fn remove_file(&self, parents: &[&str], name: &str) -> Result<(), PathError> {
         let parent = self.walk(parents)?.ok_or(PathError::NotFound)?;
         require_exact_name(&parent, name)?;
-        parent.remove_file(name).map_err(|error| io_error(&error))
+        retry::while_in_use(|| parent.remove_file(name)).map_err(|error| io_error(&error))
     }
 
     pub(super) fn remove_dir(&self, parents: &[&str], name: &str) -> Result<(), PathError> {
