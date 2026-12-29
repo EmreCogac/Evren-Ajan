@@ -178,7 +178,8 @@ export function createWizard(
         status = { ...status, signedIn: true };
         if (!stale()) go("terms");
       })().catch((error) => {
-        if (!stale()) stop(problem(error));
+        // The clipboard can change between finding and saving.
+        if (!stale()) stop(code(error) === "not_found" ? text.notFound : problem(error));
       });
     };
 

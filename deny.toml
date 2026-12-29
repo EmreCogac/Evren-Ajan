@@ -44,6 +44,11 @@ exceptions = [
     { allow = ["MPL-2.0"], crate = "selectors" },
     # Reason: number formatting used by cssparser (tauri-utils chain).
     { allow = ["MPL-2.0"], crate = "dtoa-short" },
+    # BSL-1.0 is permissive. Each crate below is used unmodified, on Windows only.
+    # Reason: reading the key from the clipboard (arboard).
+    { allow = ["BSL-1.0"], crate = "clipboard-win" },
+    # Reason: error type of clipboard-win.
+    { allow = ["BSL-1.0"], crate = "error-code" },
 ]
 
 [licenses.private]

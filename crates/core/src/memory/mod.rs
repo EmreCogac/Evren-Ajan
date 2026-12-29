@@ -25,6 +25,7 @@
 //!
 //! `Debug` output and errors never carry record text, keys or paths.
 
+pub mod content;
 pub mod context;
 
 use std::{

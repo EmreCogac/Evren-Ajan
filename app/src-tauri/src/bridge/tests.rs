@@ -4,6 +4,9 @@ use serde_json::{Value, json};
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
+use evren_policy::config::SwitchState;
+use settings::Rules;
+
 use super::*;
 
 const KEY: &str = "evren_llm_test-key";
@@ -41,10 +44,10 @@ impl Keys for FakeKeys {
     }
 }
 
-struct Folder(PathBuf);
+pub(super) struct Folder(pub PathBuf);
 
 impl Folder {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         static NEXT: AtomicU32 = AtomicU32::new(0);
         let name = format!(
             "evren-app-test-{}-{}",
@@ -60,7 +63,7 @@ impl Folder {
         Self(PathBuf::from(temp).join(name))
     }
 
-    fn audit(&self) -> String {
+    pub(super) fn audit(&self) -> String {
         std::fs::read_to_string(self.0.join("audit.jsonl")).unwrap_or_default()
     }
 }
@@ -71,41 +74,83 @@ impl Drop for Folder {
     }
 }
 
-fn switch(explanation: &'static str) -> SwitchState {
+impl App {
+    pub(super) fn saved_key(&self) -> Option<String> {
+        lock(&self.keys.saved).clone()
+    }
+}
+
+fn switch(explanation: &'static str, choice: Option<bool>) -> SwitchState {
     SwitchState {
-        enabled: true,
+        enabled: choice.unwrap_or(true),
         locked: false,
         explanation,
     }
 }
 
-struct App {
-    bridge: Bridge,
+pub(super) struct App {
+    pub bridge: Bridge,
     keys: Arc<FakeKeys>,
-    folder: Folder,
+    pub folder: Folder,
+    /// Every address handed to the browser.
+    pub opened: Arc<Mutex<Vec<String>>>,
+    /// What the fake clipboard holds, and how often it was read.
+    pub clipboard: Arc<Mutex<Option<String>>>,
+    pub clipboard_reads: Arc<AtomicU32>,
+}
+
+fn host(opened: &Arc<Mutex<Vec<String>>>) -> Host {
+    let opened = Arc::clone(opened);
+    Host {
+        clipboard: Arc::new(|| None),
+        home: None,
+        vault: Arc::new(|| Err(KeyStoreError::Failed)),
+        open: Arc::new(move |address| {
+            lock(&opened).push(address.to_owned());
+            Ok(())
+        }),
+    }
 }
 
 /// A signed-in bridge that can only reach the mock gateway.
-fn app(server: &MockServer) -> App {
+pub(super) fn app(server: &MockServer) -> App {
     let keys = Arc::new(FakeKeys::default());
     *lock(&keys.saved) = Some(KEY.to_owned());
     let folder = Folder::new();
     let url = format!("{}/v1", server.uri());
+    let opened = Arc::default();
+    let clipboard: Arc<Mutex<Option<String>>> = Arc::default();
+    let clipboard_reads: Arc<AtomicU32> = Arc::default();
+    let mut host = host(&opened);
+    let (content, reads) = (Arc::clone(&clipboard), Arc::clone(&clipboard_reads));
+    host.clipboard = Arc::new(move || {
+        reads.fetch_add(1, Ordering::Relaxed);
+        lock(&content).clone().map(Zeroizing::new)
+    });
     let bridge = Bridge {
+        host,
         keys: Arc::clone(&keys) as Arc<dyn Keys>,
         connect: Arc::new(move |key| {
             Ok(EvrenClient::for_loopback(&url, key).expect("loopback mock"))
         }),
         policy_problem: None,
-        masking: switch("maske"),
-        memory: switch("hafıza"),
+        rules: Rules {
+            masking: Arc::new(|choice| switch("maske", choice)),
+            memory: Arc::new(|choice| switch("hafıza", choice)),
+        },
+        choices: Mutex::new(UserSettings::default()),
         data_dir: Some(folder.0.clone()),
+        folders: Default::default(),
+        previewed: Mutex::new(None),
         shown: Mutex::new(None),
     };
     App {
         bridge,
         keys,
         folder,
+        opened,
+        clipboard,
+        clipboard_reads,
     }
 }
 
@@ -151,7 +196,7 @@ async fn accepts(server: &MockServer) -> usize {
         .count()
 }
 
-fn json_of(value: impl Serialize) -> Value {
+pub(super) fn json_of(value: impl Serialize) -> Value {
     serde_json::to_value(value).unwrap()
 }
 
@@ -187,6 +232,7 @@ async fn the_policy_and_the_saved_choices_decide_the_switches() {
     let bridge = Bridge::new(
         Arc::new(FakeKeys::default()),
         Arc::new(EvrenClient::new),
+        host(&Arc::default()),
         &policy,
         settings,
         None,
@@ -474,4 +520,67 @@ async fn an_unconfirmed_acceptance_is_an_error_on_record() {
         "unexpected"
     );
     assert!(app.folder.audit().contains("\"failed\""));
+}
+
+#[tokio::test]
+async fn a_choice_is_saved_shown_and_audited() {
+    let server = MockServer::start().await;
+    let app = app(&server);
+    let status = app.bridge.settings_set(Some(false), None).await.unwrap();
+    assert!(!status.masking.enabled && status.memory.enabled);
+    let status = app.bridge.settings_set(None, Some(false)).await.unwrap();
+    assert!(!status.masking.enabled && !status.memory.enabled);
+    assert!(!app.bridge.status().await.unwrap().masking.enabled);
+    assert_eq!(
+        UserSettings::load(&app.folder.0),
+        UserSettings {
+            masking: Some(false),
+            memory: Some(false),
+            ..UserSettings::default()
+        }
+    );
+    let audit = app.folder.audit();
+    assert_eq!(audit.matches("set_masking").count(), 2);
+    assert_eq!(audit.matches("set_memory").count(), 2);
+
+    // Nothing to change writes nothing.
+    app.bridge.settings_set(None, None).await.unwrap();
+    assert_eq!(app.folder.audit(), audit);
+    assert!(server.received_requests().await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_locked_switch_refuses_the_whole_change() {
+    let server = MockServer::start().await;
+    let mut app = app(&server);
+    app.bridge.rules.memory = Arc::new(|_| SwitchState {
+        enabled: false,
+        locked: true,
+        explanation: "kilitli",
+    });
+    for memory in [true, false] {
+        let error = app
+            .bridge
+            .settings_set(Some(false), Some(memory))
+            .await
+            .unwrap_err();
+        assert_eq!((error.code, error.message.as_str()), ("locked", "kilitli"));
+    }
+    assert_eq!(UserSettings::load(&app.folder.0), UserSettings::default());
+    assert_eq!(app.folder.audit(), "");
+}
+
+#[tokio::test]
+async fn a_change_that_cannot_be_recorded_is_not_made() {
+    let server = MockServer::start().await;
+    let app = app(&server);
+    std::fs::create_dir_all(app.folder.0.join("audit.jsonl")).unwrap();
+    let error = app
+        .bridge
+        .settings_set(Some(false), None)
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, "unexpected");
+    assert_eq!(UserSettings::load(&app.folder.0), UserSettings::default());
+    assert!(app.bridge.status().await.unwrap().masking.enabled);
 }
