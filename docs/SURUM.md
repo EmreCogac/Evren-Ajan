@@ -52,7 +52,9 @@ gösterir.
 
 ### 2. Dosya gerçekten bu projenin derlemesi mi?
 
-[GitHub CLI](https://cli.github.com) (`gh`) gerekir; GitHub hesabı gerekmez. Dosyayı ve
+[GitHub CLI](https://cli.github.com) (`gh`) gerekir; GitHub hesabı gerekmez. Güncel sürümü o
+adresten kur: Debian ve Pardus depolarındaki `gh` eski olduğu için bu komutu tanımayabilir.
+Dosyayı ve
 `..._provenance.sigstore.json` dosyasını aynı klasöre indir. Sürüm numarasını (`1.2.3`) kendi
 indirdiğin sürümle değiştirip tek satır olarak çalıştır:
 

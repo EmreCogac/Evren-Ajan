@@ -7,8 +7,6 @@ on:
   push:
     tags:
       - "v*"
-    branches:
-      - task/T6.9-provenance # temporary, removed before merge
   workflow_dispatch:
 
 permissions:
@@ -505,6 +503,23 @@ jobs:
         with:
           name: provenance
           path: dist
+
+      # The command docs/SURUM.md gives to users. A file it rejects gets no draft.
+      - name: Verify the signature of every file
+        working-directory: dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.ref_name }}
+          VERSION: ${{ needs.check.outputs.version }}
+        run: |
+          bundle="evren-ajan_${VERSION}_provenance.sigstore.json"
+          for file in *; do
+            [[ $file == "$bundle" ]] && continue
+            gh attestation verify "$file" --bundle "$bundle" \
+              --repo "$GITHUB_REPOSITORY" \
+              --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" \
+              --source-ref "refs/tags/$RELEASE_TAG"
+          done
 
       - name: Create the draft release
         env:
