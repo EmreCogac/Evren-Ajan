@@ -740,7 +740,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T6.7
   - Bitti sayılır: MSI ve `policy.toml` dağıtımı adım adım; bir Windows alan ortamında denenmiş veya denenmediği açıkça yazılmış.
 
-- [ ] **T6.4** — SignPath Foundation başvuru hazırlığı
+- [~] **T6.4** — SignPath Foundation başvuru hazırlığı — Ajan: claude-code/haiku-5.5 · 2026-12-29
   - Yer: `docs/SIGNPATH.md`
   - Bağımlı: T5.9
   - Bitti sayılır: Başvuru metni ve gereken koşullar listelenmiş; başvuruyu kullanıcı kendisi gönderiyor.
