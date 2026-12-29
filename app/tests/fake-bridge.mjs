@@ -9,7 +9,18 @@ export function fakeBridge(state = {}) {
     masking: { enabled: true, locked: false, explanation: "Maskeleme açık." },
     policyProblem: null,
     remaining: 1234,
+    folder: null,
+    picked: { name: "Belgeler", display: "Belgelerim/Belgeler" },
+    undoable: null,
+    saved: [],
     models: [{ id: "m" }],
+    records: [],
+    skills: [],
+    problems: [],
+    preview: null,
+    clipboard: false,
+    hidden: [],
+    notHiddenAlone: [],
     ...state,
   };
   const calls = [];
@@ -40,7 +51,71 @@ export function fakeBridge(state = {}) {
     models: () => run("models", [], () => fake.models),
     quota: () => run("quota", [], () => ({ remainingTokens: fake.remaining })),
     portalAddress: null,
-    setMemory: (enabled) => run("setMemory", [enabled], () => void (fake.memory = { ...fake.memory, enabled })),
+    keyDelete: () => run("keyDelete", [], () => void (fake.signedIn = false)),
+    settingsSet: (changes) =>
+      run("settingsSet", [changes], () => {
+        if (changes.masking !== undefined) fake.masking = { ...fake.masking, enabled: changes.masking };
+        if (changes.memory !== undefined) fake.memory = { ...fake.memory, enabled: changes.memory };
+        return {
+          signedIn: fake.signedIn,
+          mode: "secure",
+          masking: fake.masking,
+          memory: fake.memory,
+          policyProblem: fake.policyProblem,
+        };
+      }),
+    portalOpen: () => run("portalOpen", []),
+    clipboardKeyFind: () => run("clipboardKeyFind", [], () => ({ found: fake.clipboard })),
+    clipboardKeySave: () => run("clipboardKeySave", [], () => void (fake.signedIn = true)),
+    memoryList: () => run("memoryList", [], () => fake.records.map((record) => ({ ...record }))),
+    memoryReplace: (id, text) =>
+      run("memoryReplace", [id, text], () => void (fake.records = fake.records.map((r) => (r.id === id ? { ...r, text } : r)))),
+    memoryDelete: (id) => run("memoryDelete", [id], () => void (fake.records = fake.records.filter((r) => r.id !== id))),
+    memoryClear: () => run("memoryClear", [], () => void (fake.records = [])),
+    skills: () => run("skills", [], () => ({ skills: fake.skills, problems: fake.problems })),
+    skillPick: () => run("skillPick", [], () => fake.preview),
+    skillAdd: (name) =>
+      run("skillAdd", [name], () => {
+        const { description, ignoredFields } = fake.preview;
+        fake.skills = [...fake.skills, { name, description, source: "user", ignoredFields }];
+      }),
+    skillRemove: (name) => run("skillRemove", [name], () => void (fake.skills = fake.skills.filter((s) => s.name !== name))),
+    hideList: () => run("hideList", [], () => ({ entries: [...fake.hidden], active: fake.masking.enabled })),
+    hideAdd: (entry) =>
+      run("hideAdd", [entry], () => {
+        if (!fake.hidden.includes(entry)) fake.hidden.push(entry);
+        return { notHiddenAlone: fake.notHiddenAlone };
+      }),
+    hideRemove: (entry) => run("hideRemove", [entry], () => void (fake.hidden = fake.hidden.filter((e) => e !== entry))),
   };
-  return { bridge, calls, fail, fake, called: (name) => calls.filter(([called]) => called === name) };
+  // Chat part. A send stays open until the test ends it.
+  const sends = [];
+  let dropListener = () => {};
+  Object.assign(bridge, {
+    folder: () => run("folder", [], () => fake.folder),
+    folderPick: () => run("folderPick", [], () => (fake.folder = fake.picked)),
+    drops: (listener) => run("drops", [], () => void (dropListener = listener)),
+    dropAccept: () => run("dropAccept", [], () => (fake.folder = fake.picked)),
+    chatSend: (text, listener) => {
+      calls.push(["chatSend", text]);
+      if (fail.chatSend) return Promise.reject({ code: fail.chatSend, message: "ham ayrıntı" });
+      return new Promise((resolve, reject) => sends.push({ text, send: listener, resolve, reject }));
+    },
+    chatStop: () => run("chatStop", []),
+    approvalAnswer: (id, allow) => run("approvalAnswer", [id, allow]),
+    undoPeek: () => run("undoPeek", [], () => (fake.undoable ? { target: fake.undoable } : null)),
+    undo: () =>
+      run("undo", [], () => {
+        const target = fake.undoable;
+        fake.undoable = null;
+        return { target };
+      }),
+    chatKeep: () => run("chatKeep", []),
+    chatContinue: () => run("chatContinue", [], () => fake.saved),
+    chatForget: () => run("chatForget", []),
+    linkOpen: (url) => run("linkOpen", [url]),
+  });
+
+  const drop = (value) => dropListener(value);
+  return { bridge, sends, drop, calls, fail, fake, called: (name) => calls.filter(([called]) => called === name) };
 }

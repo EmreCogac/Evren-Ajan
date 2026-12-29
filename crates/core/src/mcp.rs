@@ -114,9 +114,7 @@ fn connect(
     // The fixed listing of the built-in server reads no file, so it takes none
     // of the few slots that parsers share: a busy program can still start.
     let ask = |method: &str, params: Value| {
-        (link.transport)(&request(method, params), &mut NoFiles)
-            .ok_or(BAD_REPLY)
-            .and_then(|reply| result_of(&reply))
+        link.ask_light(method, params)
             .map_err(|_| McpError::Handshake)
     };
     ask(
@@ -159,17 +157,40 @@ struct Link {
 }
 
 impl Link {
-    /// Sends one request and returns its `result`. Blocks for at most the
-    /// timeout; a panic or a hang in the server ends here.
+    /// Sends one request that may read files, and returns its `result`.
     fn ask(
         &self,
         method: &str,
         params: Value,
+        files: Box<dyn OfficeFiles + Send>,
+    ) -> Result<Value, &'static str> {
+        self.exchange(method, params, files, false)
+    }
+
+    /// Sends one request that reads no file: the handshake and the approval
+    /// summary. It gets no file access and runs in its own slots, so it never
+    /// waits for the document parsers.
+    fn ask_light(&self, method: &str, params: Value) -> Result<Value, &'static str> {
+        self.exchange(method, params, Box::new(NoFiles), true)
+    }
+
+    /// Blocks for at most the timeout; a panic or a hang in the server ends here.
+    fn exchange(
+        &self,
+        method: &str,
+        params: Value,
         mut files: Box<dyn OfficeFiles + Send>,
+        light: bool,
     ) -> Result<Value, &'static str> {
         let request = request(method, params);
         let transport = Arc::clone(&self.transport);
-        let reply = limits::run_bounded(self.timeout, move || transport(&request, files.as_mut()))
+        let work = move || transport(&request, files.as_mut());
+        let run = if light {
+            limits::run_light(self.timeout, work)
+        } else {
+            limits::run_bounded(self.timeout, work)
+        };
+        let reply = run
             .map_err(|error| match error {
                 RunError::TimedOut => TOO_SLOW,
                 RunError::Busy => BUSY,
@@ -444,7 +465,7 @@ impl Tool for OfficeProxy {
             "exists": content.is_some(),
         });
         let (summary, is_error) = link
-            .ask("evren/summary", params, Box::new(NoFiles))
+            .ask_light("evren/summary", params)
             .and_then(|result| tool_text(&result))
             .map_err(ToolError::Failed)?;
         if is_error {

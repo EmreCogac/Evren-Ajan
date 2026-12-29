@@ -39,8 +39,10 @@ test("no visible text is written outside the text table", () => {
     .filter((path) => path.endsWith(".ts") && !relative(src, path).startsWith("i18n"));
   assert.ok(files.length >= 6);
   for (const path of files) {
-    // "Enter" is the name of a keyboard key in an event, never shown.
-    const found = literals(readFileSync(path, "utf8")).filter((literal) => literal !== "Enter" && looksVisible(literal));
+    // "Enter" and "Escape" are names of keyboard keys in an event, never shown.
+    const found = literals(readFileSync(path, "utf8")).filter(
+      (literal) => literal !== "Enter" && literal !== "Escape" && looksVisible(literal),
+    );
     assert.deepEqual(found, [], relative(src, path));
   }
 });
@@ -49,7 +51,7 @@ test("everything the screens show comes from the text table", async () => {
   // Words the core sends are its own: the explanations, the terms and the version.
   const fromCore = ["Maskeleme açık.", "Hafıza kapalı.", "Madde 1\nMadde 2"];
   const known = new Set([...texts(tr), ...fromCore, tr.start.ready("1.2.3"), tr.status.remaining(1234)]);
-  for (let total = 4; total <= 6; total++) for (let i = 1; i <= total; i++) known.add(tr.wizard.progress(i, total));
+  for (let i = 1; i <= 6; i++) known.add(tr.wizard.progress(i, 6));
   const check = (app) => {
     for (const node of app.root.all()) {
       if (node.nodeType === 3) assert.ok(known.has(node.data), node.data);
@@ -87,7 +89,8 @@ test("the welcome and about views say the app is unofficial", async () => {
 test("no text claims to be official", () => {
   for (const text of texts(tr)) {
     for (const sentence of text.split(/(?<=[.!?;])\s+/)) {
-      const rest = sentence.replace(/gayriresmi\p{L}*/giu, "");
+      // "Resmileşme" is becoming official, which says it is not yet.
+      const rest = sentence.replace(/gayriresmi\p{L}*|resmileş\p{L}*/giu, "");
       if (/resm[iî]/i.test(rest)) assert.match(rest, /değil/, sentence);
     }
   }

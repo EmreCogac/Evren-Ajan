@@ -14,6 +14,8 @@ export type ConnectionActions = {
   onChangeKey?: () => void;
   onReadTerms?: () => void;
   onBack?: () => void;
+  /** For use inside another screen: its own heading instead of the page title. */
+  inline?: { title: string };
 };
 
 function errorCode(error: unknown): ErrorCode {
@@ -41,7 +43,9 @@ function nextStep(code: ErrorCode, actions: ConnectionActions): [string, () => v
 
 /** The screen for a failed network or key command. */
 export function connectionError(doc: Document, error: unknown, actions: ConnectionActions): Node[] {
-  const heading = el(doc, "h1", {}, tr.connection.title);
+  const heading = actions.inline
+    ? el(doc, "h2", {}, actions.inline.title)
+    : el(doc, "h1", {}, tr.connection.title);
   const body = el(doc, "div");
   const progress = el(doc, "p", { role: "status" });
   const next = el(doc, "span");
@@ -49,9 +53,9 @@ export function connectionError(doc: Document, error: unknown, actions: Connecti
   const show = (problem: unknown) => {
     const code = errorCode(problem);
     body.replaceChildren(notice(doc, tr.connection.messages[code], "error"));
-    // The policy message names what the administrator's settings got wrong.
+    // These messages say what exactly was wrong, for example in the administrator's settings.
     const detail = (problem as Partial<CommandError> | null)?.message;
-    if (code === "policy" && detail) body.appendChild(el(doc, "p", { class: "hint" }, detail));
+    if ((code === "policy" || code === "refused") && detail) body.appendChild(el(doc, "p", { class: "hint" }, detail));
     const step = nextStep(code, actions);
     next.replaceChildren(...(step ? [button(doc, step[0], step[1])] : []));
   };
