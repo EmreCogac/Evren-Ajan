@@ -60,8 +60,8 @@ pub fn system_desktop() -> Box<dyn Desktop> {
     }
     #[cfg(not(windows))]
     {
-        struct None_;
-        impl Desktop for None_ {
+        struct NoDesktop;
+        impl Desktop for NoDesktop {
             fn windows(&self) -> Vec<Window> {
                 Vec::new()
             }
@@ -69,7 +69,7 @@ pub fn system_desktop() -> Box<dyn Desktop> {
                 None
             }
         }
-        Box::new(None_)
+        Box::new(NoDesktop)
     }
 }
 

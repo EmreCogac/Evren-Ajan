@@ -25,7 +25,6 @@ const LIMITS: Limits = Limits {
     timeout: Duration::from_secs(10),
     max_answer: 512 * 1024,
 };
-const MAX_REQUEST_BYTES: u64 = 4096;
 
 /// Set by [`helper_main`]. A program that does not call it would not act as the
 /// child when started again (a desktop app would open a second window), so it
@@ -122,6 +121,7 @@ fn serve() -> i32 {
     /// The walk stops here, so that a partial answer arrives before the parent
     /// gives up.
     const WALK_TIME: Duration = Duration::from_secs(7);
+    const MAX_REQUEST_BYTES: u64 = 4096;
 
     let deadline = Instant::now() + WALK_TIME;
     // The parent kills a child that hangs; this covers a parent that is gone.

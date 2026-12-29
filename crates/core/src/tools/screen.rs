@@ -58,7 +58,7 @@ fn window_argument(arguments: &Value) -> Result<Option<i64>, ToolError> {
 /// Text from a window on one line, without what a screen does not show, so
 /// that it cannot pass for anything this program wrote around it.
 fn one_line(text: &str) -> String {
-    text.split(|c: char| matches!(c, '\n' | '\r' | '\u{2028}' | '\u{2029}'))
+    text.split(['\n', '\r', '\u{2028}', '\u{2029}'])
         .map(str::trim)
         .filter(|line| !line.is_empty())
         .collect::<Vec<_>>()
