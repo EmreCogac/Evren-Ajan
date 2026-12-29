@@ -13,6 +13,8 @@ export type ConnectionActions = {
   retry: () => Promise<unknown>;
   onChangeKey?: () => void;
   onReadTerms?: () => void;
+  /** Lets the user enter the proxy's password; `retry` tries again. */
+  onProxy?: (retry: () => void) => void;
   onBack?: () => void;
   /** For use inside another screen: its own heading instead of the page title. */
   inline?: { title: string };
@@ -24,9 +26,11 @@ function errorCode(error: unknown): ErrorCode {
 }
 
 /** The next step besides trying again, if there is one for this problem. */
-function nextStep(code: ErrorCode, actions: ConnectionActions): [string, () => void] | null {
-  const { onChangeKey, onReadTerms } = actions;
+function nextStep(code: ErrorCode, actions: ConnectionActions, retry: () => void): [string, () => void] | null {
+  const { onChangeKey, onReadTerms, onProxy } = actions;
   switch (code) {
+    case "proxy_auth":
+      return onProxy ? [tr.proxy.open, () => onProxy(retry)] : null;
     case "not_signed_in":
       return onChangeKey ? [tr.connection.addKey, onChangeKey] : null;
     case "offline":
@@ -56,7 +60,7 @@ export function connectionError(doc: Document, error: unknown, actions: Connecti
     // These messages say what exactly was wrong, for example in the administrator's settings.
     const detail = (problem as Partial<CommandError> | null)?.message;
     if ((code === "policy" || code === "refused") && detail) body.appendChild(el(doc, "p", { class: "hint" }, detail));
-    const step = nextStep(code, actions);
+    const step = nextStep(code, actions, () => retry.click());
     next.replaceChildren(...(step ? [button(doc, step[0], step[1])] : []));
   };
   show(error);

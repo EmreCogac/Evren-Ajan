@@ -36,7 +36,7 @@ pub fn user_message(error: &EvrenError) -> &'static str {
             "EVREN'e erişilemiyor. Anahtarını kontrol et veya bağlantıyı test et. Sorun sürerse BT birimine veya amirine bildir."
         }
         EvrenError::ProxyAuthRequired => {
-            "Vekil sunucu (proxy) kullanıcı adı ve parola istiyor. Proxy kullanıcı adını ve parolasını gir veya BT birimine sor."
+            "Vekil sunucu (proxy) kullanıcı adı ve parola istiyor. Uygulamada bu ekrandaki düğmeyle, komut satırında \"evren-ajan proxy\" ile girebilirsin; bilgileri BT birimi verir."
         }
         EvrenError::Policy(problem) => match problem {
             AdminPolicyError::Unreadable => {

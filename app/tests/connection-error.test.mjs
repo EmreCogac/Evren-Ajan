@@ -10,7 +10,7 @@ function show(error, actions = {}) {
   const doc = fakeDocument();
   const root = doc.createElement("main");
   root.replaceChildren(
-    ...connectionError(doc, error, { retry: async () => {}, onChangeKey() {}, onReadTerms() {}, ...actions }),
+    ...connectionError(doc, error, { retry: async () => {}, onChangeKey() {}, onReadTerms() {}, onProxy() {}, ...actions }),
   );
   const buttons = () => root.find("button").map((b) => b.textContent);
   const retry = () => root.find("button")[0];
@@ -27,7 +27,7 @@ const nextSteps = {
   terms_required: connection.readTerms,
   no_credit: null,
   busy: null,
-  proxy_auth: null,
+  proxy_auth: tr.proxy.open,
   policy: null,
   no_folder: null,
   busy_chat: null,

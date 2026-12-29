@@ -5,7 +5,10 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use evren_client::auth::ApiKey;
-use evren_client::keystore::{HistoryKey, HistoryKeyStore, KeyStore, KeyStoreError};
+use evren_client::keystore::{
+    HistoryKey, HistoryKeyStore, KeyStore, KeyStoreError, ProxyCredentialStore, ProxyStoreError,
+    needs_proxy_credentials,
+};
 use evren_core::history::KeyVault;
 use zeroize::Zeroizing;
 
@@ -30,6 +33,35 @@ impl Keys for NativeKeys {
 
     fn delete(&self) -> Result<(), KeyStoreError> {
         KeyStore::native()?.delete()
+    }
+}
+
+/// The saved proxy user name and password, or a fake in tests.
+pub trait Proxy: Send + Sync {
+    /// Whether this computer has a proxy that takes them.
+    fn needed(&self) -> bool;
+    fn is_saved(&self) -> Result<bool, ProxyStoreError>;
+    fn save(&self, username: &str, password: &str) -> Result<(), ProxyStoreError>;
+    fn delete(&self) -> Result<(), ProxyStoreError>;
+}
+
+struct NativeProxy;
+
+impl Proxy for NativeProxy {
+    fn needed(&self) -> bool {
+        needs_proxy_credentials()
+    }
+
+    fn is_saved(&self) -> Result<bool, ProxyStoreError> {
+        ProxyCredentialStore::native()?.is_saved()
+    }
+
+    fn save(&self, username: &str, password: &str) -> Result<(), ProxyStoreError> {
+        ProxyCredentialStore::native()?.save(username, password)
+    }
+
+    fn delete(&self) -> Result<(), ProxyStoreError> {
+        ProxyCredentialStore::native()?.delete()
     }
 }
 
@@ -61,6 +93,7 @@ impl KeyVault for LazyVault {
 
 pub(super) struct Host {
     pub vault: Arc<OpenVault>,
+    pub proxy: Arc<dyn Proxy>,
     pub open: Arc<OpenAddress>,
     pub clipboard: Arc<ReadClipboard>,
     /// The user's profile folder, which is too wide to work in.
@@ -71,6 +104,7 @@ impl Host {
     pub(super) fn native() -> Self {
         Self {
             home: std::env::home_dir(),
+            proxy: Arc::new(NativeProxy),
             vault: Arc::new(|| Ok(Box::new(HistoryKeyStore::native()?) as Box<dyn KeyVault>)),
             open: Arc::new(|address| open::that_detached(address)),
             clipboard: Arc::new(|| {

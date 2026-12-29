@@ -10,7 +10,7 @@ const CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self'; \
                    connect-src ipc: http://ipc.localhost; base-uri 'none'; \
                    form-action 'none'; frame-ancestors 'none'";
 
-const COMMANDS: [&str; 38] = [
+const COMMANDS: [&str; 41] = [
     "app_info",
     "status",
     "settings_set",
@@ -49,6 +49,9 @@ const COMMANDS: [&str; 38] = [
     "hide_list",
     "hide_add",
     "hide_remove",
+    "proxy_status",
+    "proxy_save",
+    "proxy_delete",
 ];
 
 fn read(path: &str) -> String {
@@ -235,6 +238,9 @@ fn no_command_takes_a_path_or_a_host() {
                 "allow: bool",
                 // A word the user wants hidden from the model.
                 "entry: String",
+                // The proxy's, which only travel inwards.
+                "username: String",
+                "password: String",
             ];
             let handles = [
                 "window: WebviewWindow",
