@@ -30,8 +30,7 @@ screen_programs = ["C:\\Program Files\\KurumUygulamasi\\uygulama.exe"]
 # Kurumsal ağ ayarları.
 [network]
 # Vekil sunucu: yalnızca http://host[:port] veya https://host[:port].
-# Kullanıcı adı, parola, yol, sorgu ve parça yazılmaz; kullanıcı adı ve parola
-# isteyen vekil için T3.22'ye bakılır.
+# Kullanıcı adı, parola, yol, sorgu ve parça yazılmaz.
 proxy = "http://proxy.kurum.local:3128"
 
 # Ek kök sertifika dosyası (PEM). Yalnızca yönetici klasörünün içinde olabilir.

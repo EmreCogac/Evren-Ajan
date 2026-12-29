@@ -119,13 +119,15 @@ Betiği etki alanı denetleyicisinin SYSVOL betik klasörüne koyun, örneğin
 @echo off
 setlocal
 if not exist "C:\ProgramData\evren-ajan" mkdir "C:\ProgramData\evren-ajan"
-icacls "C:\ProgramData\evren-ajan" /inheritance:r
 icacls "C:\ProgramData\evren-ajan" /setowner "*S-1-5-32-544"
+icacls "C:\ProgramData\evren-ajan" /reset
 icacls "C:\ProgramData\evren-ajan" /grant:r "*S-1-5-32-544:(OI)(CI)(F)" "*S-1-5-18:(OI)(CI)(F)" "*S-1-5-32-545:(OI)(CI)(RX)"
+icacls "C:\ProgramData\evren-ajan" /inheritance:r
 if exist "C:\ProgramData\evren-ajan\policy.toml" (
-  icacls "C:\ProgramData\evren-ajan\policy.toml" /inheritance:r
   icacls "C:\ProgramData\evren-ajan\policy.toml" /setowner "*S-1-5-32-544"
+  icacls "C:\ProgramData\evren-ajan\policy.toml" /reset
   icacls "C:\ProgramData\evren-ajan\policy.toml" /grant:r "*S-1-5-32-544:(F)" "*S-1-5-18:(F)" "*S-1-5-32-545:(RX)"
+  icacls "C:\ProgramData\evren-ajan\policy.toml" /inheritance:r
 )
 endlocal
 ```

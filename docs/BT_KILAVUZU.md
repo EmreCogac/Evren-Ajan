@@ -157,20 +157,24 @@ koyduğu kanıtlanırsa** kullanır. Yolun her seviyesi ve dosya şu kuralları 
   doğrudan `ProgramData` altına öğe eklemesine izin veren stok girdi sorun değildir, çünkü
   `evren-ajan` klasörünü silemez veya değiştiremezler.
 
-Yönetici Komut İstemi'nde (yükseltilmiş) klasörü oluşturup izinleri sabitleyin; SID yazmak dil
-bağımsızdır:
+Yönetici olarak açılmış PowerShell'de klasörü oluşturup izinleri sabitleyin, sonra hazırladığınız
+dosyayı kopyalayın; SID yazmak dil bağımsızdır:
 
 ```powershell
 New-Item -ItemType Directory -Force -Path "C:\ProgramData\evren-ajan" | Out-Null
-icacls "C:\ProgramData\evren-ajan" /inheritance:r
 icacls "C:\ProgramData\evren-ajan" /setowner "*S-1-5-32-544"
+icacls "C:\ProgramData\evren-ajan" /reset
 icacls "C:\ProgramData\evren-ajan" /grant:r "*S-1-5-32-544:(OI)(CI)(F)" "*S-1-5-18:(OI)(CI)(F)" "*S-1-5-32-545:(OI)(CI)(RX)"
-icacls "C:\ProgramData\evren-ajan\policy.toml" /inheritance:r
+icacls "C:\ProgramData\evren-ajan" /inheritance:r
+Copy-Item .\policy.toml "C:\ProgramData\evren-ajan\policy.toml"
 icacls "C:\ProgramData\evren-ajan\policy.toml" /setowner "*S-1-5-32-544"
+icacls "C:\ProgramData\evren-ajan\policy.toml" /reset
 icacls "C:\ProgramData\evren-ajan\policy.toml" /grant:r "*S-1-5-32-544:(F)" "*S-1-5-18:(F)" "*S-1-5-32-545:(RX)"
+icacls "C:\ProgramData\evren-ajan\policy.toml" /inheritance:r
 ```
 
-Burada `S-1-5-32-544` Administrators, `S-1-5-18` SYSTEM, `S-1-5-32-545` Users'tır; Users yalnızca
+`/reset` satırı, klasörü sizden önce bir kullanıcı oluşturduysa onun kendine verdiği izinleri siler;
+atlamayın. Burada `S-1-5-32-544` Administrators, `S-1-5-18` SYSTEM, `S-1-5-32-545` Users'tır; Users yalnızca
 okuyabilir. `ca_file` kullanacaksanız aynı klasördeki sertifika dosyasına da aynı izinleri verin.
 Klasörü `C:\` dışında bir yere veya ağ sürücüsüne koymayın; program yalnızca bu sabit yolu okur.
 
@@ -345,12 +349,12 @@ Bu klasörde/sunlarda tutulanlar:
 - `screen_programs.toml`: kullanıcının ekran yardımcısı için seçtiği programlar (en fazla 50).
 - `audit.jsonl`: **denetim kaydı** (aşağıda).
 - `history/`: kaydedilen sohbetler (`session-<kimlik>.evh`, şifreli) ve sırrı olmayan
-  `.key-id` dosyası. Komut satırı aracında `/kaydet` ile kullanıcı açıkça kaydederse yazılır.
+  `.key-id` dosyası. Yalnızca kullanıcı sohbeti saklamayı açıkça seçerse yazılır.
 - `memory/`: kalıcı hafıza kayıtları (`memory.evm`, şifreli), sırrı olmayan `.memory-key-id` ve
   kilit dosyası `lock` (`.lock`).
 - `skills/`: kullanıcının eklediği hazır işler (`<ad>/SKILL.md`).
 
-Dosyalar düz metin değildir; hafıza ve sohbet dosyaları XChaCha20-Poly1305 ile şifrelenir, şifreleme
+Hafıza ve sohbet dosyaları düz metin değildir; XChaCha20-Poly1305 ile şifrelenir, şifreleme
 anahtarları dosyada değil işletim sisteminin kimlik bilgisi kasasındadır. Kullanıcı klasörü dışına
 çıkılmaz; çalışma klasörü bu kayıt klasörünü içeriyorsa program onu çalışma klasörü olarak kabul
 etmez.
