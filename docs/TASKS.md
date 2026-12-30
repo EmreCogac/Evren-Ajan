@@ -682,7 +682,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
 
 ### Kolay
 
-- [~] **T5.1** — Açık Moda geçiş uyarı metni — Ajan: opencode/glm-5.3 · 2026-12-30
+- [~] **T5.1** — Açık Moda geçiş uyarı metni — Ajan: claude-code/haiku-5.5 · 2026-12-30
   - Yer: `app/src/i18n/tr`
   - Bağımlı: T4.12
   - Bitti sayılır: "Verileriniz yurt dışındaki sunuculara gidebilir." cümlesi aynen yer alıyor.
