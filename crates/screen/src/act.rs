@@ -145,7 +145,7 @@ impl ActError {
                 "Pencere, öğenin tek olduğunu kesin görebilmek için fazla büyük. Hiçbir şey yapılmadı."
             }
             Self::Stopped => {
-                "Fare hareket ettiği, Esc'e basıldığı ya da işlem durdurulduğu için hiçbir şey yapılmadı."
+                "Fare hareket ettiği, Boşluk ya da Enter tuşu basılı kaldığı, Esc'e basıldığı ya da işlem durdurulduğu için hiçbir şey yapılmadı."
             }
             Self::Failed => "Pencereye ulaşılamadı. Hiçbir şey yapılmadı.",
             Self::Unclear => {
@@ -288,21 +288,23 @@ pub(crate) enum Rest {
 
 /// One look, `elapsed` after the wait began. `still` is where the pointer came
 /// to be and when; the first look sets it. `now` is `None` if the pointer
-/// cannot be read.
+/// cannot be read. `held` is whether Space or Enter is down: it would repeat
+/// into the window the action brings to the front.
 #[cfg_attr(not(windows), allow(dead_code))]
 pub(crate) fn rest(
     still: &mut Option<((i32, i32), Duration)>,
     now: Option<(i32, i32)>,
     escape: bool,
+    held: bool,
     elapsed: Duration,
 ) -> Rest {
     let Some(now) = now.filter(|_| !escape) else {
         return Rest::Stop;
     };
     let since = match *still {
-        Some((at, since)) if !took_over(at, now, false) => since,
+        Some((at, since)) if !held && !took_over(at, now, false) => since,
         _ => {
-            *still = Some((now, elapsed));
+            *still = (!held).then_some((now, elapsed));
             elapsed
         }
     };
