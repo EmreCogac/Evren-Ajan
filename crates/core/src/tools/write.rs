@@ -10,7 +10,7 @@ use evren_policy::{
 use serde_json::{Value, json};
 
 use super::{
-    AUDIT_FAILED, FileContext,
+    AUDIT_FAILED, FileContext, plain_text,
     read::{decode, read_limited},
     text_argument,
 };
@@ -155,6 +155,8 @@ impl WriteContext {
     fn planned_write(&self, arguments: &Value) -> Result<Planned, ToolError> {
         let input = text_argument(arguments, "path")?;
         let content = text_argument(arguments, "content")?;
+        let extension = plain_text::extension(input)?;
+        plain_text::check(extension, None, content)?;
         let target = self.resolve(input)?;
 
         // An existing file keeps its encoding and line endings. A file that is
@@ -180,6 +182,7 @@ impl WriteContext {
         if old_text.is_empty() {
             return Err(ToolError::InvalidArguments);
         }
+        let extension = plain_text::extension(input)?;
         let target = self.resolve(input)?;
         let bytes = self.current(&target)?;
         let decoded = decode(&bytes)?;
@@ -208,6 +211,7 @@ impl WriteContext {
         }
         let mut edited = text.clone();
         edited.replace_range(start..start + old_text.len(), &normalize(new_text));
+        plain_text::check(extension, Some(&text), &edited)?;
 
         let encoded = decoded
             .encode(&edited)
@@ -290,7 +294,9 @@ impl Tool for WriteFile {
 
     fn description(&self) -> &str {
         "Çalışma klasöründe yeni bir metin dosyası oluşturur ya da var olanın tüm içeriğini \
-         değiştirir. Küçük değişiklikler için edit_file kullanılmalı."
+         değiştirir. Küçük değişiklikler için edit_file kullanılmalı. Yalnızca txt, md, csv, \
+         tsv, json, xml, yaml, yml, toml, ini ve log yazılabilir; CSV/TSV hücrelerine formül \
+         yazılamaz."
     }
 
     fn parameters(&self) -> Value {
@@ -509,11 +515,54 @@ mod tests {
     #[test]
     fn a_binary_file_is_not_overwritten_with_text() {
         let sandbox = Sandbox::new();
-        sandbox.write("a.xlsx", &[0, 1, 2]);
+        sandbox.write("a.txt", &[0, 1, 2]);
         let context = WriteContext::new(sandbox.context.clone());
-        let result = WriteFile(context).run(&json!({"path": "a.xlsx", "content": "x"}));
+        let result = WriteFile(context).run(&json!({"path": "a.txt", "content": "x"}));
         assert!(matches!(result, Err(ToolError::Refused(_))));
-        assert_eq!(fs::read(sandbox.path("a.xlsx")).unwrap(), [0, 1, 2]);
+        assert_eq!(fs::read(sandbox.path("a.txt")).unwrap(), [0, 1, 2]);
+    }
+
+    #[tokio::test]
+    async fn what_would_run_when_opened_is_refused_before_the_question() {
+        struct NotAsked;
+        impl Approver for NotAsked {
+            async fn request_approval(
+                &self,
+                request: ApprovalRequest<'_>,
+            ) -> Result<Option<UserDecision>, ApprovalUnavailable> {
+                panic!("asked about {}", request.target);
+            }
+        }
+        let sandbox = Sandbox::new();
+        sandbox.write("a.bat", b"eski");
+        sandbox.write("a.csv", b"=1;x\r\n");
+        let context = WriteContext::new(sandbox.context.clone());
+        let registry = registry(&context);
+        for (tool, arguments) in [
+            ("write_file", json!({"path": "b.hta", "content": "x"})),
+            ("write_file", json!({"path": "b", "content": "x"})),
+            ("write_file", json!({"path": "b.csv", "content": "a;=1"})),
+            (
+                "edit_file",
+                json!({"path": "a.bat", "old_text": "eski", "new_text": "yeni"}),
+            ),
+            (
+                "edit_file",
+                json!({"path": "a.csv", "old_text": "x", "new_text": "@y"}),
+            ),
+        ] {
+            let target = arguments["path"].as_str().unwrap();
+            let result = registry
+                .execute(tool, &arguments, target, &NotAsked, Duration::from_secs(5))
+                .await;
+            assert!(matches!(result, Err(ToolError::Refused(_))), "{arguments}");
+        }
+        assert!(!sandbox.path("b.csv").exists());
+        // The formula that was there stays out of the way.
+        EditFile(context)
+            .run(&json!({"path": "a.csv", "old_text": "x", "new_text": "-5"}))
+            .unwrap();
+        assert_eq!(fs::read(sandbox.path("a.csv")).unwrap(), b"=1;-5\r\n");
     }
 
     #[test]
