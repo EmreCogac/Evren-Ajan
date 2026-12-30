@@ -514,6 +514,17 @@ async fn saved_conversations_are_listed_opened_and_deleted() {
 }
 
 #[tokio::test]
+async fn the_older_keep_and_continue_commands_still_work() {
+    let chat = chatting().await;
+    assert_eq!(code(chat.bridge().chat_continue().await), "not_found");
+    chat.bridge().chat_keep().await.unwrap();
+    assert_eq!(saved_files(&chat), 0);
+    chat.ask("ilk soru").await.0.unwrap();
+    chat.bridge().chat_new().await.unwrap();
+    assert_eq!(chat.bridge().chat_continue().await.unwrap().len(), 2);
+}
+
+#[tokio::test]
 async fn forgetting_and_switching_off_stop_the_saving() {
     let chat = chatting().await;
     history_on(&chat).await;
