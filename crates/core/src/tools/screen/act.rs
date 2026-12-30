@@ -198,8 +198,8 @@ fn question(target: &Target, element: &Described, action: &Action) -> String {
     let name = one_line(&element.name);
     let mut text = String::from(
         "DİKKAT: bu işlem GERİ ALINAMAZ. Pencere öne gelebilir.\n\
-         Onayladıktan sonra fareyi bırak: fare oynarsa işlem yapılmaz.\n\
-         Durdurmak için onaydan hemen sonra fareyi oynat ya da Esc'e bas; \
+         Onayladıktan sonra fareyi bırak: işlem fare durunca başlar, sonra oynarsa yapılmaz.\n\
+         Durdurmak için Esc'e bas ya da fareyi oynatmayı sürdür; \
          program eylemi aldıktan sonra durdurulamaz.\n",
     );
     if !matches!(action, Action::Write(_)) && sounds_risky(&name) {

@@ -174,8 +174,22 @@ fn pointer() -> Option<(i32, i32)> {
 }
 
 impl StopWatch {
-    pub(crate) fn start() -> Self {
-        let start = pointer().unwrap_or_default();
+    /// Waits for the pointer to rest and watches from there. `None` if the
+    /// user stops meanwhile, the pointer never rests or it cannot be read.
+    pub(crate) fn once_rested() -> Option<Self> {
+        let began = Instant::now();
+        let mut still = None;
+        loop {
+            let escape = w::GetAsyncKeyState(co::VK::ESCAPE);
+            match act::rest(&mut still, pointer(), escape, began.elapsed()) {
+                act::Rest::At(start) => return Some(Self::start(start)),
+                act::Rest::Moving => thread::sleep(Duration::from_millis(10)),
+                act::Rest::Stop => return None,
+            }
+        }
+    }
+
+    fn start(start: (i32, i32)) -> Self {
         let seen = Arc::new(AtomicBool::new(false));
         let flag = Arc::clone(&seen);
         thread::spawn(move || {

@@ -28,6 +28,11 @@ use crate::tree::{Element, MAX_NAME_CHARS, Role, Snapshot};
 pub const MAX_WRITTEN_CHARS: usize = 4000;
 /// Pixels the pointer may tremble without counting as moved.
 const MOUSE_SLACK: i32 = 8;
+/// The pointer has to be this still before an action begins: the hand that
+/// approved it may still be moving.
+const REST: Duration = Duration::from_millis(300);
+/// A pointer that has not rested by then stops the action.
+pub(crate) const REST_LIMIT: Duration = Duration::from_secs(2);
 pub(crate) const READY: &str = "ready";
 pub(crate) const GO: &str = "go";
 const POLL: Duration = Duration::from_millis(20);
@@ -269,6 +274,45 @@ pub(crate) fn pick(
 #[cfg_attr(not(windows), allow(dead_code))]
 pub(crate) fn took_over(start: (i32, i32), now: (i32, i32), escape: bool) -> bool {
     escape || (now.0 - start.0).abs() > MOUSE_SLACK || (now.1 - start.1).abs() > MOUSE_SLACK
+}
+
+/// What one look says while waiting for the pointer to rest.
+#[cfg_attr(not(windows), allow(dead_code))]
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Rest {
+    /// It has rested; this is where the watch starts.
+    At((i32, i32)),
+    Moving,
+    Stop,
+}
+
+/// One look, `elapsed` after the wait began. `still` is where the pointer came
+/// to be and when; the first look sets it. `now` is `None` if the pointer
+/// cannot be read.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) fn rest(
+    still: &mut Option<((i32, i32), Duration)>,
+    now: Option<(i32, i32)>,
+    escape: bool,
+    elapsed: Duration,
+) -> Rest {
+    let Some(now) = now.filter(|_| !escape) else {
+        return Rest::Stop;
+    };
+    let since = match *still {
+        Some((at, since)) if !took_over(at, now, false) => since,
+        _ => {
+            *still = Some((now, elapsed));
+            elapsed
+        }
+    };
+    if elapsed.saturating_sub(since) >= REST {
+        Rest::At(now)
+    } else if elapsed >= REST_LIMIT {
+        Rest::Stop
+    } else {
+        Rest::Moving
+    }
 }
 
 struct Guard(Child);

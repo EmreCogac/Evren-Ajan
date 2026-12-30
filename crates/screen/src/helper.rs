@@ -33,7 +33,8 @@ const LIMITS: Limits = Limits {
 };
 /// Some programs answer a press only when the dialog it opened is closed; the
 /// result is then unclear.
-const ACT_TIMEOUT: Duration = Duration::from_secs(15);
+/// Includes the wait for the pointer to rest.
+const ACT_TIMEOUT: Duration = act::REST_LIMIT.saturating_add(Duration::from_secs(15));
 
 /// Set by [`helper_main`]. A program that does not call it would not act as the
 /// child when started again (a desktop app would open a second window), so it
@@ -171,13 +172,10 @@ fn serve_act() -> i32 {
     const WALK_TIME: Duration = Duration::from_secs(7);
     const MAX_REQUEST_BYTES: u64 = 64 * 1024;
 
-    let deadline = Instant::now() + WALK_TIME;
     thread::spawn(|| {
         thread::sleep(ACT_TIMEOUT + Duration::from_secs(5));
         std::process::exit(3);
     });
-    // Watches from the start, so that the user can stop while the window is read.
-    let stop = uia::StopWatch::start();
     let (lines, from_parent) = mpsc::channel();
     thread::spawn(move || {
         let mut stdin = io::stdin().lock().take(MAX_REQUEST_BYTES);
@@ -208,6 +206,10 @@ fn serve_act() -> i32 {
         out.write_all(format!("{line}\n").as_bytes()).is_ok() && out.flush().is_ok()
     };
     let answer = (|| -> act::Answer {
+        // Before the window is looked at, so that no check goes stale during the
+        // wait; watching from here lets the user stop while it is read.
+        let stop = uia::StopWatch::once_rested().ok_or(ActError::Stopped)?;
+        let deadline = Instant::now() + WALK_TIME;
         if !unchanged() {
             return Err(ActError::Changed);
         }

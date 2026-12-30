@@ -119,3 +119,53 @@ fn esc_or_a_moved_pointer_takes_over() {
         assert!(took_over(start, moved, false), "{moved:?}");
     }
 }
+
+/// Looks every 50 ms until the wait is over.
+fn waited(look: impl Fn(u64) -> (Option<(i32, i32)>, bool)) -> (Rest, u64) {
+    let mut still = None;
+    for ms in (0..=10_000).step_by(50) {
+        let (now, escape) = look(ms);
+        let said = rest(&mut still, now, escape, Duration::from_millis(ms));
+        if said != Rest::Moving {
+            return (said, ms);
+        }
+    }
+    panic!("the wait never ended");
+}
+
+#[test]
+fn a_resting_pointer_lets_the_action_begin() {
+    let at_once = waited(|_| (Some((10, 10)), false));
+    assert_eq!(at_once, (Rest::At((10, 10)), 300));
+    // Trembling within the slack is resting.
+    let trembling = waited(|ms| (Some((10 + (ms / 50 % 2) as i32 * 8, 10)), false));
+    assert_eq!(trembling.1, 300);
+    let settles = waited(|ms| (Some((ms.min(600) as i32, 0)), false));
+    assert_eq!(settles, (Rest::At((600, 0)), 900));
+    let late = waited(|ms| (Some((ms.min(1700) as i32, 0)), false));
+    assert_eq!(late, (Rest::At((1700, 0)), 2000));
+}
+
+#[test]
+fn a_pointer_that_never_rests_stops_the_action() {
+    assert_eq!(
+        waited(|ms| (Some((ms as i32, 0)), false)),
+        (Rest::Stop, 2000)
+    );
+    // A slow drift adds up.
+    assert_eq!(
+        waited(|ms| (Some((0, (ms / 25) as i32)), false)),
+        (Rest::Stop, 2000)
+    );
+}
+
+#[test]
+fn escape_or_an_unreadable_pointer_stops_the_wait_at_once() {
+    assert_eq!(waited(|ms| (Some((0, 0)), ms == 100)), (Rest::Stop, 100));
+    assert_eq!(waited(|_| (Some((0, 0)), true)), (Rest::Stop, 0));
+    assert_eq!(
+        waited(|ms| ((ms < 150).then_some((0, 0)), false)),
+        (Rest::Stop, 150)
+    );
+    assert_eq!(waited(|_| (None, false)), (Rest::Stop, 0));
+}
