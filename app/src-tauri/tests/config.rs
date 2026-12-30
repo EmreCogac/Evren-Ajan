@@ -10,7 +10,7 @@ const CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self'; \
                    connect-src ipc: http://ipc.localhost; base-uri 'none'; \
                    form-action 'none'; frame-ancestors 'none'";
 
-const COMMANDS: [&str; 43] = [
+const COMMANDS: [&str; 48] = [
     "app_info",
     "status",
     "settings_set",

@@ -64,9 +64,9 @@ mod open_build {
     use wiremock::matchers::{method, path};
     use wiremock::{Mock, ResponseTemplate};
 
-    use super::super::super::Sink;
     use super::super::super::lock;
     use super::super::super::tests::{App, FakeProviderKeys, Folder};
+    use super::super::super::{CommandError, Sink};
     use super::*;
 
     const KEY: &str = "sk-made-up-provider-key";
@@ -141,7 +141,7 @@ mod open_build {
         app.bridge.policy = PolicyConfig::permitting_open_for_tests(false);
         let keys = Arc::new(FakeProviderKeys::default());
         app.bridge.host.provider_keys = Arc::clone(&keys) as _;
-        let asked = Arc::default();
+        let asked = Arc::<std::sync::Mutex<Vec<String>>>::default();
         let (record, url) = (Arc::clone(&asked), format!("{}/v1", provider.uri()));
         app.bridge.host.open_connect = Arc::new(move |proof, address: ProviderAddress| {
             lock(&record).push(address.as_str().to_owned());

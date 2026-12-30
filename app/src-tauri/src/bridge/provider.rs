@@ -4,12 +4,11 @@
 use serde::Serialize;
 use zeroize::Zeroizing;
 
+#[cfg(not(feature = "open-providers"))]
 use super::{Bridge, CommandError};
 
 #[cfg(feature = "open-providers")]
 mod open;
-#[cfg(feature = "open-providers")]
-pub(super) use open::Chosen;
 
 /// What the page knows of the saved provider. Never the key.
 #[cfg_attr(not(feature = "open-providers"), allow(dead_code))]
