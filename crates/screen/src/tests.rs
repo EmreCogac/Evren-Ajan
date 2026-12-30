@@ -253,7 +253,7 @@ fn press(screen: &Screen, target: &Target) -> Result<Done, ActError> {
         position: 1,
         depth: 1,
     };
-    screen.act(target, &element, &Action::Press, &AtomicBool::new(false))
+    screen.act(target, &element, 0, &Action::Press, &AtomicBool::new(false))
 }
 
 #[test]

@@ -24,7 +24,7 @@ use std::{path::PathBuf, sync::atomic::AtomicBool};
 use evren_policy::screen::{Elevation, ProgramFacts, ScreenControl};
 use thiserror::Error;
 
-pub use act::{ActError, ActRequest, Action, Described, Done};
+pub use act::{ActError, ActRequest, Action, Described, Done, record_digest};
 pub use evren_child::runner;
 pub use helper::{ACT_ARGUMENT, ChildReader, HELPER_ARGUMENT, ReadRequest, Reader, helper_main};
 pub use tree::{Element, Role, Snapshot, States};
@@ -222,11 +222,14 @@ impl Screen {
 
     /// Does one approved action on `target`, which must still be what it was
     /// and may still be operated, here and again when the child is ready.
-    /// Blocks while the child runs. Setting `cancel` kills it.
+    /// Blocks while the child runs. Setting `cancel` kills it. `record` is
+    /// [`record_digest`] of the reading the approval was asked on; the child
+    /// does nothing if the window shows another one now.
     pub fn act(
         &self,
         target: &Target,
         element: &Described,
+        record: u64,
         action: &Action,
         cancel: &AtomicBool,
     ) -> Result<Done, ActError> {
@@ -245,6 +248,7 @@ impl Screen {
             title: window.title.clone(),
             target: element.clone(),
             action: action.clone(),
+            record,
         };
         self.reader.act(&request, cancel, &unchanged)
     }

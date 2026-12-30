@@ -19,7 +19,7 @@ pub const MAX_TEXT_BYTES: usize = 40_000;
 pub const MAX_NAME_CHARS: usize = 200;
 pub const MAX_VALUE_CHARS: usize = 4000;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Role {
     Window,
     Button,
@@ -135,24 +135,22 @@ pub trait Node: Sized {
 /// Reads the tree below `root`, a window of the process `process`, until
 /// `deadline` or a limit.
 pub fn walk<N: Node>(root: &N, process: u32, deadline: Instant) -> Snapshot {
-    walk_with(root, process, deadline, true, &mut |_| {}).0
+    walk_with(root, process, deadline, &mut |_| {}).0
 }
 
 /// [`walk`] that also hands out each reported node, in the order of
-/// [`Snapshot::elements`], and says whether every element was looked at. With
-/// `values` false no content is read, so that long texts cannot use up the
-/// budget before the whole tree was seen.
+/// [`Snapshot::elements`], and says whether every element was looked at and
+/// the text budget was enough for all of them. A single content that is longer
+/// than a value may be is clipped without that.
 pub(crate) fn walk_with<N: Node>(
     root: &N,
     process: u32,
     deadline: Instant,
-    values: bool,
     keep: &mut dyn FnMut(&N),
 ) -> (Snapshot, bool) {
     let mut walk = Walk {
         process,
         deadline,
-        values,
         keep,
         missed: false,
         visited: 0,
@@ -165,7 +163,6 @@ pub(crate) fn walk_with<N: Node>(
 }
 
 struct Walk<'a, N> {
-    values: bool,
     keep: &'a mut dyn FnMut(&N),
     /// Elements were left unseen.
     missed: bool,
@@ -213,7 +210,8 @@ impl<N: Node> Walk<'_, N> {
         let (value, states) = if password {
             (None, States::default())
         } else {
-            let value = (self.values && role.has_value())
+            let value = role
+                .has_value()
                 .then(|| node.value(MAX_VALUE_CHARS + 1))
                 .flatten()
                 .map(|value| self.clip(value, MAX_VALUE_CHARS))
@@ -275,6 +273,8 @@ impl<N: Node> Walk<'_, N> {
             .find(|(count, (at, c))| *count >= max || at + c.len_utf8() > left)
             .map(|(_, (at, _))| at);
         if let Some(end) = end {
+            // Cut by the budget, not by the length of this one.
+            self.missed |= text[..end].chars().count() < max;
             text.truncate(end);
             self.snapshot.cut = true;
         }
