@@ -34,8 +34,8 @@ Henüz hiçbir sürüm yayımlanmadı; GitHub'daki Releases sayfasında indirile
    İkisine de "evet" diyemiyorsan kurma; BT birimine sor.
 4. **Kurulum:** Dosyaya çift tıkla. Program bu bilgisayarın tüm kullanıcılarına kurulur (makine geneli); yönetici yetkisi istenirse BT biriminden yardım iste.
 5. **WebView2:** Windows 11'de gereken Microsoft Edge WebView2 Runtime hazır gelir. Program açılmaz ve "Evren Ajan açılamadı" yazarsa BT biriminden bu bileşeni kurmasını iste ([BT kılavuzu 2.1](BT_KILAVUZU.md)).
-6. **Güncelleme:** Yeni sürümün dosyasına çift tıkla; eski sürümün üstüne kurulur. Daha eski bir sürüme dönmek reddedilir. Sürüm numarası aynıysa (aynı dosyayı yeniden kuruyorsan) önce eski sürümü kaldır, sonra kur; aynı sürümün üstüne kurulum otomatik testte denenmedi.
-7. **Kaldırma:** Başlat menüsündeki "Evren Ajan (gayriresmi) kaldır" kısayolunu kullan ya da Windows Ayarlar > Uygulamalar listesinden programı seç. Kaldırma program dosyalarını ve kısayolları siler; ayarlarını, anahtarını ve kayıtlı konuşmalarını silmez. Hepsini silmek için [gizlilik beyanı](GIZLILIK.md) bölüm 2'ye bak.
+6. **Güncelleme:** Yeni sürümün dosyasına çift tıkla; eski sürümün üstüne kurulur. Önce programı kapat; açık kalırsa kurulum onu kapatabilir ve yarım kalan işin kaybolabilir. Sürüm numarası daha küçük olan dosya kurulmaz, kurulu sürüm çalışmaya devam eder. Sürüm numarası aynı olan başka bir dosyayı da eskisini kaldırmadan üstüne kurabilirsin. Ama Windows bu durumda hangisinin daha yeni olduğunu bilemez: en son hangi dosyayı kurarsan o kalır. Bu yüzden sana en son gönderilen dosyayı kullan.
+7. **Kaldırma:** Windows Ayarlar > Uygulamalar listesinden programı seçip kaldır. İstersen `C:\Program Files\Evren Ajan (gayriresmi)` klasöründeki "Evren Ajan (gayriresmi) kaldır" kısayolunu da kullanabilirsin. Kaldırma program dosyalarını ve kısayolları siler; ayarlarını, anahtarını ve kayıtlı konuşmalarını silmez. Hepsini silmek için [gizlilik beyanı](GIZLILIK.md) bölüm 2'ye bak.
 
 ### Pardus / Debian (.deb)
 

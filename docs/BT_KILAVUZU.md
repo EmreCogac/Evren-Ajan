@@ -64,10 +64,19 @@ msiexec.exe /i "evren-ajan-gayriresmi_<sürüm>_x64.msi" /qn /norestart /l*v "C:
 
 - `/qn` sessiz kurulumdur; `/l*v` günlük dosyası yazar. Çıkış kodu `0` başarıdır; diğer kodlarda
   günlük dosyasına bakın.
-- Güncelleme: yeni sürümün MSI dosyası aynı `/i` komutuyla kurulur. Aynı sürümün yeniden
-  kurulmasına izin verilir; **eski sürüme düşürme reddedilir**. Onarım: `msiexec.exe /fa`.
-- Kaldırma: `msiexec.exe /x "evren-ajan-gayriresmi_<sürüm>_x64.msi" /qn /norestart` veya Başlat
-  menüsündeki "Evren Ajan (gayriresmi) kaldır" kısayolu.
+- Güncelleme: yeni sürümün MSI dosyası aynı `/i` komutuyla kurulur. **Daha küçük sürüm numarası
+  reddedilir** (çıkış kodu `1603`), kurulu sürüm çalışmaya devam eder. Onarım: `msiexec.exe /fa`.
+- **Aynı sürüm numaralı başka bir derleme**, eskisi kaldırılmadan `/i` ile kurulabilir: dosyalar
+  yeni derlemenin olur, listede tek kayıt kalır. Windows bu derlemelerden hangisinin yeni olduğunu
+  bilemez; en son kurulan kalır (eskisine de aynı yolla dönülür). Dağıtmadan önce dosyayı
+  `SHA256SUMS` ile doğrulayın.
+- **Uygulama açıkken sessiz kurulum:** otomatik testte, kurulumu aynı oturumdan çalıştırınca
+  Windows (Restart Manager) uygulamayı kapattı, çıkış kodu `0` oldu ve yeniden başlatma
+  gerekmedi. Kullanıcının yarım kalan işi kaybolabilir; dağıtımdan önce uygulamayı kapattırın.
+  Uzaktan dağıtımda (SYSTEM hesabı, başka oturum) bu durum denenmedi; `3010` dönerse bilgisayarı
+  yeniden başlatın.
+- Kaldırma: `msiexec.exe /x "evren-ajan-gayriresmi_<sürüm>_x64.msi" /qn /norestart` veya
+  program klasöründeki "Evren Ajan (gayriresmi) kaldır" kısayolu (Başlat menüsünde değildir).
 - Kurulan dosyalar `C:\Program Files\Evren Ajan (gayriresmi)` klasöründedir: `evren-ajan-app.exe`,
   `evren-ajan.exe`, `LICENSE.txt`, `NOTICE.txt`, `THIRD-PARTY-LICENSES.txt`.
 - Kısayollar: Başlat menüsünde
