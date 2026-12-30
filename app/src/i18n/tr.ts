@@ -177,6 +177,25 @@ export const tr = {
     remaining: (tokens: number) => `Bugün kalan kullanım hakkın: ${tokens.toLocaleString("tr-TR")} belirteç (kelime parçası)`,
   },
 
+  openMode: {
+    title: "Açık Mod'a geçmeden önce bunları oku",
+    body: [
+      "Açık Mod'da yazdıkların ve dosyalarından okunan bölümler, seçtiğin sağlayıcıya gider; EVREN'e gitmez.",
+      "Verileriniz yurt dışındaki sunuculara gidebilir.",
+      "O sağlayıcının kuralları geçerlidir; EVREN'in kuralları geçerli değildir.",
+      "Kişisel verileri gizleme riski azaltır, ama her şeyi yakalamaz. Adları ve sağlık bilgilerini tanımaz.",
+      "Kurumun izni olmadan kuruma ait belgeleri ya da başkalarının kişisel bilgilerini bu modda kullanma. Emin değilsen önce BT birimine sor.",
+      "Sağlayıcı ücret isteyebilir. Bu program ise hiçbir şey satmaz.",
+      "Güvenli Mod'a istediğin zaman geri dönebilirsin.",
+    ],
+    confirm: "Anladım, Açık Mod'a geç",
+    stay: "Güvenli Modda kalayım",
+    locked: "Açık Mod, kurumun BT birimi tarafından kapatılmış; bu bilgisayarda açılamaz. Değişiklik için BT birimine sor.",
+    badge: "Açık Mod",
+    badgeLine: "Veriler seçtiğin sağlayıcıya gider; EVREN'e gitmez.",
+    returned: "Güvenli Mod'a döndün. Bundan sonra veriler yalnızca EVREN'e gider.",
+  },
+
   switches: {
     masking: "Kişisel verileri gizle",
     memory: "Hafıza",
