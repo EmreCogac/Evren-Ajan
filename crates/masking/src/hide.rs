@@ -325,6 +325,18 @@ impl Folded {
         let mut chars = text.char_indices().peekable();
         while let Some((at, c)) = chars.next() {
             let mut end = at + c.len_utf8();
+            // A hyphen between two letters or digits joins words, as in a file name. One
+            // that starts a list item or stands alone does not.
+            if c == '-'
+                && letters.last().is_some_and(|c| c.is_alphanumeric())
+                && chars
+                    .peek()
+                    .is_some_and(|&(_, next)| next.is_alphanumeric())
+            {
+                letters.push(' ');
+                ranges.push(at..end);
+                continue;
+            }
             if c.is_whitespace() || c == '_' {
                 let mut breaks = usize::from(c == '\n');
                 let mut underscores = usize::from(c == '_');
@@ -618,6 +630,22 @@ mod tests {
             .into_iter()
             .map(|range| text[range].to_owned())
             .collect()
+    }
+
+    #[test]
+    fn a_hyphen_between_words_reads_as_a_space() {
+        let names = list(&["Ayşe Yılmaz", "Ali-Can"]);
+        for (text, hidden) in [
+            ("ayse-yilmaz-dilekce", "ayse-yilmaz"),
+            ("Ayşe-Yılmaz'a", "Ayşe-Yılmaz"),
+            ("Ali Can", "Ali Can"),
+            ("ali-can.txt", "ali-can"),
+        ] {
+            assert_eq!(found(&names, text), [hidden], "{text}");
+        }
+        for text in ["Ayşe - Yılmaz", "Ayşe--Yılmaz", "Ayşe -Yılmaz"] {
+            assert!(found(&names, text).is_empty(), "{text}");
+        }
     }
 
     #[test]

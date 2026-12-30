@@ -22,6 +22,7 @@ use super::{LoadedSkill, SkillOrigin, SkillSet};
 use crate::{
     agent::RESULT_LIMITS,
     canonical::canonical_json,
+    masked::HiddenWords,
     message::ToolOutput,
     output::{OutputLimits, limit_output},
     text::is_hidden,
@@ -54,6 +55,7 @@ pub struct SkillTool {
     skills: SkillSet,
     audit: Arc<AuditLog>,
     description: String,
+    hidden: HiddenWords,
 }
 
 impl SkillTool {
@@ -67,7 +69,14 @@ impl SkillTool {
             skills,
             audit,
             description,
+            hidden: HiddenWords::default(),
         })
+    }
+
+    /// The user's list: a name it hides is not offered for another one.
+    pub(crate) fn hiding(mut self, hidden: HiddenWords) -> Self {
+        self.hidden = hidden;
+        self
     }
 
     fn found(&self, arguments: &Value) -> Result<Option<&LoadedSkill>, ToolError> {
@@ -80,7 +89,17 @@ impl SkillTool {
 
     fn load(&self, arguments: &Value) -> Result<ToolOutput, ToolError> {
         let Some(loaded) = self.found(arguments)? else {
-            let names: Vec<&str> = self.skills.iter().map(|l| l.skill.name.as_str()).collect();
+            let names: Vec<&str> = self.hidden.with_list(|list| {
+                let list = (!list.is_empty()).then_some(list);
+                self.skills
+                    .iter()
+                    .map(|loaded| loaded.skill.name.as_str())
+                    .filter(|name| !private_name(name, list))
+                    .collect()
+            });
+            if names.is_empty() {
+                return Ok(ToolOutput::new("Bu adda bir skill yok."));
+            }
             return Ok(ToolOutput::new(format!(
                 "Bu adda bir skill yok. Olanlar: {}.",
                 names.join(", ")
@@ -184,20 +203,24 @@ fn encoded(text: String) -> Vec<u8> {
     canonical_json(&Value::String(text)).unwrap_or_default()
 }
 
+/// Whether masking would change `text`.
+fn private(text: &str, hidden: Option<&HideList>) -> bool {
+    let mut session = Session::seeded("");
+    match hidden {
+        Some(list) => session.mask_hiding(text, list) != text,
+        None => session.mask(text) != text,
+    }
+}
+
+/// [`private`] for a skill name, which writes its words with hyphens.
+fn private_name(name: &str, hidden: Option<&HideList>) -> bool {
+    private(name, hidden) || (hidden.is_some() && private(&name.replace('-', " "), hidden))
+}
+
 /// The tool description: every skill that fits, in name order. Built-in ones
 /// are placed first, so that user folders cannot push them out. `hidden` is the
 /// user's list, matched as the masking of messages matches it.
 fn catalogue(skills: &SkillSet, hidden: Option<&HideList>) -> String {
-    let private = |text: &str| {
-        let mut session = Session::seeded("");
-        match hidden {
-            Some(list) => session.mask_hiding(text, list) != text,
-            None => session.mask(text) != text,
-        }
-    };
-    // A name writes its words with hyphens.
-    let private_name =
-        |name: &str| private(name) || (hidden.is_some() && private(&name.replace('-', " ")));
     let mut room = MAX_CATALOGUE_BYTES - INTRO.len() - LEFT_OUT_BYTES;
     let mut lines = Vec::new();
     let mut left_out = 0;
@@ -208,13 +231,13 @@ fn catalogue(skills: &SkillSet, hidden: Option<&HideList>) -> String {
             }
             let name = &loaded.skill.name;
             let mut description = visible(&loaded.skill.description).0;
-            if private(&description) {
+            if private(&description, hidden) {
                 PRIVATE_DESCRIPTION.clone_into(&mut description);
             }
             let mark = if built_in { "" } else { " [kullanıcı]" };
             let line = format!("\n- {name}{mark}: {}", escape_think_tags(&description));
             // A name can look like an identity number too.
-            if private_name(name) || line.len() > room {
+            if private_name(name, hidden) || line.len() > room {
                 left_out += 1;
                 continue;
             }
