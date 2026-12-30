@@ -687,20 +687,20 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T4.12
   - Bitti sayılır: "Verileriniz yurt dışındaki sunuculara gidebilir." cümlesi aynen yer alıyor.
 
-- [~] **T5.2** — "Açık Mod" durum rozeti — Ajan: claude-code/sonnet-5.6 · 2026-12-30
+- [x] **T5.2** — "Açık Mod" durum rozeti — Ajan: claude-code/sonnet-5.6 · 2026-12-30 · e45fc54
   - Yer: `app/src/components/`
   - Bağımlı: T5.6
   - Bitti sayılır: Açık Modda sürekli ve belirgin görünüyor; testli.
 
 ### Normal
 
-- [~] **T5.3** — OpenAI uyumlu ek sağlayıcı — Ajan: claude-code/sonnet-5.6 · 2026-12-30
+- [x] **T5.3** — OpenAI uyumlu ek sağlayıcı — Ajan: claude-code/sonnet-5.6 · 2026-12-30 · 4fda792
   - Yer: `crates/providers/`
   - Bağımlı: T5.5
   - Not: Sağlayıcı listesi için bkz. Ö8.
   - Bitti sayılır: Yalnızca `open-providers` ile derleniyor; `policy` istemcisi kullanılıyor; `wiremock` ile testli.
 
-- [~] **T5.4** — Anthropic uyumlu ek sağlayıcı — Ajan: claude-code/sonnet-5.6 · 2026-12-30
+- [x] **T5.4** — Anthropic uyumlu ek sağlayıcı — Ajan: claude-code/sonnet-5.6 · 2026-12-30 · 4fda792
   - Yer: `crates/providers/`
   - Bağımlı: T5.5
   - Not: Sağlayıcı listesi için bkz. Ö8.
@@ -713,7 +713,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T4.12
   - Bitti sayılır: Varsayılan derlemede feature kapalı; EVREN davranışı değişmiyor; mevcut testler geçiyor.
 
-- [~] **T5.6** — Mod değiştirme, yönetici kilidi ve açık onay — Ajan: claude-code/sonnet-5.6 · 2026-12-30
+- [x] **T5.6** — Mod değiştirme, yönetici kilidi ve açık onay — Ajan: claude-code/sonnet-5.6 · 2026-12-30 · e45fc54
   - Yer: `crates/policy`, `app/`
   - Bağımlı: T5.1, T5.5
   - Bitti sayılır: Varsayılan güvenli; kilit varken açılamıyor; uyarı onaylanmadan geçilmiyor; geçiş denetim kaydında; testli.
@@ -845,12 +845,12 @@ Kullanıcı isteği (2026-12-25). Ekran görüntüsü modele **gönderilmez**; y
   - Bağımlı: T7.1, T2.24
   - Bitti sayılır: Varsayılan kapalı; uygulamayı yalnızca kullanıcı seçiyor; ilk sürümde tarayıcılar tümden (e-Devlet, banka ve giriş sayfaları güvenle ayırt edilemiyor), parola yöneticileri, sistem ayarları ve yönetici olarak çalışan pencereler her zaman yasak; uygulama pencere başlığıyla değil program yoluyla tanınıyor; yönetici kilidi kazanıyor; bozuk ayarda kapalı; testli.
 
-- [~] **T7.4** — Tıklama ve yazma araçları — Ajan: claude-code/sonnet-5.6 · 2026-12-30
+- [x] **T7.4** — Tıklama ve yazma araçları — Ajan: claude-code/sonnet-5.6 · 2026-12-30 · e0b2a20
   - Yer: `crates/screen/`, `crates/core/src/tools/`
   - Bağımlı: T7.2, T7.3
   - Bitti sayılır: Her eylem ayrı onaylı ve ne yapılacağı sade dille yazıyor; geri alınamayacağı ve pencerenin öne geleceği söyleniyor; onaydan sonra pencere yeniden okunuyor, hedef değiştiyse ya da birden çok eşleşme varsa eylem yapılmıyor; fare hareketi veya Esc durduruyor; belirsiz sonuçta tekrar denenmiyor; denetim kaydında içerik yok; testli.
 
-- [ ] **T7.5** — Ekrandaki gizli talimatlara karşı sınama
+- [x] **T7.5** — Ekrandaki gizli talimatlara karşı sınama — Ajan: claude-code/sonnet-5.6 · 2026-12-30 · e0b2a20
   - Yer: `crates/screen/tests/`
   - Bağımlı: T7.4
   - Bitti sayılır: Pencere başlığında, düğme adında ve metinde gizli talimat bulunan örneklerle onay, izin listesi ve maskeleme aşılamıyor; testli.

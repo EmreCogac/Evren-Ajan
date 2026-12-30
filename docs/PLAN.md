@@ -133,8 +133,8 @@ Bu dosya projenin faz faz yol haritasıdır. Her faz bitmeden bir sonrakine geç
 **Amaç:** İsteyen kullanıcı başka modelleri de kullanabilsin.
 
 - [x] Diğer sağlayıcılar `open-providers` Cargo feature'ı arkasında
-- [ ] Varsayılan kapalı; yönetici kilidi varsa açılamaz
-- [ ] Açık Moda geçişte net uyarı: "Verileriniz yurt dışındaki sunuculara gidebilir."
+- [x] Varsayılan kapalı; yönetici kilidi varsa açılamaz
+- [x] Açık Moda geçişte net uyarı: "Verileriniz yurt dışındaki sunuculara gidebilir."
 - [x] Kamu derlemesi bu feature olmadan yapılır
 
 ---
