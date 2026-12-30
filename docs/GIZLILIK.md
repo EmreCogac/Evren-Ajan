@@ -31,7 +31,7 @@ Program senin istemediğin bir içeriği kendiliğinden göndermez. Bağlantı H
 
 **Gizlenenler (maskeleme açıkken; varsayılan budur):** TC kimlik no, IBAN, telefon ve e-posta. Gizleme
 yalnızca modele giden kopyada yapılır; ekranda ve dosyada gerçek değer kalır. Maskeleme kapatılırsa bunlar
-olduğu gibi gider. Senin eklediğin gizleme listesi yalnızca program açıkken tutulur, hiçbir yere kaydedilmez.
+olduğu gibi gider. Senin eklediğin gizleme listesi program kapanınca silinir; yalnızca sohbet geçmişi açıksa o sohbetteki adlar, sohbetle birlikte şifreli saklanır.
 
 **Gizlenmeyenler:** Adlar, adresler, sağlık bilgisi (tanı, hastalık, ilaç) ve serbest yazılar. Taranmış
 sayfalardaki hiçbir bilgi gizlenmez. Gizlenmesini istediğin adları
@@ -62,7 +62,8 @@ Kayıt klasörü: Windows'ta `%LOCALAPPDATA%\evren-ajan`, Linux'ta `~/.local/sha
 |---|---|---|---|
 | EVREN anahtarı | Windows Kimlik Bilgisi Yöneticisi; Linux'ta GNOME Anahtarlığı veya KWallet | Dosyada değil, kasada | Ayarlar > Anahtar > Anahtarı sil |
 | Kurum vekil sunucusunun (proxy) kullanıcı adı ve parolası (yalnızca girersen) | Aynı güvenli kasa | Dosyada değil, kasada | Ayarlar > Vekil sunucu (proxy) |
-| Kayıtlı sohbetler (yalnızca açıkça seçersen) | `history\session-<kimlik>.evh` | Evet (XChaCha20-Poly1305); anahtar kasada | Sohbet ekranı > Konuşmayı saklama > Saklanan konuşmayı sil |
+| Sohbet geçmişi (yalnızca açarsan): konuşma, gizlenen adlar, klasörün yolu | `history\session-<kimlik>.evh` | Evet (XChaCha20-Poly1305); anahtar kasada | Sohbet listesinde satırın silme düğmesi; hepsi için Ayarlar > Gizlilik > Saklanan tüm sohbetleri sil |
+| Sohbet listesinde görünen bilgi: başlık (ilk mesajın başı), klasör, zaman | `history\summary-<kimlik>.evs` | Evet; aynı anahtar | Sohbetle birlikte silinir |
 | Hafıza notları (yalnızca açarsan) | `memory\memory.evm` | Evet; anahtar kasada | Ayarlar > Hafıza > Tüm kayıtları sil > Hepsini sil (anahtarı da yok eder) |
 | Denetim kaydı (`audit.jsonl`) | Kayıt klasörü | Hayır, düz metin | Programda düğme yok; dosyayı elle silebilirsin |
 | Ayarlar (`settings.toml`) | Kayıt klasörü | Hayır; açık/kapalı seçimleri, sır yok | Silersen ayarlar varsayılana döner |
@@ -74,7 +75,7 @@ Kayıt klasörü: Windows'ta `%LOCALAPPDATA%\evren-ajan`, Linux'ta `~/.local/sha
 **Denetim kaydına** zaman, araç adı, hedef ve sonuç yazılır. Hedef dosyanın yolu ya da bir adresin yalnızca
 sunucu kısmıdır; içerik, parola ve anahtar yazılmaz. Dosya yolu düz metin olduğu için dosya adları görünür.
 
-**Yalnızca bellekte, diske yazılmaz:** geri alma kopyaları, gizleme listesi ve kaydetmediğin sohbet.
+**Yalnızca bellekte, diske yazılmaz:** geri alma kopyaları, gizleme listesi (saklanan sohbetlerdeki adlar dışında) ve kaydetmediğin sohbet.
 Program kapanınca hepsi gider. Tam temizlik için: anahtarı, hafızayı ve kayıtlı sohbetleri sil, sonra
 kayıt klasörünü sil. Windows'ta Kimlik Bilgisi Yöneticisi'nde kalan `evren-ajan` girdilerini de sil.
 

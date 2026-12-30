@@ -30,7 +30,9 @@ use evren_policy::audit::{ACCEPT_TERMS_TOOL, AuditLog, Outcome, terms_target};
 use evren_policy::config::{AdminPolicyError, PolicyConfig};
 use evren_policy::settings::{UserSettings, data_dir};
 
-pub use chat::{ChatEnd, ChatEvent, ChatLine, HideAdded, HideList, Sink, Target};
+pub use chat::{
+    ChatEnd, ChatEvent, Chats, DeletedChat, HideAdded, HideList, OpenedChat, Sink, Target,
+};
 pub use clipboard::KeyFound;
 pub use folder::{Dropped, Folder};
 use host::Host;

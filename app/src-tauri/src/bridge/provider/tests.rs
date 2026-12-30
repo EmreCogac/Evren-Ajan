@@ -293,10 +293,12 @@ mod open_build {
         assert!(!format!("{:?}", sent[0].headers).contains("evren_llm_"));
         assert_eq!(asked_for_answers(&open.evren).await.len(), evren_before);
         assert_eq!(bridge.quota().await.unwrap().remaining_tokens, None);
-        let kept = bridge.chat_keep().await.unwrap_err();
-        assert_eq!(kept.message, strings::NOT_SAVED_HERE);
-        let continued = bridge.chat_continue().await.err().unwrap();
-        assert_eq!(continued.message, strings::NOT_SAVED_HERE);
+        // Not saved with the history on either, and none is opened to it.
+        bridge.settings_set(None, None, Some(true)).await.unwrap();
+        let opened = bridge.chat_open("abc".into()).await.err().unwrap();
+        assert_eq!(opened.message, strings::NOT_SAVED_HERE);
+        let listed = bridge.chat_list().await.unwrap();
+        assert!(listed.chats.is_empty() && listed.current.is_none());
 
         assert_eq!(bridge.open_mode_off().await.unwrap(), None);
         assert!(!open.has_provider().await);

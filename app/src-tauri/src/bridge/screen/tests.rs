@@ -153,7 +153,10 @@ async fn the_switch_is_saved_recorded_and_off_by_default() {
     assert!(app.bridge.screen_set(true).await.unwrap().enabled);
     assert_eq!(UserSettings::load(&app.folder.0).screen, Some(true));
     // Another change of settings keeps it.
-    app.bridge.settings_set(Some(true), None).await.unwrap();
+    app.bridge
+        .settings_set(Some(true), None, None)
+        .await
+        .unwrap();
     assert!(app.bridge.screen_status().await.unwrap().enabled);
 
     assert!(!app.bridge.screen_set(false).await.unwrap().enabled);

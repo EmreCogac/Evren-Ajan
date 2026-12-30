@@ -6,9 +6,10 @@ mod startup;
 use std::sync::Arc;
 
 use bridge::{
-    Bridge, ChatEnd, ChatEvent, ChatLine, CommandError, Dropped, Folder, HideAdded, HideList,
-    KeyFound, ModelInfo, ProviderForm, ProviderHost, ProviderInfo, ProxyStatus, QuotaInfo, Record,
-    ScreenStatus, ScreenWindow, Sink, SkillList, SkillPreview, Status, Target, Terms,
+    Bridge, ChatEnd, ChatEvent, Chats, CommandError, DeletedChat, Dropped, Folder, HideAdded,
+    HideList, KeyFound, ModelInfo, OpenedChat, ProviderForm, ProviderHost, ProviderInfo,
+    ProxyStatus, QuotaInfo, Record, ScreenStatus, ScreenWindow, Sink, SkillList, SkillPreview,
+    Status, Target, Terms,
 };
 use tauri::ipc::Channel;
 use tauri::webview::{DownloadEvent, NewWindowResponse, PageLoadEvent};
@@ -38,8 +39,9 @@ async fn settings_set(
     bridge: State<'_, Bridge>,
     masking: Option<bool>,
     memory: Option<bool>,
+    history: Option<bool>,
 ) -> Result<Status, CommandError> {
-    bridge.settings_set(masking, memory).await
+    bridge.settings_set(masking, memory, history).await
 }
 
 #[tauri::command]
@@ -293,13 +295,18 @@ async fn undo(bridge: State<'_, Bridge>) -> Result<Target, CommandError> {
 }
 
 #[tauri::command]
-async fn chat_keep(bridge: State<'_, Bridge>) -> Result<(), CommandError> {
-    bridge.chat_keep().await
+async fn chat_list(bridge: State<'_, Bridge>) -> Result<Chats, CommandError> {
+    bridge.chat_list().await
 }
 
 #[tauri::command]
-async fn chat_continue(bridge: State<'_, Bridge>) -> Result<Vec<ChatLine>, CommandError> {
-    bridge.chat_continue().await
+async fn chat_open(bridge: State<'_, Bridge>, id: String) -> Result<OpenedChat, CommandError> {
+    bridge.chat_open(id).await
+}
+
+#[tauri::command]
+async fn chat_delete(bridge: State<'_, Bridge>, id: String) -> Result<DeletedChat, CommandError> {
+    bridge.chat_delete(id).await
 }
 
 #[tauri::command]
@@ -463,8 +470,9 @@ pub fn run() {
             approval_answer,
             undo_peek,
             undo,
-            chat_keep,
-            chat_continue,
+            chat_list,
+            chat_open,
+            chat_delete,
             chat_forget,
             hide_list,
             hide_add,

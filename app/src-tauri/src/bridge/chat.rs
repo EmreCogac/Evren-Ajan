@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 use evren_client::chat::ChatError;
 use evren_client::error::EvrenError;
 use evren_core::agent::{AgentError, AgentEvent};
-use evren_core::history::{HistoryError, HistoryStore};
+use evren_core::history::{HistoryError, HistoryStore, SessionId};
 use evren_core::masked::HiddenWords;
 use evren_core::message::Message;
 use evren_core::session::{self, AgentSession, SessionConfig, SessionError, tool_title};
@@ -109,6 +109,43 @@ const STOPPED: ChatEnd = ChatEnd { ended: "stopped" };
 pub struct ChatLine {
     pub role: &'static str,
     pub text: String,
+}
+
+#[derive(Serialize)]
+pub struct ChatSummary {
+    pub id: String,
+    pub title: String,
+    pub folder: Option<String>,
+    /// Milliseconds since 1970.
+    pub updated: u64,
+}
+
+#[derive(Default, Serialize)]
+pub struct Chats {
+    /// Newest first.
+    pub chats: Vec<ChatSummary>,
+    /// The open conversation, if it is saved.
+    pub current: Option<String>,
+    pub unreadable: usize,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OpenedChat {
+    pub turns: Vec<ChatLine>,
+    pub other_folder: Option<String>,
+    pub old_format: bool,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeletedChat {
+    pub was_current: bool,
+}
+
+/// The id comes from the page: checked before it can name a file.
+fn chat_id(id: String) -> Result<SessionId, CommandError> {
+    SessionId::new(id).map_err(|_| session_error(SessionError::NoSavedChat))
 }
 
 #[derive(Serialize)]
@@ -420,7 +457,9 @@ pub(super) fn session_error(error: SessionError) -> CommandError {
     match error {
         SessionError::Policy(problem) => EvrenError::Policy(problem).into(),
         SessionError::Folder(problem) => path_error(problem),
-        SessionError::NoSavedChat => CommandError::new("not_found", error.to_string()),
+        SessionError::NoSavedChat | SessionError::History(HistoryError::SessionNotFound) => {
+            CommandError::new("not_found", error.to_string())
+        }
         SessionError::Locked(explanation) => CommandError::new("locked", explanation),
         SessionError::History(HistoryError::KeyStore(problem)) => problem.into(),
         other => refused(other.to_string()),
@@ -612,7 +651,7 @@ impl Bridge {
             client: Arc::new(client),
             model,
             approver: self.chat.gate.clone(),
-            keys: session::Keys::Vault(Arc::new(LazyVault(Arc::clone(&self.host.vault)))),
+            keys: self.session_keys(),
             hidden: self.chat.hidden.clone(),
         })
         .await
@@ -825,6 +864,7 @@ impl Bridge {
         self.chat.current(&mut slot);
         if let Some(session) = &mut slot.session {
             if session.newest_change().is_none() {
+                session.keep_hidden_names();
                 // A new session also picks up skills added since.
                 slot.session = None;
             } else {
@@ -850,22 +890,91 @@ impl Bridge {
         }
     }
 
-    pub async fn chat_keep(&self) -> Result<(), CommandError> {
-        let mut slot = self.quiet().await?;
-        self.open_session(&mut slot).await?;
-        let session = self.prepare(&mut slot).await?;
-        Self::evren_only(session)?;
-        session.start_saving().map_err(session_error)
+    fn session_keys(&self) -> session::Keys {
+        session::Keys::Vault(Arc::new(LazyVault(Arc::clone(&self.host.vault))))
     }
 
-    pub async fn chat_continue(&self) -> Result<Vec<ChatLine>, CommandError> {
+    /// The saved conversations. Needs no folder, key or connection, and is not
+    /// recorded.
+    pub async fn chat_list(&self) -> Result<Chats, CommandError> {
+        let data_dir = self.data_dir.clone().ok_or_else(CommandError::unexpected)?;
+        self.saved_settings(data_dir.clone()).await?;
+        if self.history_state().locked {
+            return Ok(Chats::default());
+        }
+        let keys = self.session_keys();
+        let list = blocking(move || session::list_chats(&data_dir, &keys))
+            .await?
+            .map_err(session_error)?;
+        let mut current = None;
+        // A reloaded page owns no conversation.
+        if !self.chat.fresh.load(Ordering::SeqCst)
+            && let Ok(mut slot) = self.chat.slot.try_lock()
+        {
+            self.chat.current(&mut slot);
+            current = slot
+                .session
+                .as_ref()
+                .and_then(|session| session.current_chat())
+                .map(|id| id.as_str().to_owned());
+        }
+        Ok(Chats {
+            chats: list
+                .chats
+                .into_iter()
+                .map(|chat| ChatSummary {
+                    id: chat.id.as_str().to_owned(),
+                    title: chat.title,
+                    folder: chat.folder,
+                    updated: chat.updated,
+                })
+                .collect(),
+            current,
+            unreadable: list.unreadable,
+        })
+    }
+
+    pub async fn chat_open(&self, id: String) -> Result<OpenedChat, CommandError> {
+        let id = chat_id(id)?;
         let mut slot = self.quiet().await?;
+        let data_dir = self.data_dir.clone().ok_or_else(CommandError::unexpected)?;
+        self.saved_settings(data_dir).await?;
+        let state = self.history_state();
+        if !state.enabled {
+            let code = if state.locked { "locked" } else { "refused" };
+            return Err(CommandError::new(code, state.explanation));
+        }
         self.open_session(&mut slot).await?;
         let session = self.prepare(&mut slot).await?;
         Self::evren_only(session)?;
-        session.resume_latest().await.map_err(session_error)?;
+        let opened = session.open_chat(&id).await.map_err(session_error)?;
         self.note_pending(session);
-        Ok(lines(session.history()))
+        Ok(OpenedChat {
+            turns: lines(session.history()),
+            other_folder: opened.other_folder,
+            old_format: opened.old_format,
+        })
+    }
+
+    /// Call it only after the user said yes.
+    pub async fn chat_delete(&self, id: String) -> Result<DeletedChat, CommandError> {
+        let id = chat_id(id)?;
+        let mut slot = self.quiet().await?;
+        self.chat.current(&mut slot);
+        if let Some(session) = &mut slot.session {
+            let was_current = session.delete_chat(&id).await.map_err(session_error)?;
+            if was_current {
+                self.note_pending(session);
+            }
+            return Ok(DeletedChat { was_current });
+        }
+        let audit = self.change_audit().await?;
+        let data_dir = self.data_dir.clone().ok_or_else(CommandError::unexpected)?;
+        let keys = self.session_keys();
+        blocking(move || session::remove_chat(&data_dir, &keys, &audit, &id))
+            .await?
+            .map_err(session_error)?;
+        Ok(DeletedChat { was_current: false })
     }
 
     pub async fn chat_forget(&self) -> Result<(), CommandError> {
@@ -938,6 +1047,7 @@ impl Bridge {
             .hidden
             .add(entry)
             .map_err(|error| refused(error.to_string()))?;
+        self.keep_hidden_names();
         Ok(HideAdded {
             not_hidden_alone: added.not_hidden_alone,
         })
@@ -945,6 +1055,16 @@ impl Bridge {
 
     pub fn hide_remove(&self, entry: &str) {
         self.chat.hidden.remove(entry);
+        self.keep_hidden_names();
+    }
+
+    /// A running answer writes the list itself as it goes on.
+    fn keep_hidden_names(&self) {
+        if let Ok(mut slot) = self.chat.slot.try_lock()
+            && let Some(session) = &mut slot.session
+        {
+            session.keep_hidden_names();
+        }
     }
 }
 

@@ -15,6 +15,10 @@
 //! it on, and the administrator cannot turn it on for them. A policy that is
 //! there but cannot be used leaves memory locked off.
 //!
+//! `history = "off"` forbids the chat history, `"allow"` leaves it to the user,
+//! with the same rules as `memory`: off until the user turns it on, and off and
+//! locked when the policy cannot be used.
+//!
 //! `screen = "off"` forbids the screen helper; `"allow"`, the same as leaving it
 //! out, lets the user decide, and it stays off until they turn it on.
 //! `screen_programs = ["C:\\...\\app.exe"]` limits the helper to those programs
@@ -94,6 +98,7 @@ pub struct PolicyConfig {
     admin_masking: Option<AdminMasking>,
     admin_memory: AdminMemory,
     admin_screen: AdminMemory,
+    admin_history: AdminMemory,
     admin_screen_programs: Option<Vec<ProgramPath>>,
 }
 
@@ -154,6 +159,18 @@ impl PolicyConfig {
             None,
             Ok(Some(AdminPolicy {
                 screen: AdminMemory::Off,
+                ..AdminPolicy::default()
+            })),
+        )
+    }
+
+    /// An administrator who forbids the chat history, for tests of other crates.
+    #[cfg(any(test, feature = "test-util"))]
+    pub fn history_off_for_tests() -> Self {
+        Self::resolve(
+            None,
+            Ok(Some(AdminPolicy {
+                history: AdminMemory::Off,
                 ..AdminPolicy::default()
             })),
         )
@@ -271,6 +288,39 @@ impl PolicyConfig {
         }
     }
 
+    /// Whether conversations are saved by themselves. Pass the user's saved
+    /// choice, `None` if there is none.
+    pub fn history(&self, user_choice: Option<bool>) -> SwitchState {
+        let (enabled, locked, explanation) = if self.admin_error.is_some() {
+            (
+                false,
+                true,
+                "Yönetici ayarları kullanılamadığı için sohbet geçmişi kapalı ve kilitli. BT birimine bildir.",
+            )
+        } else {
+            match (self.admin_history, user_choice) {
+                (AdminMemory::Off, _) => (
+                    false,
+                    true,
+                    "Sohbet geçmişi yöneticin tarafından kapatıldı.",
+                ),
+                (AdminMemory::Allow, Some(true)) => (
+                    true,
+                    false,
+                    "Sohbet geçmişi açık. Konuşmaların bu bilgisayarda şifreli saklanır.",
+                ),
+                (AdminMemory::Allow, _) => {
+                    (false, false, "Sohbet geçmişi kapalı. İstersen açabilirsin.")
+                }
+            }
+        };
+        SwitchState {
+            enabled,
+            locked,
+            explanation,
+        }
+    }
+
     /// A policy as an administrator file would resolve, for tests of other
     /// crates: `masking` fixes masking, `memory_off` forbids memory.
     #[cfg(any(test, feature = "test-util"))]
@@ -365,6 +415,7 @@ impl PolicyConfig {
                     admin_masking: None,
                     admin_memory: AdminMemory::Off,
                     admin_screen: AdminMemory::Off,
+                    admin_history: AdminMemory::Off,
                     admin_screen_programs: Some(Vec::new()),
                 };
             }
@@ -380,6 +431,7 @@ impl PolicyConfig {
             admin_masking: admin.masking,
             admin_memory: admin.memory,
             admin_screen: admin.screen,
+            admin_history: admin.history,
             admin_screen_programs: admin.screen_programs.map(|programs| {
                 // Already vetted by `parse_admin_policy`.
                 programs
@@ -598,6 +650,7 @@ struct AdminPolicy {
     masking: Option<AdminMasking>,
     memory: AdminMemory,
     screen: AdminMemory,
+    history: AdminMemory,
     screen_programs: Option<Vec<String>>,
     network: RawNetwork,
 }
@@ -849,6 +902,28 @@ mod tests {
         }
         for error in [AdminPolicyError::Unreadable, AdminPolicyError::Untrusted] {
             assert_on(PolicyConfig::resolve(None, Err(error)));
+        }
+    }
+
+    #[test]
+    fn history_is_off_until_chosen_and_can_be_forbidden_like_memory() {
+        let fixture = Fixture::new("cfg-history");
+        for text in ["", "history = 'allow'"] {
+            let policy = resolve(&fixture, None, text);
+            for choice in [None, Some(false)] {
+                let state = policy.history(choice);
+                assert!(!state.enabled && !state.locked, "{text}");
+            }
+            assert!(policy.history(Some(true)).enabled);
+        }
+        for policy in [
+            resolve(&fixture, None, "history = 'off'"),
+            PolicyConfig::history_off_for_tests(),
+            PolicyConfig::unusable_for_tests(),
+            resolve(&fixture, None, "history = 'on'"),
+        ] {
+            let state = policy.history(Some(true));
+            assert!(!state.enabled && state.locked, "{policy:?}");
         }
     }
 
