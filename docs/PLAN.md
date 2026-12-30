@@ -91,7 +91,7 @@ Bu dosya projenin faz faz yol haritasıdır. Her faz bitmeden bir sonrakine geç
 
 **Amaç:** Terminal bilmeyen biri kullanabilsin.
 
-- [ ] Tauri uygulama iskeleti, çekirdeğe bağlantı
+- [x] Tauri uygulama iskeleti, çekirdeğe bağlantı
 - [x] Kurulum sihirbazı:
   - [x] Portalı tarayıcıda aç, e-Devlet ile giriş yapılmasını anlat
   - [x] Panoda `evren_llm_` anahtarını otomatik algıla
@@ -99,8 +99,8 @@ Bu dosya projenin faz faz yol haritasıdır. Her faz bitmeden bir sonrakine geç
   - [x] Şartları göster, kullanıcı onayı al
   - [x] Adım adım görseller, "Takıldım" yardımı
 - [ ] "Resmileşmesine destek ol" ekranı → EVREN Forum / Oylama Merkezi / Sorun Panosu
-- [ ] Sohbet ekranı, dosya sürükle-bırak
-- [ ] Onay pencereleri (ne yapılacağı sade dille)
+- [x] Sohbet ekranı, dosya sürükle-bırak
+- [x] Onay pencereleri (ne yapılacağı sade dille)
 - [ ] Durum çubuğu: 🔒 Güvenli Mod rozeti, kalan kota, kredi, yoğun saat uyarısı
 - [x] Bağlantı hatası: "EVREN'e erişilemiyor… Sorun sürerse BT birimine veya amirine bildir."
 - [x] Hafıza ekranı (gör, düzelt, sil) ve sihirbazda isteğe bağlı açma adımı
@@ -149,8 +149,8 @@ Bu dosya projenin faz faz yol haritasıdır. Her faz bitmeden bir sonrakine geç
 - [x] Windows MSI, Pardus / Debian `.deb`
 - [ ] İmza doğrulamalı otomatik güncelleme (yalnızca GitHub Releases)
 - [x] SBOM üretimi
-- [ ] BT birimleri için kurulum ve `policy.toml` kılavuzu
-- [ ] GPO ile toplu dağıtım dokümanı
+- [x] BT birimleri için kurulum ve `policy.toml` kılavuzu
+- [x] GPO ile toplu dağıtım dokümanı
 
 ---
 
