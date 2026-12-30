@@ -21,6 +21,8 @@ const USER: &str = "evren-llm-api-key";
 const HISTORY_USER_PREFIX: &str = "evren-history-key-v1";
 const HISTORY_KEY_LEN: usize = 32;
 const PROXY_USER: &str = "evren-proxy-credentials";
+#[cfg(feature = "open-providers")]
+const PROVIDER_USER: &str = "evren-provider-key";
 /// Keeps the item well under the 2560 byte limit of Windows Credential Manager.
 const MAX_PROXY_FIELD_CHARS: usize = 256;
 
@@ -286,6 +288,63 @@ impl fmt::Display for ProxyStoreError {
 }
 
 impl std::error::Error for ProxyStoreError {}
+
+/// Saves, loads and deletes the key of the one other provider the user added,
+/// as its own item. The key is stored together with the address it was entered
+/// for and is given out only for that very address.
+#[cfg(feature = "open-providers")]
+pub struct ProviderKeyStore {
+    vault: Vault,
+}
+
+#[cfg(feature = "open-providers")]
+impl ProviderKeyStore {
+    /// Opens the operating system's credential store; it never falls back to a file.
+    pub fn native() -> Result<Self, KeyStoreError> {
+        native_backend().map(|keystore| Self {
+            vault: keystore.vault,
+        })
+    }
+
+    /// Stores the pair, replacing any previously saved one. Neither part may
+    /// hold a line break.
+    pub fn save(&self, address: &str, key: &str) -> Result<(), KeyStoreError> {
+        if address.contains('\n') || key.contains('\n') {
+            return Err(KeyStoreError::Failed);
+        }
+        // Sized up front so no half-written copy is left behind by a reallocation.
+        let mut value = Zeroizing::new(String::with_capacity(address.len() + 1 + key.len()));
+        value.push_str(address);
+        value.push('\n');
+        value.push_str(key);
+        self.vault
+            .entry(PROVIDER_USER)?
+            .set_password(&value)
+            .map_err(map_error)
+    }
+
+    /// The key saved for `address`; `None` when there is none, or when it was
+    /// saved for another address.
+    pub fn load(&self, address: &str) -> Result<Option<Zeroizing<String>>, KeyStoreError> {
+        let value = match self.vault.entry(PROVIDER_USER)?.get_password() {
+            Ok(value) => Zeroizing::new(value),
+            Err(KeyringError::NoEntry) => return Ok(None),
+            Err(error) => return Err(map_error(error)),
+        };
+        Ok(value
+            .split_once('\n')
+            .filter(|(saved, key)| *saved == address && !key.is_empty())
+            .map(|(_, key)| Zeroizing::new(key.to_owned())))
+    }
+
+    /// Deletes the pair, even a corrupt one. Succeeds when none was saved.
+    pub fn delete(&self) -> Result<(), KeyStoreError> {
+        match self.vault.entry(PROVIDER_USER)?.delete_credential() {
+            Ok(()) | Err(KeyringError::NoEntry) => Ok(()),
+            Err(error) => Err(map_error(error)),
+        }
+    }
+}
 
 /// Whether this computer connects through a proxy that can take credentials,
 /// that is, an `https://` proxy named by the machine policy. An unusable policy
@@ -817,6 +876,36 @@ mod tests {
             store.save("user", "other").unwrap_err(),
             ProxyStoreError::Store(KeyStoreError::AccessDenied)
         );
+    }
+
+    #[cfg(feature = "open-providers")]
+    #[test]
+    fn the_provider_key_is_given_out_only_for_its_own_address() {
+        let backend: Arc<CredentialStore> = mock::Store::new().expect("mock store");
+        let store = ProviderKeyStore {
+            vault: Vault::from_store(Ok(backend.clone()), HashMap::new()).expect("vault"),
+        };
+        let address = "https://provider.example/v1";
+        assert!(store.load(address).expect("empty").is_none());
+        store.save(address, "sk-made-up").expect("save");
+        let key = store.load(address).expect("load").expect("key");
+        assert_eq!(key.as_str(), "sk-made-up");
+        for other in [
+            "https://provider.example/v2",
+            "https://provider.example",
+            "https://other.example/v1",
+            "",
+        ] {
+            assert!(store.load(other).expect("load").is_none(), "{other}");
+        }
+        assert!(store.save("a\nb", "k").is_err());
+        assert!(store.save(address, "k\nk").is_err());
+        let api = KeyStore::from_store(Ok(backend.clone()), HashMap::new()).expect("keystore");
+        assert!(api.load().expect("api").is_none());
+
+        store.delete().expect("delete");
+        store.delete().expect("delete again");
+        assert!(store.load(address).expect("load").is_none());
     }
 
     #[cfg(windows)]

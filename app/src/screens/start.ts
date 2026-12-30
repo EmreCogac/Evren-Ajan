@@ -20,6 +20,8 @@ export function startScreen(
     onSettings: () => void;
     onChangeKey: () => void;
     onReadTerms: () => void;
+    /** Gets the way to empty the conversation when who answers changes. */
+    register: (reset: () => void) => void;
   },
 ): Node[] {
   const { bridge, status } = options;
@@ -37,6 +39,10 @@ export function startScreen(
     onReadTerms: options.onReadTerms,
     enterProxy: () => openProxyDialog(doc, bridge),
     screen: options.screen,
+  });
+  options.register(() => {
+    chat.reset();
+    void bar.refresh();
   });
   return [
     el(doc, "h1", {}, tr.appName),

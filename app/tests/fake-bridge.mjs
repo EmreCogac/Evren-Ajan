@@ -23,6 +23,8 @@ export function fakeBridge(state = {}) {
     notHiddenAlone: [],
     proxy: { needed: false, saved: false },
     mode: "secure",
+    provider: null,
+    providerModels: ["model-bir", "model-iki"],
     screen: {
       available: true,
       enabled: false,
@@ -58,6 +60,24 @@ export function fakeBridge(state = {}) {
       run("openModeOff", [], () => {
         fake.mode = "secure";
         return fake.modeWarning ?? null;
+      }),
+    providerGet: () => run("providerGet", [], () => fake.provider),
+    providerPreview: (address) =>
+      run("providerPreview", [address], () => ({
+        host: new URL(address).host,
+        lookalike: new URL(address).host.includes("xn--"),
+      })),
+    providerTest: (form) => run("providerTest", [form], () => fake.providerModels),
+    providerSave: (form, model) =>
+      run("providerSave", [form, model], () => {
+        const { kind, address, host } = form;
+        fake.provider = { kind, address, host, lookalike: false, model, hasKey: true };
+        fake.openMode = { ...fake.openMode, provider: fake.mode === "open" };
+      }),
+    providerDelete: () =>
+      run("providerDelete", [], () => {
+        fake.provider = null;
+        fake.openMode = { ...fake.openMode, provider: false };
       }),
     keySave: (key) => run("keySave", [key], () => void (fake.signedIn = true)),
     termsGet: () =>

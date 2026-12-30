@@ -17,6 +17,12 @@ test("each call names the command and arguments that app/src-tauri has", async (
     await tauriBridge.settingsSet({ masking: false });
     await tauriBridge.openModeOn(1);
     await tauriBridge.openModeOff();
+    const form = { kind: "openai", address: "a", key: "k", host: "h" };
+    await tauriBridge.providerGet();
+    await tauriBridge.providerPreview("a");
+    await tauriBridge.providerTest(form);
+    await tauriBridge.providerSave(form, "m");
+    await tauriBridge.providerDelete();
     await tauriBridge.portalOpen();
     await tauriBridge.clipboardKeyFind();
     await tauriBridge.clipboardKeySave();
@@ -57,6 +63,11 @@ test("each call names the command and arguments that app/src-tauri has", async (
       ["settings_set", { masking: false }],
       ["open_mode_on", { version: 1 }],
       ["open_mode_off"],
+      ["provider_get"],
+      ["provider_preview", { address: "a" }],
+      ["provider_test", { kind: "openai", address: "a", key: "k", host: "h" }],
+      ["provider_save", { kind: "openai", address: "a", key: "k", host: "h", model: "m" }],
+      ["provider_delete"],
       ["portal_open"],
       ["clipboard_key_find"],
       ["clipboard_key_save"],

@@ -10,12 +10,17 @@ const CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self'; \
                    connect-src ipc: http://ipc.localhost; base-uri 'none'; \
                    form-action 'none'; frame-ancestors 'none'";
 
-const COMMANDS: [&str; 49] = [
+const COMMANDS: [&str; 54] = [
     "app_info",
     "status",
     "settings_set",
     "open_mode_on",
     "open_mode_off",
+    "provider_get",
+    "provider_preview",
+    "provider_test",
+    "provider_save",
+    "provider_delete",
     "link_open",
     "portal_open",
     "clipboard_key_find",
@@ -270,8 +275,22 @@ fn no_command_takes_a_path_or_a_host() {
                 "channel: Channel<ChatEvent>",
             ];
             let link = parameter == "url: String" && signature.contains("fn link_open(");
+            // What the user types for Open Mode's one provider. These three alone
+            // take a server's address; the core accepts it only in Open Mode, and
+            // a public build refuses it.
+            let typed = [
+                "kind: String",
+                "address: String",
+                "key: Option<String>",
+                "host: String",
+                "model: String",
+            ];
+            let provider = ["provider_preview", "provider_test", "provider_save"]
+                .iter()
+                .any(|name| signature.contains(&format!("fn {name}(")))
+                && typed.contains(&parameter);
             assert!(
-                link || handles.contains(&parameter) || allowed.contains(&parameter),
+                link || provider || handles.contains(&parameter) || allowed.contains(&parameter),
                 "{parameter}"
             );
         }
@@ -313,6 +332,8 @@ fn rust_dependencies_are_the_expected_ones() {
             "evren-client",
             "evren-core",
             "evren-policy",
+            // Optional: only an open build has it.
+            "evren-providers",
             "evren-screen",
             "open",
             "rfd",
@@ -336,7 +357,7 @@ fn rust_dependencies_are_the_expected_ones() {
     "x11",
 ] }"#;
     assert!(manifest.replace('\r', "").contains(features));
-    // The one feature passes "Açık Mod" on to the core. It is not a default.
+    // The one feature turns "Açık Mod" on, in the core and here. It is not a default.
     let manifest = manifest.replace('\r', "");
     let (_, own) = manifest.split_once("[features]\n").expect("[features]");
     let own: Vec<&str> = own
@@ -344,7 +365,10 @@ fn rust_dependencies_are_the_expected_ones() {
         .take_while(|line| !line.starts_with('['))
         .filter(|line| !line.is_empty() && !line.starts_with('#'))
         .collect();
-    assert_eq!(own, [r#"open-providers = ["evren-core/open-providers"]"#]);
+    assert_eq!(
+        own,
+        [r#"open-providers = ["evren-core/open-providers", "dep:evren-providers"]"#]
+    );
 }
 
 #[test]

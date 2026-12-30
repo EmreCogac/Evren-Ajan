@@ -288,11 +288,26 @@ screen_programs = ["C:\\Program Files\\KurumUygulamasi\\uygulama.exe", "C:\\Prog
 ### 5.2 Açık mod örneği
 
 `locked = true` yoksa ve `mode = "open"` ise Açık Mod'a izin verilir; kullanıcı açık modu seçmediği
-sürece Güvenli Mod etkin kalır. Bugünkü kamu derlemesinde Açık Mod sağlayıcıları bulunmaz.
+sürece Güvenli Mod etkin kalır.
 
 ```toml
 mode = "open"
 ```
+
+**Kamu derlemesinde Açık Mod yoktur:** ek sağlayıcıya bağlanan kod programın içinde bulunmaz, ilgili
+ekran gösterilmez ve komutlar her zaman reddedilir; `policy.toml` bunu değiştiremez.
+
+**Açık derlemede** (ayrıca derlenen sürüm) `mode` ve `locked` şunları yapar:
+
+- `mode = "open"` ve `locked` true değil: kullanıcı uyarıyı onaylayıp Açık Mod'a geçebilir ve tek
+  bir sağlayıcı (adres, anahtar, model) ekleyebilir. O sırada ağ izni yalnızca bu adrese verilir;
+  yerel ya da özel ağa çözülen adresler reddedilir (vekil sunucu kullanılıyorsa adı vekil çözer).
+- `locked = true` ya da `mode = "secure"`: Açık Mod'a geçilemez, sağlayıcı eklenemez, sınanamaz ve
+  kullanılamaz. Kullanım sırasında kilit gelirse sonraki ileti gönderilmez. Kayıtlı sağlayıcı
+  silinebilir.
+- Sağlayıcı ayarı kullanıcı klasöründe `provider.toml` dosyasındadır (anahtar içermez). Anahtar
+  işletim sisteminin kasasında `evren-provider-key` adlı ayrı bir öğedir. Sağlayıcıyla yapılan
+  konuşmalar kaydedilmez, hafıza ve ekran yardımcısı bu konuşmalarda kapalıdır.
 
 ## 6. Kurumsal proxy ve kendi kök sertifikanız
 

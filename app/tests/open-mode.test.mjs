@@ -79,7 +79,7 @@ test("the switch needs the warning, and one click goes back from any screen", as
   const app = await modeScreen({ openMode: openBuild });
   await app.press(text.enter);
   const dialog = app.doc.body.find("dialog")[0];
-  for (const line of [text.title, ...text.body, text.noProvider]) assert.ok(dialog.textContent.includes(line), line);
+  for (const line of [text.title, ...text.body, text.afterwards]) assert.ok(dialog.textContent.includes(line), line);
   await answer(app, text.stay);
   assert.equal(app.called("openModeOn").length, 0);
   shows(app, "secure");
