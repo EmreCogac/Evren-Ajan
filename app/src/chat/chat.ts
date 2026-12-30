@@ -121,6 +121,7 @@ export function createChat(
 
   const approvals = createApprovals(doc, {
     answer: (questionId, allow) => {
+      if (allow) options.screen?.approved();
       bridge.approvalAnswer(questionId, allow).catch((error) => {
         if ((error as { code?: unknown } | null)?.code === "not_found") say(tr.approval.invalid);
         else failed(error);
@@ -237,7 +238,10 @@ export function createChat(
         }
         break;
       case "approval":
-        if (!run.ended) approvals.ask(message);
+        if (!run.ended) {
+          approvals.ask(message);
+          options.screen?.asking();
+        }
         return;
       case "notice":
         run.turn.note(message.text);
@@ -259,9 +263,14 @@ export function createChat(
     stick();
   }
 
+  /** What to add after a stop that may have come too late for the other program. */
+  const afterStop = () => (options.screen?.mayHaveActed ? tr.screen.indicator.lookAtWindow : null);
+
   function finish(run: Run, stopped: boolean) {
+    const late = stopped ? afterStop() : null;
     options.screen?.end();
     close(run, stopped);
+    if (late) say(late);
     const text = run.turn.plain();
     announcer.textContent = stopped
       ? tr.chat.stopped
@@ -306,13 +315,15 @@ export function createChat(
     run.stopped = true;
     close(run, true);
     announcer.textContent = tr.chat.stopped;
+    const late = afterStop();
+    if (late) say(late);
     options.screen?.stopping();
     const ask = (): Promise<void> =>
       bridge.chatStop().then(
         (problem) => {
           if (latest !== run) return;
           options.screen?.end();
-          if (problem) say(problem);
+          if (problem) say(late ? `${late} ${problem}` : problem);
           problems.replaceChildren();
           afterRun();
         },

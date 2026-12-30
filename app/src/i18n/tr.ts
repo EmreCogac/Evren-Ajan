@@ -480,6 +480,8 @@ export const tr = {
       listing: "Açık pencerelerin listesine bakıyor.",
       reading: "Ne yapıyor: okuyor",
       acting: "Ne yapıyor: işlem yapıyor",
+      waiting: "Ne yapıyor: onayını bekliyor",
+      lookAtWindow: "İşlem yapılmış olabilir. Programın penceresine bak; emin olmadan yeniden deneme.",
       stop: "Durdur",
       stopping: "Durduruluyor…",
       stopFailed: "Durdurulamadı. Durdur düğmesine yeniden bas.",

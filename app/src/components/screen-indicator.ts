@@ -16,7 +16,13 @@ export type ScreenIndicator = {
   /** Takes over what the core reports. */
   show(enabled: boolean): void;
   refresh(): Promise<void>;
+  /** The core tells this before it asks, so the step is not running yet. */
   begin(use: ScreenUse, stop: () => void): void;
+  /** An approval question for the step is open. */
+  asking(): void;
+  approved(): void;
+  /** Something may already have been done in the other program. */
+  readonly mayHaveActed: boolean;
   /** A stop was asked for; the bar stays until the core confirms it. */
   stopping(): void;
   stopFailed(again: () => void): void;
@@ -30,6 +36,8 @@ export function createScreenIndicator(doc: Document, bridge: Bridge): ScreenIndi
   const info = el(doc, "div", { role: "status" });
   let onStop: (() => void) | null = null;
   let enabled = false;
+  let use: ScreenUse | null = null;
+  let waiting = false;
   const stopButton = button(doc, text.stop, () => control.stop(), "primary");
   const bar = el(doc, "div", { class: "screen-bar", hidden: "" }, info);
   const mark = el(doc, "div", { class: "screen-slot" });
@@ -42,6 +50,11 @@ export function createScreenIndicator(doc: Document, bridge: Bridge): ScreenIndi
   const paintMark = () =>
     mark.replaceChildren(...(enabled && !onStop ? [el(doc, "p", { class: "screen-mark" }, text.mark)] : []));
   const where = (program: string | null) => (program === null ? text.listing : text.program(program));
+  const step = () => {
+    if (!use) return;
+    const doing = waiting ? text.waiting : use.kind === "act" ? text.acting : text.reading;
+    lines(where(use.program), doing);
+  };
 
   const control: ScreenIndicator = {
     bar,
@@ -61,12 +74,27 @@ export function createScreenIndicator(doc: Document, bridge: Bridge): ScreenIndi
         // Without an answer nothing is claimed.
       }
     },
-    begin(use, stop) {
+    begin(next, stop) {
       onStop = stop;
-      lines(where(use.program), use.kind === "act" ? text.acting : text.reading);
+      use = next;
+      waiting = false;
+      step();
       bar.appendChild(stopButton);
       bar.removeAttribute("hidden");
       paintMark();
+    },
+    asking() {
+      if (!onStop) return;
+      waiting = true;
+      step();
+    },
+    approved() {
+      if (!onStop) return;
+      waiting = false;
+      step();
+    },
+    get mayHaveActed() {
+      return use?.kind === "act" && !waiting;
     },
     stopping() {
       if (onStop) lines(text.stopping);
@@ -78,6 +106,7 @@ export function createScreenIndicator(doc: Document, bridge: Bridge): ScreenIndi
     },
     end() {
       onStop = null;
+      use = null;
       info.replaceChildren();
       stopButton.remove();
       bar.setAttribute("hidden", "");

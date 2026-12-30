@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { ARM_DELAY_MS } from "../src/approval/approval.ts";
 import { tr } from "../src/i18n/tr.ts";
 import { open } from "./app.mjs";
 import { settle } from "./dom.mjs";
@@ -142,6 +143,30 @@ test("one click stops, and the bar stays until the core confirms it", async () =
   await app.press(words.stop);
   assert.equal(app.called("chatStop").length, 2);
   assert.ok(!shown(app));
+});
+
+test("before the answer the bar says it waits, and a late stop says to look at the window", async () => {
+  const app = await running();
+  await app.step("started", { kind: "act", program: "defter.exe" });
+  app.sends[0].send({ type: "approval", id: 1, title: "Pencere", target: "defter.exe", level: "command", details: null });
+  await settle();
+  assert.ok(bar(app).textContent.includes(words.waiting));
+  const allow = app.doc.body.find("button").find((b) => b.textContent === tr.approval.allowCommand);
+  await new Promise((resolve) => setTimeout(resolve, ARM_DELAY_MS + 50));
+  allow.click();
+  await settle();
+  assert.ok(bar(app).textContent.includes(words.acting));
+  await app.press(words.stop);
+  assert.ok(app.text().includes(words.lookAtWindow));
+});
+
+test("a stop before the approval does not say anything may have happened", async () => {
+  const app = await running();
+  await app.step("started", { kind: "act", program: "defter.exe" });
+  app.sends[0].send({ type: "approval", id: 1, title: "Pencere", target: "defter.exe", level: "command", details: null });
+  await settle();
+  await app.press(words.stop);
+  assert.ok(!app.text().includes(words.lookAtWindow));
 });
 
 test("Esc stops screen work, and only that", async () => {
