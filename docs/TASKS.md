@@ -687,20 +687,20 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T4.12
   - Bitti sayılır: "Verileriniz yurt dışındaki sunuculara gidebilir." cümlesi aynen yer alıyor.
 
-- [ ] **T5.2** — "Açık Mod" durum rozeti
+- [~] **T5.2** — "Açık Mod" durum rozeti — Ajan: claude-code/sonnet-5.6 · 2026-12-30
   - Yer: `app/src/components/`
   - Bağımlı: T5.6
   - Bitti sayılır: Açık Modda sürekli ve belirgin görünüyor; testli.
 
 ### Normal
 
-- [ ] **T5.3** — OpenAI uyumlu ek sağlayıcı
+- [~] **T5.3** — OpenAI uyumlu ek sağlayıcı — Ajan: claude-code/sonnet-5.6 · 2026-12-30
   - Yer: `crates/providers/`
   - Bağımlı: T5.5
   - Not: Sağlayıcı listesi için bkz. Ö8.
   - Bitti sayılır: Yalnızca `open-providers` ile derleniyor; `policy` istemcisi kullanılıyor; `wiremock` ile testli.
 
-- [ ] **T5.4** — Anthropic uyumlu ek sağlayıcı
+- [~] **T5.4** — Anthropic uyumlu ek sağlayıcı — Ajan: claude-code/sonnet-5.6 · 2026-12-30
   - Yer: `crates/providers/`
   - Bağımlı: T5.5
   - Not: Sağlayıcı listesi için bkz. Ö8.
@@ -713,7 +713,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T4.12
   - Bitti sayılır: Varsayılan derlemede feature kapalı; EVREN davranışı değişmiyor; mevcut testler geçiyor.
 
-- [ ] **T5.6** — Mod değiştirme, yönetici kilidi ve açık onay
+- [~] **T5.6** — Mod değiştirme, yönetici kilidi ve açık onay — Ajan: claude-code/sonnet-5.6 · 2026-12-30
   - Yer: `crates/policy`, `app/`
   - Bağımlı: T5.1, T5.5
   - Bitti sayılır: Varsayılan güvenli; kilit varken açılamıyor; uyarı onaylanmadan geçilmiyor; geçiş denetim kaydında; testli.
