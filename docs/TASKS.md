@@ -833,7 +833,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T6.4
   - Bitti sayılır: Aynı sürüm numaralı farklı bir MSI üstüne kurulunca dosyalar yenileniyor, tek kayıt kalıyor, kurum ayarı korunuyor; kılavuz sonuca göre düzeltilmiş.
 
-- [~] **T6.15** — Güvenlik düzeltmelerinin bağımsız yeniden incelemesi — Ajan: claude-code/sonnet-5.6 · 2026-12-30
+- [x] **T6.15** — Güvenlik düzeltmelerinin bağımsız yeniden incelemesi — Ajan: claude-code/sonnet-5.6 · 2026-12-30 · ebb85c7
   - Yer: `docs/GUVENLIK_INCELEMESI.md`
   - Bağımlı: T6.13, T7.6
   - Bitti sayılır: `31e96d7` sonrasındaki değişiklikler, onları yazmayan bir ajan tarafından incelenmiş; bulgular düzeltilmiş ya da yazılmış.
