@@ -149,7 +149,19 @@ fn formulas(text: &str) -> Vec<String> {
     let mut start = 0;
     // Where the line of the latest formula ends.
     let mut covered = 0;
+    // The cell as a program with `;` or tab as the separator sees it: its end, and
+    // the last sign of a call in it. Kept, so that a long line is read only once.
+    let mut wide_end = 0;
+    let mut last_call = None;
     for piece in text.split(['\n', '\r', ';', ',', '\t']) {
+        if start == 0 || start > wide_end {
+            wide_end = text[start..]
+                .find([';', '\t', '\n', '\r'])
+                .map_or(text.len(), |length| start + length);
+            last_call = text[start..wide_end]
+                .rfind(['(', '!', '|'])
+                .map(|offset| start + offset);
+        }
         let cell = piece.trim_start_matches(padding);
         let formula = match cell.chars().next() {
             Some('=' | '@' | '＝' | '＠') => true,
@@ -158,7 +170,10 @@ fn formulas(text: &str) -> Vec<String> {
         };
         let at = start + piece.len() - cell.len();
         // With `;` as the separator, `-5,5+X()` is one cell and a formula.
-        let formula = formula || continues_as_formula(&text[at..], cell);
+        let after = at + cell.len();
+        let formula = formula
+            || last_call.is_some_and(|call| call > after)
+                && continues_as_formula(cell, &text[after..wide_end]);
         if formula && at >= covered {
             let rest = rest_of_line(text, at);
             covered = at + rest.len();
@@ -188,22 +203,14 @@ fn is_plain_number(cell: &str) -> bool {
             .all(|c| c.is_ascii_digit() || c.is_whitespace() || ".()-%₺€$".contains(c))
 }
 
-/// Whether a signed number, cut off at a comma, goes on as a formula that can
-/// call something: the comma is then the decimal one.
-fn continues_as_formula(from: &str, cell: &str) -> bool {
-    if !matches!(cell.chars().next(), Some('+' | '-' | '＋' | '－')) {
-        return false;
-    }
-    let Some(rest) = from[cell.len()..].strip_prefix(',') else {
-        return false;
-    };
-    let rest = rest
-        .split([';', '\t', '\n', '\r'])
-        .next()
-        .unwrap_or_default();
-    rest.trim_start()
-        .starts_with(|c: char| c.is_ascii_digit() || "+-*/^&<>=%)".contains(c))
-        && rest.contains(['(', '!', '|'])
+/// Whether a signed number, cut off at a comma, goes on as a formula in `rest`:
+/// the comma is then the decimal one.
+fn continues_as_formula(cell: &str, rest: &str) -> bool {
+    matches!(cell.chars().next(), Some('+' | '-' | '＋' | '－'))
+        && rest.strip_prefix(',').is_some_and(|rest| {
+            rest.trim_start()
+                .starts_with(|c: char| c.is_ascii_digit() || "+-*/^&<>=%)".contains(c))
+        })
 }
 
 /// Everything from the formula at `at` to the end of its line, so that any
@@ -382,6 +389,14 @@ mod tests {
     fn a_line_full_of_formulas_is_kept_once() {
         let line = "=1;".repeat(100_000);
         assert_eq!(formulas(&line), [line]);
+    }
+
+    #[test]
+    fn a_long_line_of_negative_numbers_is_read_once() {
+        let line = "-1,".repeat(1_000_000);
+        assert!(formulas(&line).is_empty());
+        assert_eq!(formulas(&format!("{line}5;(x)")).len(), 0);
+        assert_eq!(formulas(&format!("{line}5+X(A2)")).len(), 1);
     }
 
     #[test]
