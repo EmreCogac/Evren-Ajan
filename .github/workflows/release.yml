@@ -163,6 +163,31 @@ jobs:
           cp app/src-tauri/packaging/bin/evren-ajan-x86_64-pc-windows-msvc.exe "$stage/evren-ajan.exe"
           (cd "$RUNNER_TEMP/cli" && 7z a -tzip "$GITHUB_WORKSPACE/dist/$(basename "$stage").zip" "$(basename "$stage")")
 
+      # Only for the upgrade test; never part of a release. Another build of the same
+      # version: the built programs get a few bytes appended and are bundled again,
+      # without compiling. The package gets a new ProductCode by itself. Everything
+      # is put back afterwards.
+      - name: Build another MSI of the same version
+        working-directory: app
+        run: |
+          changed=(../target/release/evren-ajan-app.exe
+            src-tauri/packaging/bin/evren-ajan-x86_64-pc-windows-msvc.exe
+            src-tauri/packaging/gen/NOTICE.txt)
+          mkdir -p "$RUNNER_TEMP/original"
+          for file in "${changed[@]}"; do
+            cp -p "$file" "$RUNNER_TEMP/original/"
+            printf '\nsecond build of the same version\n' >> "$file"
+          done
+          cargo tauri bundle --bundles msi \
+            --config src-tauri/packaging/release.conf.json \
+            --config src-tauri/packaging/windows.conf.json
+          mkdir -p "$GITHUB_WORKSPACE/upgrade"
+          cp "$GITHUB_WORKSPACE/target/release/bundle/msi/"*_"$VERSION"_x64_tr-TR.msi \
+            "$GITHUB_WORKSPACE/upgrade/same-version.msi"
+          for file in "${changed[@]}"; do
+            cp -p "$RUNNER_TEMP/original/$(basename "$file")" "$file"
+          done
+
       # Only for the upgrade test; never part of a release.
       - name: Build a newer MSI to test the upgrade
         working-directory: app
@@ -340,7 +365,7 @@ jobs:
           name: upgrade-windows
           path: upgrade
 
-      - name: Install, repair, upgrade and uninstall
+      - name: Install, repair, upgrade, reinstall and uninstall
         shell: pwsh
         env:
           VERSION: ${{ needs.check.outputs.version }}
@@ -349,7 +374,8 @@ jobs:
           $newer = "$($parts[0]).$($parts[1]).$([int]$parts[2] + 1)"
           ./app/src-tauri/packaging/test-msi.ps1 `
             -Msi "dist/evren-ajan-gayriresmi_$($env:VERSION)_x64.msi" `
-            -UpgradeMsi upgrade/newer.msi -Version $env:VERSION -UpgradeVersion $newer
+            -UpgradeMsi upgrade/newer.msi -SameVersionMsi upgrade/same-version.msi `
+            -Version $env:VERSION -UpgradeVersion $newer
 
   test-deb:
     name: test .deb (${{ matrix.image }})
