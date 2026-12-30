@@ -1305,6 +1305,66 @@ dialog.approval[open] {
   }
 }
 
+/* The sidebar is packed: every row is one target (44 px) high, and the list gets the rest. */
+.sidebar .side-head {
+  padding-block: var(--space-2) var(--space-1);
+}
+
+.sidebar .side-head h1 {
+  font-size: 1.15rem;
+}
+
+.sidebar .side-body {
+  gap: 2px;
+  padding-block: 0;
+}
+
+.sidebar button[data-new],
+.sidebar .folder button,
+.sidebar .folder summary,
+.sidebar .history .history-open,
+.sidebar .history .history-remove,
+.sidebar .history-head input,
+.sidebar .side-links .entry,
+.sidebar .badge summary {
+  min-height: 2.45rem;
+  padding-block: 0;
+}
+
+.sidebar .folder {
+  padding-block: 2px 0;
+}
+
+.sidebar .history {
+  padding-top: 2px;
+}
+
+.sidebar .history li {
+  contain-intrinsic-size: auto 2.45rem;
+}
+
+.sidebar .history h3 {
+  margin: 0;
+  line-height: 1.3;
+}
+
+.sidebar .side-foot {
+  padding-block: var(--space-1) var(--space-2);
+}
+
+.sidebar .badge summary {
+  line-height: 2.3rem;
+}
+
+.sidebar .unofficial {
+  margin-top: var(--space-1);
+  line-height: 1.3;
+}
+
+.sidebar .status-bar .quota {
+  line-height: 1.3;
+}
+
 /* Narrow: the sidebar becomes a top bar. The mode and the notice stay in it. */
 @media (max-width: 42.5em) {
   #root {
@@ -1362,9 +1422,10 @@ dialog.approval[open] {
     flex: none;
   }
 
+  /* Short enough that the entries under the list stay in view. */
   .history-body {
     flex: none;
-    max-height: 40vh;
+    max-height: 25vh;
   }
 
   .greeting h2 {
@@ -1386,7 +1447,7 @@ dialog.approval[open] {
   }
 
   .sidebar[data-open] {
-    max-height: 70vh;
+    max-height: 80vh;
   }
 }
 

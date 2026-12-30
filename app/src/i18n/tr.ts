@@ -341,7 +341,7 @@ export const tr = {
     turnOnText: [
       "Sohbetler yalnızca bu bilgisayarda, şifrelenerek saklanır.",
       "İstediğin zaman silebilirsin.",
-      "Bu Windows hesabını kullanan herkes sohbetleri açıp okuyabilir.",
+      "Bu bilgisayarda senin hesabını kullanan herkes sohbetleri açıp okuyabilir.",
     ],
     turnOnConfirm: "Evet, aç",
     empty: "Henüz sohbet yok.",
