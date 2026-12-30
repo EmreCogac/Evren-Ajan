@@ -147,6 +147,18 @@ impl PolicyConfig {
         }
     }
 
+    /// An administrator who forbids the screen helper, for tests of other crates.
+    #[cfg(any(test, feature = "test-util"))]
+    pub fn screen_off_for_tests() -> Self {
+        Self::resolve(
+            None,
+            Ok(Some(AdminPolicy {
+                screen: AdminMemory::Off,
+                ..AdminPolicy::default()
+            })),
+        )
+    }
+
     /// A policy that permits Open Mode, with a user who has not asked for it,
     /// for tests of other crates.
     #[cfg(any(test, feature = "test-util"))]

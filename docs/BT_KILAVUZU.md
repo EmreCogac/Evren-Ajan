@@ -271,8 +271,8 @@ proxy = "http://proxy.kurum.local:3128"
   dosyası kullanılamazsa hafıza kapalı ve kilitli kalır.
 - **Ekran yardımcısı:** `screen = "off"` yardımcıyı kapatır ve kilitler; arayüzde "Ekran yardımcısı
   yöneticin tarafından kapatıldı." yazar. `screen = "allow"` kullanıcıya bırakır; varsayılan
-  kapalıdır. Policy dosyası kullanılamazsa kapalı ve kilitli kalır. Ekran yardımcısı Faz 7
-  kapsamındadır.
+  kapalıdır. Policy dosyası kullanılamazsa kapalı ve kilitli kalır. Arayüzde Ayarlar > Ekran
+  yardımcısı bölümünden açılır; yalnızca Windows'ta kullanılabilir.
 - **Program sınırı örneği:** aşağıdaki ayar ekran yardımcısını yalnızca iki programla sınırlar.
   Yol düz, tam, yerel bir `X:\...\.exe` yolu olmalıdır; ağ/aygıt/göreli yollar, `.`/`..`, çift
   ayırıcı, `:` akışı, aygıt adları ve 8.3 kısa adlar reddedilir. Tarayıcılar, parola yöneticileri,

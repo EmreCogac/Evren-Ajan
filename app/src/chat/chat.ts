@@ -1,6 +1,7 @@
 /** The chat on the main screen: folder, conversation, question field, approvals and undo. */
 import { createApprovals } from "../approval/approval.ts";
 import type { ChatBridge, ChatMessage, SavedTurn } from "../bridge.ts";
+import type { ScreenIndicator } from "../components/screen-indicator.ts";
 import { button } from "../components/button.ts";
 import { connectionError } from "../components/connection-error.ts";
 import { el, nextId } from "../components/dom.ts";
@@ -30,6 +31,8 @@ export function createChat(
     onReadTerms: () => void;
     /** Resolves to whether the proxy's password was saved. */
     enterProxy?: () => Promise<boolean>;
+    /** Told when a screen tool starts and ends. */
+    screen?: ScreenIndicator;
     frame?: (run: () => void) => void;
   },
 ): Chat {
@@ -201,6 +204,7 @@ export function createChat(
     follow = true;
     stick();
     say("");
+    options.screen?.end();
     announcer.textContent = tr.chat.working;
     setBusy(true);
 
@@ -227,6 +231,10 @@ export function createChat(
         // A step that is over takes its question with it.
         if (message.state !== "started" && approvals.withdraw(message.id)) say(tr.approval.invalid);
         run.turn.tool(message);
+        if (message.screen) {
+          if (message.state === "started") options.screen?.begin(message.screen, stop);
+          else options.screen?.end();
+        }
         break;
       case "approval":
         if (!run.ended) approvals.ask(message);
@@ -252,6 +260,7 @@ export function createChat(
   }
 
   function finish(run: Run, stopped: boolean) {
+    options.screen?.end();
     close(run, stopped);
     const text = run.turn.plain();
     announcer.textContent = stopped
@@ -260,6 +269,7 @@ export function createChat(
   }
 
   function fail(run: Run, error: unknown) {
+    options.screen?.end();
     close(run, false);
     // A heading with nothing under it says nothing.
     if (run.turn.empty) run.turn.element.remove();
@@ -296,16 +306,19 @@ export function createChat(
     run.stopped = true;
     close(run, true);
     announcer.textContent = tr.chat.stopped;
+    options.screen?.stopping();
     const ask = (): Promise<void> =>
       bridge.chatStop().then(
         (problem) => {
           if (latest !== run) return;
+          options.screen?.end();
           if (problem) say(problem);
           problems.replaceChildren();
           afterRun();
         },
         () => {
           if (latest !== run) return;
+          options.screen?.stopFailed(() => void ask());
           problems.replaceChildren(notice(doc, tr.chat.stopFailed, "error"), button(doc, tr.chat.stopAgain, ask));
         },
       );

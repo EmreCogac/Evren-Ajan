@@ -579,3 +579,40 @@ async fn the_proxy_password_is_not_changed_under_a_run() {
     .unwrap();
     assert!(chat.app.proxy.saved().is_none());
 }
+
+#[test]
+fn a_screen_step_names_its_program_for_the_indicator() {
+    let shown = |tool, target| {
+        screen_use(tool, target).map(|used| json!({"kind": used.kind, "program": used.program}))
+    };
+    assert_eq!(
+        shown("screen_read", "defter.exe"),
+        Some(json!({"kind": "read", "program": "defter.exe"}))
+    );
+    assert_eq!(
+        shown("screen_read", screen::LIST_TARGET),
+        Some(json!({"kind": "read", "program": null}))
+    );
+    assert_eq!(
+        shown("screen_act", "defter.exe: yazma"),
+        Some(json!({"kind": "act", "program": "defter.exe"}))
+    );
+    assert_eq!(shown("read_file", "defter.exe"), None);
+}
+
+#[tokio::test]
+async fn switching_the_helper_off_ends_only_a_run_that_uses_the_screen() {
+    let chat = chatting().await;
+    let gate = chat.bridge().chat.gate.clone();
+    let (run, stop) = gate.begin(Arc::new(|_| true)).unwrap();
+
+    // Turning it on widens what the agent may do: not during a run.
+    let on = chat.bridge().screen_set(true).await;
+    assert_eq!(code(on), "busy_chat");
+    chat.bridge().screen_set(false).await.unwrap();
+    assert!(!*stop.borrow());
+
+    gate.set_on_screen(run.serial, true);
+    chat.bridge().screen_set(false).await.unwrap();
+    assert!(*stop.borrow());
+}
