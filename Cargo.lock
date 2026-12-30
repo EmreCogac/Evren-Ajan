@@ -1218,6 +1218,7 @@ dependencies = [
  "evren-masking",
  "evren-mcp-office",
  "evren-policy",
+ "evren-providers",
  "evren-screen",
  "getrandom 0.4.3",
  "rustix",
@@ -1269,6 +1270,15 @@ dependencies = [
  "tokio-rustls",
  "toml",
  "windows-permissions",
+ "zeroize",
+]
+
+[[package]]
+name = "evren-providers"
+version = "0.1.0"
+dependencies = [
+ "evren-policy",
+ "serde_json",
  "zeroize",
 ]
 

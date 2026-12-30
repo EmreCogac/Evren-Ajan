@@ -9,6 +9,10 @@ publish = false
 name = "evren-ajan-app"
 path = "src/main.rs"
 
+[features]
+# Passed on to evren-core. Never in a public build.
+open-providers = ["evren-core/open-providers"]
+
 [dependencies]
 # Text only; read for the two clipboard commands.
 arboard = { version = "3.7.0", default-features = false }

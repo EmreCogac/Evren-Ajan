@@ -43,11 +43,15 @@ jobs:
       - name: Check formatting
         run: cargo fmt --all -- --check
 
+      # The public build: no feature. The open build has its own job.
       - name: Run clippy
-        run: cargo clippy --all-targets --all-features -- -D warnings
+        run: cargo clippy --all-targets -- -D warnings
 
       - name: Run tests
-        run: cargo test --all-targets --all-features
+        run: cargo test --all-targets
+
+      - name: No provider code in the public dependency trees
+        run: node .github/scripts/check-public-build.mjs tree
 
       - name: Install cargo-audit
         run: cargo install cargo-audit --locked
@@ -114,6 +118,12 @@ jobs:
       - name: Build the app without bundling
         run: cargo build -p evren-app --release
 
+      - name: Build the CLI
+        run: cargo build -p evren-cli --release
+
+      - name: No provider code in the public programs
+        run: node .github/scripts/check-public-build.mjs binary target/release/evren-ajan-app target/release/evren-ajan
+
       # Shows that the window opens; the screenshot is for a human to look at.
       - name: Start the app under a virtual display (Linux)
         if: runner.os == 'Linux'
@@ -151,6 +161,66 @@ jobs:
       - name: Run npm audit
         working-directory: app
         run: npm audit
+
+  # The build with `open-providers`. One OS is enough: that code has no part
+  # that differs between systems.
+  open:
+    name: open build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          submodules: false
+          persist-credentials: false
+
+      - name: Install WebView libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends libwebkit2gtk-4.1-dev libdbus-1-dev pkg-config
+
+      - name: Install Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+
+      - name: Install Rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal --component clippy
+          rustup default stable
+
+      - name: Build the frontend
+        working-directory: app
+        run: |
+          npm ci --ignore-scripts
+          npm run build
+
+      - name: Run clippy
+        run: cargo clippy --workspace --all-targets --all-features -- -D warnings
+
+      - name: Run tests
+        run: cargo test --workspace --all-targets --all-features
+
+      # The two checks of the public build must be able to fail.
+      - name: The dependency tree check finds the providers crate
+        run: node .github/scripts/check-public-build.mjs tree --open
+
+      - name: Build the open programs
+        run: >-
+          cargo build --release --locked -p evren-app -p evren-cli
+          --features evren-app/open-providers,evren-cli/open-providers
+
+      - name: The program check finds the provider strings
+        run: |
+          check=.github/scripts/check-public-build.mjs
+          node $check binary --open target/release/evren-ajan-app target/release/evren-ajan
+          for program in target/release/evren-ajan-app target/release/evren-ajan; do
+            if node $check binary "$program"; then
+              echo "an open build passed as a public one" >&2
+              exit 1
+            fi
+          done
 
   deny:
     name: cargo deny
