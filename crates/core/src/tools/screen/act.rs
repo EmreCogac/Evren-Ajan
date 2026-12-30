@@ -125,6 +125,12 @@ fn field<'a>(arguments: &'a Value, key: &str) -> Option<&'a str> {
     arguments.get(key).and_then(Value::as_str)
 }
 
+/// A name as `screen_read` shows it, without the space that can be left where
+/// an invisible character was at either end.
+fn shown_name(name: &str) -> String {
+    one_line(name).trim().to_owned()
+}
+
 fn parse(arguments: &Value) -> Result<Call, ToolError> {
     let window = arguments
         .get("window")
@@ -153,7 +159,7 @@ fn parse(arguments: &Value) -> Result<Call, ToolError> {
     let role = field(arguments, "role")
         .and_then(|role| ROLES.into_iter().find(|r| role_name(*r) == role))
         .ok_or(ToolError::InvalidArguments)?;
-    let name = one_line(field(arguments, "name").ok_or(ToolError::InvalidArguments)?);
+    let name = shown_name(field(arguments, "name").ok_or(ToolError::InvalidArguments)?);
     if !action.fits(role) {
         return Err(ToolError::Refused(ActError::Unsupported.message()));
     }
@@ -285,7 +291,7 @@ impl ScreenAct {
             return Err(refused(ActError::Changed));
         }
         let element =
-            describe(snapshot, call.role, |name| one_line(name) == call.name).map_err(refused)?;
+            describe(snapshot, call.role, |name| shown_name(name) == call.name).map_err(refused)?;
         Ok((now, element))
     }
 
