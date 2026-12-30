@@ -343,6 +343,8 @@ fn rust_dependencies_are_the_expected_ones() {
             "zeroize",
             "tauri-build",
             "evren-client",
+            // For tests only: its `test-util`, so that a test can write documents.
+            "evren-core",
             "evren-policy",
             "serde_json",
             "tokio",

@@ -465,3 +465,5 @@ async fn the_next_undo_can_be_seen_without_undoing_it() {
 
 #[cfg(all(feature = "open-providers", feature = "test-util"))]
 mod open;
+
+mod closing;
