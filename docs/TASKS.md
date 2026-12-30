@@ -544,7 +544,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T3.9, T3.15
   - Bitti sayılır: Son değişiklik hangi dosya olduğu gösterilerek tek tıkla geri alınıyor; testli.
 
-- [~] **T3.22** — Kurum proxy'si için kullanıcı adı ve parola girişi — Ajan: claude-code/sonnet-5.6 · 2026-12-29
+- [x] **T3.22** — Kurum proxy'si için kullanıcı adı ve parola girişi — Ajan: claude-code/sonnet-5.6 · 2026-12-30 · 1f0a7ed
   - Yer: `app/src/`, `crates/policy/src/http.rs`, `crates/evren-client/src/client.rs`
   - Bağımlı: T3.13
   - Bitti sayılır: Kimlik doğrulama isteyen proxy'de bilgiler gizli alandan alınıyor, yalnızca anahtar zincirinde duruyor ve yalnızca `https` proxy'ye gidiyor; hata ayrı ve anlaşılır; testli.
