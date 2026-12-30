@@ -1,7 +1,7 @@
 //! Reading the text of one window the user has allowed.
 //!
 //! Nothing here clicks, types or takes pictures. The window is read in a child
-//! process ([`runner`]) that is killed when it hangs; the parent asks
+//! process ([`runner`](evren_child::runner)) that is killed when it hangs; the parent asks
 //! [`ScreenControl::check`] before and after, and takes from the child only
 //! what [`Snapshot::is_within_limits`] accepts.
 //!
@@ -11,7 +11,6 @@
 #![forbid(unsafe_code)]
 
 mod helper;
-pub mod runner;
 pub mod tree;
 #[cfg(windows)]
 mod uia;
@@ -23,6 +22,7 @@ use std::path::PathBuf;
 use evren_policy::screen::{Elevation, ProgramFacts, ScreenControl};
 use thiserror::Error;
 
+pub use evren_child::runner;
 pub use helper::{ChildReader, HELPER_ARGUMENT, ReadRequest, Reader, helper_main};
 pub use tree::{Element, Role, Snapshot, States};
 

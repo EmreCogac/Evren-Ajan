@@ -20,7 +20,7 @@ const TEST_LEVELS: &[(&str, ApprovalLevel)] = &[
 
 /// The server runs a limited number of calls at a time, and tests share it.
 /// Shared with the office tests, so that they never take slots from each other.
-pub(super) static ONE_AT_A_TIME: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+pub(crate) static ONE_AT_A_TIME: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 /// Holds every document slot until the returned senders are dropped.
 fn hold_document_slots() -> Vec<mpsc::Sender<()>> {

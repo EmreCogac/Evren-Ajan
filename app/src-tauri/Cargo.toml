@@ -15,7 +15,6 @@ arboard = { version = "3.7.0", default-features = false }
 evren-client = { path = "../../crates/evren-client" }
 evren-core = { path = "../../crates/core" }
 evren-policy = { path = "../../crates/policy" }
-evren-screen = { path = "../../crates/screen" }
 # Opens a checked address in the browser, on Windows without a shell.
 open = { version = "5.4.5", features = ["shellexecute-on-windows"] }
 # Only for the message shown when the window cannot be opened.
