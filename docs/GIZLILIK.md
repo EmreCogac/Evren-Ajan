@@ -1,7 +1,7 @@
 # Gizlilik beyanı
 
 Bu belge Evren Ajan (gayriresmi) programının hangi bilgileri nereye gönderdiğini, nerede sakladığını ve
-nasıl sileceğini anlatır. Program resmi bir ürün, bu belge resmi bir politika değildir. Anlatılanlar
+nasıl sileceğini anlatır. Bu program resmi bir ürün değildir; bu belge de resmi bir politika değildir. Anlatılanlar
 programın bugünkü koduna dayanır; kod değişirse belge de güncellenir. Teknik kurallar için
 [BT kılavuzu](BT_KILAVUZU.md) geçerlidir.
 
@@ -34,7 +34,8 @@ yalnızca modele giden kopyada yapılır; ekranda ve dosyada gerçek değer kal�
 olduğu gibi gider. Senin eklediğin gizleme listesi yalnızca program açıkken tutulur, hiçbir yere kaydedilmez.
 
 **Gizlenmeyenler:** Adlar, adresler, sağlık bilgisi (tanı, hastalık, ilaç) ve serbest yazılar. Taranmış
-sayfalardaki hiçbir bilgi gizlenmez. Bunları yazmamak ya da listeye eklemek senin sorumluluğundadır.
+sayfalardaki hiçbir bilgi gizlenmez. Gizlenmesini istediğin adları
+"Gizlenecekler" listesine ekleyebilirsin; taranmış sayfalarda liste de işe yaramaz.
 
 **Ekran yardımcısı (yalnızca Windows; varsayılan kapalı):**
 
@@ -60,12 +61,14 @@ Kayıt klasörü: Windows'ta `%LOCALAPPDATA%\evren-ajan`, Linux'ta `~/.local/sha
 | Ne | Nerede | Şifreli mi | Nasıl silinir |
 |---|---|---|---|
 | EVREN anahtarı | Windows Kimlik Bilgisi Yöneticisi; Linux'ta GNOME Anahtarlığı veya KWallet | Dosyada değil, kasada | Ayarlar > Anahtar > Anahtarı sil |
+| Kurum vekil sunucusunun (proxy) kullanıcı adı ve parolası (yalnızca girersen) | Aynı güvenli kasa | Dosyada değil, kasada | Ayarlar > Vekil sunucu (proxy) |
 | Kayıtlı sohbetler (yalnızca açıkça seçersen) | `history\session-<kimlik>.evh` | Evet (XChaCha20-Poly1305); anahtar kasada | Sohbet ekranı > Konuşmayı saklama > Saklanan konuşmayı sil |
 | Hafıza notları (yalnızca açarsan) | `memory\memory.evm` | Evet; anahtar kasada | Ayarlar > Hafıza > Tüm kayıtları sil > Hepsini sil (anahtarı da yok eder) |
 | Denetim kaydı (`audit.jsonl`) | Kayıt klasörü | Hayır, düz metin | Programda düğme yok; dosyayı elle silebilirsin |
 | Ayarlar (`settings.toml`) | Kayıt klasörü | Hayır; açık/kapalı seçimleri, sır yok | Silersen ayarlar varsayılana döner |
 | Ekran yardımcısı programları (`screen_programs.toml`) | Kayıt klasörü | Hayır | Ayarlar > Ekran yardımcısı bölümünden kaldır |
 | Kendi eklediğin hazır işler | `skills\<ad>\SKILL.md` | Hayır | Ayarlar > Hazır işler > Kaldır |
+| Pencere bileşeninin (WebView2) kendi dosyaları | Windows'ta `%LOCALAPPDATA%\app.evrenajan.desktop` | Hayır; sayfa gizli modda açılır, sohbet için kullanılmaz | Program kapalıyken klasörü sil |
 | Yönetici ayarları (`policy.toml`) | Windows `C:\ProgramData\evren-ajan`; Linux `/etc/evren-ajan` | Hayır | Bilgi işlem birimi |
 
 **Denetim kaydına** zaman, araç adı, hedef ve sonuç yazılır. Hedef dosyanın yolu ya da bir adresin yalnızca
@@ -78,6 +81,7 @@ kayıt klasörünü sil. Windows'ta Kimlik Bilgisi Yöneticisi'nde kalan `evren-
 ## 3. Kaldırdıktan sonra ne kalır?
 
 - **Windows (MSI):** Program klasörü, kısayollar ve kayıt defteri girdisi gider. Kalır: kayıt klasörü,
+  `%LOCALAPPDATA%\app.evrenajan.desktop`,
   `C:\ProgramData\evren-ajan` ve Kimlik Bilgisi Yöneticisi'ndeki anahtar.
 - **Pardus / Debian (.deb):** `apt-get remove` program dosyalarını kaldırır; kayıt klasörü ve anahtar kalır.
   `purge` belgeleri de siler; `/etc/evren-ajan` yine kalır.
