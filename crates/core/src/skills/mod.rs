@@ -17,4 +17,5 @@ pub use parse::{
     MAX_DESCRIPTION_CHARS, MAX_NAME_CHARS, MAX_SKILL_BYTES, Skill, SkillError, parse_skill,
     validate_skill_name,
 };
+pub(crate) use tool::Catalogue;
 pub use tool::{MAX_CATALOGUE_BYTES, SkillTool, TOOL_NAME};
