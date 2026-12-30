@@ -616,3 +616,128 @@ async fn switching_the_helper_off_ends_only_a_run_that_uses_the_screen() {
     chat.bridge().screen_set(false).await.unwrap();
     assert!(*stop.borrow());
 }
+
+/// The child that parses documents for the tests of this program.
+#[test]
+fn parser_child() {
+    evren_core::parser::testing::serve_if_child();
+}
+
+/// What a ready-made skill promises to leave behind.
+enum Promise {
+    /// A document of this name, written with `word_create` or `table_create`.
+    Document(&'static str),
+    /// No document: it records what the user told about themselves.
+    Memory,
+}
+
+/// Every ready-made skill, as the desktop app loads it, ends in what it
+/// promises, asked about first and readable afterwards. A new skill fails the
+/// test until it has a line here.
+#[tokio::test]
+async fn every_ready_made_skill_leads_to_what_it_promises() {
+    use Promise::{Document, Memory};
+    let cases = [
+        ("beni-tani", Memory),
+        ("bep", Document("bep-taslagi.docx")),
+        ("dilekce", Document("dilekce.docx")),
+        ("not-cizelgesi", Document("not-cizelgesi.xlsx")),
+        ("resmi-yazi", Document("resmi-yazi.docx")),
+        ("toplanti-karar", Document("toplanti-karar.docx")),
+        ("tutanak", Document("tutanak.docx")),
+    ];
+
+    evren_core::parser::testing::use_test_child("bridge::chat::tests::parser_child");
+    let chat = chatting().await;
+    let listed = chat.bridge().skills().await.unwrap();
+    let mut built_in: Vec<&str> = listed
+        .skills
+        .iter()
+        .filter(|skill| skill.source == "builtIn")
+        .map(|skill| skill.name.as_str())
+        .collect();
+    built_in.sort_unstable();
+    assert_eq!(
+        built_in,
+        cases.iter().map(|case| case.0).collect::<Vec<_>>()
+    );
+    chat.bridge().settings_set(None, Some(true)).await.unwrap();
+
+    for (name, promise) in cases {
+        let sentence = format!("Deneme örneği: {name}");
+        let (write, read, asked_for) = match promise {
+            Document(file) if file.ends_with(".docx") => (
+                calls(
+                    "word_create",
+                    json!({"path": file, "blocks": [
+                        {"type": "heading", "level": 1, "text": "Örnek"},
+                        {"type": "paragraph", "text": sentence},
+                    ]}),
+                ),
+                calls("word_read", json!({"path": file})),
+                Some(file),
+            ),
+            Document(file) => (
+                calls(
+                    "table_create",
+                    json!({"path": file, "sheets": [{"name": "Notlar",
+                        "header": ["Açıklama", "1. Sınav"], "rows": [[sentence, 80]]}]}),
+                ),
+                calls("table_read", json!({"path": file})),
+                Some(file),
+            ),
+            Memory => (
+                calls(
+                    "save_memory",
+                    json!({"section": "about_me", "text": sentence}),
+                ),
+                calls("read_memory", json!({"section": "about_me"})),
+                None,
+            ),
+        };
+        chat.bridge().chat_new().await.unwrap();
+        let before = chat.requests().await.len();
+        chat.plan([
+            calls("skill", json!({"name": name})),
+            write,
+            read,
+            says("Hazır."),
+        ]);
+        let (result, events) = chat.answer("Örnek bir tane hazırla", true).await;
+        assert_eq!(result.unwrap(), "done", "{name}");
+        assert_eq!(
+            states(&events),
+            ["started", "done", "started", "done", "started", "done"],
+            "{name}"
+        );
+        let asked: Vec<&Value> = events
+            .iter()
+            .filter(|event| event["type"] == "approval")
+            .collect();
+        assert_eq!(asked.len(), 1, "{name}: {asked:?}");
+        assert_eq!(asked[0]["level"], "write", "{name}");
+        if let Some(file) = asked_for {
+            assert_eq!(asked[0]["target"], file);
+            let bytes = fs::read(chat.folder.0.join(file)).unwrap();
+            assert!(bytes.starts_with(b"PK"), "{name}");
+        }
+
+        let sent = chat.requests().await.split_off(before);
+        assert_eq!(sent.len(), 4, "{name}");
+        let results = |body: &str| -> Vec<String> {
+            serde_json::from_str::<Value>(body).unwrap()["messages"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|message| message["role"] == "tool")
+                .map(|message| message["content"].as_str().unwrap().to_owned())
+                .collect()
+        };
+        assert!(
+            results(&sent[1])[0].starts_with(&format!("# Skill: {name}\n")),
+            "{name}"
+        );
+        let read_back = results(&sent[3]).pop().unwrap();
+        assert!(read_back.contains(&sentence), "{name}: {read_back}");
+    }
+}

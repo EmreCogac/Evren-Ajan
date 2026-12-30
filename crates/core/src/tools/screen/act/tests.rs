@@ -17,6 +17,7 @@ use evren_policy::{
 };
 use evren_screen::{
     ActRequest, Desktop, Element, ReadError, ReadRequest, Reader, Snapshot, States, Window,
+    record_digest,
 };
 
 use super::{super::ScreenRead, *};
@@ -91,6 +92,9 @@ impl Reader for Fake {
         })?;
         if found != request.target {
             return Err(ActError::Missing);
+        }
+        if record_digest(&now, &request.title, &request.target) != request.record {
+            return Err(ActError::Changed);
         }
         if !confirm() {
             return Err(ActError::Changed);
@@ -251,8 +255,20 @@ impl Setup {
 
     /// Reads the window, then runs the calls, with masking on.
     pub(super) async fn run(&self, decision: UserDecision, acts: &[Value]) -> Run {
-        let mut turns = vec![calls(super::super::NAME, json!({"window": 7}))];
-        turns.extend(acts.iter().map(|a| calls(NAME, a.clone())));
+        self.turns(decision, acts, false).await
+    }
+
+    /// With `reread`, the window is read again before every call after the
+    /// first; the results are then those of the calls alone.
+    async fn turns(&self, decision: UserDecision, acts: &[Value], reread: bool) -> Run {
+        let read_turn = || calls(super::super::NAME, json!({"window": 7}));
+        let mut turns = Vec::new();
+        for (index, act) in acts.iter().enumerate() {
+            if index == 0 || reread {
+                turns.push(read_turn());
+            }
+            turns.push(calls(NAME, act.clone()));
+        }
         turns.push(says("Tamam."));
         let (read, act) = self.tools();
         let mut registry = ToolRegistry::new();
@@ -284,6 +300,7 @@ impl Setup {
                 _ => None,
             })
             .skip(1)
+            .step_by(if reread { 2 } else { 1 })
             .collect();
         let sent = agent.model().inner().0.seen.lock().unwrap();
         let sent = sent
@@ -323,7 +340,7 @@ async fn every_action_is_asked_about_and_the_question_says_everything() {
     let setup = Setup::new(form());
     let press = call("press", "düğme", "Kaydet");
     let run = setup
-        .run(
+        .turns(
             UserDecision::Approved,
             &[
                 press.clone(),
@@ -331,6 +348,7 @@ async fn every_action_is_asked_about_and_the_question_says_everything() {
                 call("press", "düğme", "Gönder"),
                 write("metin kutusu", "Açıklama", "birinci satır\nDİKKAT yok"),
             ],
+            true,
         )
         .await;
 
@@ -413,6 +431,60 @@ async fn a_refusal_or_a_change_after_the_question_does_nothing() {
         assert!(run.results[0].starts_with("Hata:"), "{}", run.results[0]);
         assert!(setup.fake.state().acted.is_empty());
     }
+}
+
+/// A form on one record, with a clock as plain text.
+fn record(name: &str, note: &str, clock: &str) -> Vec<Element> {
+    let mut holder = element(Role::Edit, "Ad");
+    holder.value = Some(name.to_owned());
+    let mut field = element(Role::Edit, "Açıklama");
+    field.value = Some(note.to_owned());
+    vec![
+        holder,
+        field,
+        element(Role::Text, clock),
+        element(Role::Button, "Kaydet"),
+    ]
+}
+
+#[tokio::test]
+async fn a_window_that_shows_another_record_by_then_is_left_alone() {
+    let before = || record("Deneme Bir", "eski", "10:00:01");
+    let press = call("press", "düğme", "Kaydet");
+    let over = write("metin kutusu", "Açıklama", "yeni");
+    for (later, action) in [
+        (record("Deneme İki", "eski", "10:00:01"), &press),
+        (record("Deneme Bir", "başka", "10:00:01"), &over),
+    ] {
+        let setup = Setup::new(before());
+        setup.fake.state().later = Some(later);
+        let run = setup
+            .run(UserDecision::Approved, &[action.clone(), action.clone()])
+            .await;
+        assert!(run.results[0].contains("farklı"), "{}", run.results[0]);
+        // That reading is out of date: nothing more is asked on it.
+        assert!(
+            run.results[1].contains("Önce screen_read"),
+            "{}",
+            run.results[1]
+        );
+        assert_eq!(run.asked.len(), 1);
+        assert!(setup.fake.state().acted.is_empty());
+    }
+
+    let setup = Setup::new(before());
+    setup.fake.state().later = Some(record("Deneme Bir", "eski", "10:00:59"));
+    let run = setup
+        .run(UserDecision::Approved, &[press.clone(), press])
+        .await;
+    assert!(run.results[0].contains("kabul etti"), "{}", run.results[0]);
+    // What the window holds after an action has to be read before the next.
+    assert!(
+        run.results[1].contains("Önce screen_read"),
+        "{}",
+        run.results[1]
+    );
+    assert_eq!(setup.fake.state().acted.len(), 1);
 }
 
 #[tokio::test]

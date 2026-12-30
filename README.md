@@ -6,38 +6,34 @@
 
 Memurların, müdürlerin ve öğretmenlerin günlük işlerini (Excel tabloları, Word belgeleri, resmi yazılar, tutanaklar, dilekçeler vb.) yapay zekâ yardımıyla yapabilmesi için tasarlanan, **açık kaynaklı ve ücretsiz** bir masaüstü ajanıdır.
 
-Hedef, teknik bilgisi olmayan kullanıcıların da kullanabilmesidir. Bu yüzden kurulum ve hata mesajları sade Türkçe olacak şekilde planlanmaktadır.
+Hedef, teknik bilgisi olmayan kullanıcıların da kullanabilmesidir. Bu yüzden kurulum ve hata mesajları sade Türkçedir.
 
 ## Şu anki durum
 
-Proje henüz **hazırlık aşamasındadır** (Faz 0). Bugün depoda:
+Program yazıldı ve **deneme aşamasındadır**. Henüz yayımlanmış bir sürüm yoktur; kurulum dosyaları imzalı değildir. Testler gerçek EVREN sunucusu yerine sahte bir sunucuyla yapılmıştır; gerçek EVREN anahtarıyla ve teknik olmayan kullanıcılarla deneme henüz yapılmadı. Önemli bir işte güvenmeden önce sonuçları kendin kontrol et.
 
-- Proje kuralları ve görev listesi (`AGENTS.md`, `docs/PLAN.md`, `docs/TASKS.md`)
-- Boş Rust çalışma alanı; crate'ler (`evren-client`, `core`, `policy`, `masking`, `mcp-office`) henüz yalnızca şablon iskeletidir
-- OpenCode'un salt okunur referans kopyası (`reference/opencode`)
+## Neler yapabiliyor?
 
-Bugün çalıştırılabilir bir uygulama **yoktur**. Aşağıdaki özellikler yol haritasında yer alır ve henüz hazır değildir.
-
-## Planlanan özellikler
-
-- Excel ve Word dosyalarını okuma, düzenleme ve oluşturma
-- Resmi yazı, dilekçe, tutanak gibi hazır iş kalıpları
-- Kişisel verileri (TC kimlik no, IBAN gibi) modele göndermeden önce maskeleme
+- Excel, ODS ve Word dosyalarını okuma, düzenleme ve oluşturma; PDF ve resimden yazı okuma
+- Resmi yazı, dilekçe, tutanak, not çizelgesi gibi hazır iş kalıpları
+- TC kimlik no, IBAN, telefon ve e-posta gibi kalıbı belli bilgileri modele göndermeden önce gizleme (adlar gibi serbest yazılar kendiliğinden tanınmaz)
+- Her değişiklikten önce onay isteme, dosya değişikliklerini geri alma
 - Türkçe masaüstü arayüzü ve kurulum sihirbazı
+- İsteğe bağlı ekran yardımcısı (yalnızca Windows, kapalı gelir): seçtiğin programın penceresinde onayınla çalışma
 
-Ayrıntılı yol haritası için bkz. [`docs/PLAN.md`](docs/PLAN.md).
+Kullanım için bkz. [`docs/KILAVUZ.md`](docs/KILAVUZ.md), BT birimleri için [`docs/BT_KILAVUZU.md`](docs/BT_KILAVUZU.md). Ayrıntılı yol haritası için bkz. [`docs/PLAN.md`](docs/PLAN.md).
 
 ## EVREN ile ilişki
 
-Proje, varsayılan olarak **EVREN LLM API**'sini yapay zekâ modeli sağlayıcısı olarak kullanmayı planlar. Bu bir kullanım ilişkisidir: proje EVREN'in bir parçası değildir ve EVREN tarafından işletilmez.
+Program, varsayılan olarak **EVREN LLM API**'sini yapay zekâ modeli sağlayıcısı olarak kullanır. Bu bir kullanım ilişkisidir: proje EVREN'in bir parçası değildir ve EVREN tarafından işletilmez.
 
 EVREN'i kullanmak için EVREN'in kendi kullanım şartlarını kabul etmek ve kendi API anahtarını almak gerekir. Bu proje şartları kullanıcı adına kabul etmez.
 
 ## Güvenlik ve gizlilik ilkeleri
 
-Bu ilkeler projenin tasarım hedefleridir; kodlama sırasında da bu hedefler esas alınır:
+Bir yapay zekâ ajanının yaptığı güvenlik incelemesi [`docs/GUVENLIK_INCELEMESI.md`](docs/GUVENLIK_INCELEMESI.md) dosyasındadır; bir insanın incelemesinin yerini tutmaz. Temel ilkeler:
 
-- **Güvenli Mod varsayılandır.** Bu modda veriler yalnızca EVREN'e gönderilir, başka bir yere gönderilmez.
+- **Güvenli Mod varsayılandır.** Bu modda program verileri yalnızca EVREN'e gönderir. Windows'un kendi bileşenleri için bkz. BT kılavuzu 1.1.
 - **Ücret, reklam, abonelik ve telemetri yoktur.** Kullanıcıdan hiçbir şey satın alınmaz.
 - **Açık kaynak.** Her davranış kaynak kodundan okunabilir olmalıdır.
 

@@ -10,6 +10,7 @@ use crate::{paths::Workspace, tool::ToolError};
 
 pub mod memory;
 pub mod ocr;
+mod plain_text;
 pub mod read;
 pub mod screen;
 pub mod write;

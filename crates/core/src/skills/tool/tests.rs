@@ -9,6 +9,7 @@ use std::{
 };
 
 use evren_client::{auth::ApiKey, client::EvrenClient};
+use evren_masking::hide::HideList;
 use evren_policy::approval::{ApprovalRequest, ApprovalUnavailable, Approver, UserDecision};
 use wiremock::{
     Mock, MockServer, Request, ResponseTemplate,
@@ -352,6 +353,36 @@ fn a_user_description_cannot_leak_or_break_the_catalogue() {
     assert!(!text.contains("<think>") && !text.contains("</think>"));
     // Line breaks are folded, so no description can add an entry of its own.
     assert_eq!(text.matches("\n- tutanak").count(), 1);
+}
+
+#[test]
+fn the_hide_list_reaches_the_catalogue_as_it_reaches_messages() {
+    let scratch = Scratch::new();
+    scratch.skill("gizli-ad", "description: ŞÜKRÜ'nün çizelgesi", "x");
+    scratch.skill("sukru-raporu", "description: Aylık rapor", "x");
+    scratch.skill("ayse-yilmaz", "description: Ders planı", "x");
+    scratch.skill("diger", "description: Şükran mektubu", "x");
+    let (set, sandbox) = (scratch.set(), Sandbox::new());
+    let registry = registry(&sandbox, SkillTool::new(set.clone(), scratch.audit()));
+    let definitions = registry.definitions_json();
+    let catalogue = Catalogue::new(set);
+    let mut hidden = HideList::new();
+    assert_eq!(&*catalogue.hiding(&definitions, &hidden), definitions);
+
+    hidden.add("Şükrü").unwrap();
+    hidden.add("Ayşe Yılmaz").unwrap();
+    let sent = catalogue.hiding(&definitions, &hidden).into_owned();
+    assert_eq!(&*catalogue.hiding(&definitions, &hidden), sent);
+    let text = String::from_utf8(sent.clone()).unwrap();
+    for gone in ["ŞÜKRÜ", "sukru", "ayse", "Ders planı"] {
+        assert!(!text.contains(gone), "{gone} in {text}");
+    }
+    assert!(text.contains(&format!("- gizli-ad [kullanıcı]: {PRIVATE_DESCRIPTION}")));
+    assert!(text.contains("Şükran mektubu") && text.contains("- tutanak: "));
+    serde_json::from_slice::<Value>(&sent).unwrap();
+
+    hidden.clear();
+    assert_eq!(&*catalogue.hiding(&definitions, &hidden), definitions);
 }
 
 /// Everything a skill could ask for, written as if it came from the program.

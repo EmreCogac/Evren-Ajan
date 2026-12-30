@@ -8,6 +8,8 @@
 //! masked and reaches the network only through
 //! [`evren_policy::http::open::OpenHttpClient`].
 
+#![forbid(unsafe_code)]
+
 use std::{error::Error, fmt, future::Future, pin::Pin};
 
 use evren_policy::http::{HttpError, open::ProviderAddress};

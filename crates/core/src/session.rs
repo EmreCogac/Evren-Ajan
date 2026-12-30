@@ -324,7 +324,8 @@ impl<A: Approver + Sync> AgentSession<A> {
             SessionModel::Evren(EvrenModel::new(Arc::clone(&client), model)),
             policy.masking(settings.masking).enabled,
         )
-        .with_hidden_words(hidden);
+        .with_hidden_words(hidden)
+        .with_skills(skills.clone());
         let registry = tools(&writes, &audit, &skills, &client)?;
         let agent = Agent::new(model, approver, registry);
         let mut session = Self {

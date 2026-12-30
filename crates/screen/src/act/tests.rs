@@ -198,3 +198,70 @@ fn a_key_held_too_long_stops_the_action() {
         (Rest::Stop, 2000)
     );
 }
+
+/// A form on one record: what it holds, and a clock as plain text and in the
+/// status bar.
+fn form(name: &str, note: &str, ticked: bool, clock: &str, secret: &str) -> Snapshot {
+    let mut holder = element(1, Role::Edit, "Ad");
+    holder.value = Some(name.to_owned());
+    let mut field = element(1, Role::Edit, "Not");
+    field.value = Some(note.to_owned());
+    let mut urgent = element(1, Role::CheckBox, "Acil");
+    urgent.states.checked = Some(ticked);
+    let mut password = element(1, Role::Edit, "Şifre");
+    password.password = true;
+    // A reading never holds it; it would not count if one did.
+    password.value = Some(secret.to_owned());
+    snapshot(vec![
+        element(0, Role::Window, "Kayıt"),
+        holder,
+        field,
+        urgent,
+        password,
+        element(1, Role::Button, "Kaydet"),
+        element(1, Role::Text, clock),
+        element(1, Role::StatusBar, "Durum"),
+        element(2, Role::Edit, clock),
+    ])
+}
+
+#[test]
+fn another_record_under_the_same_title_and_buttons_is_noticed() {
+    let target = find(&form("", "", false, "", ""), Role::Button, "Kaydet")
+        .ok()
+        .unwrap();
+    let digest = |s: &Snapshot| record_digest(s, "Evrak kaydı", &target);
+    let asked = digest(&form("Deneme Bir", "eski", false, "10:00:01", "a"));
+
+    let same = |s: Snapshot| digest(&s) == asked;
+    assert!(same(form("Deneme Bir", "eski", false, "10:00:59", "a")));
+    assert!(same(form("Deneme Bir", "eski", false, "10:00:01", "b")));
+    assert!(!same(form("Deneme İki", "eski", false, "10:00:01", "a")));
+    // The field about to be written to held something else.
+    assert!(!same(form("Deneme Bir", "başka", false, "10:00:01", "a")));
+    assert!(!same(form("Deneme Bir", "eski", true, "10:00:01", "a")));
+
+    let mut list = form("Deneme Bir", "eski", false, "10:00:01", "a");
+    list.elements.push(element(1, Role::ListItem, "Dosya 1"));
+    let first = digest(&list);
+    assert_ne!(first, asked);
+    list.elements.last_mut().unwrap().states.selected = true;
+    assert_ne!(digest(&list), first);
+}
+
+#[test]
+fn plain_text_counts_only_when_the_question_quotes_it() {
+    let shown = |text: &str| {
+        snapshot(vec![
+            element(0, Role::Window, "p"),
+            element(1, Role::Button, "Sil: Deneme"),
+            element(1, Role::Text, text),
+        ])
+    };
+    let target = find(&shown(""), Role::Button, "Sil: Deneme").ok().unwrap();
+    let digest = |text: &str| record_digest(&shown(text), "Evrak 2041", &target);
+
+    assert_eq!(digest("10:00"), digest("10:01"));
+    assert_ne!(digest("2041"), digest("2042"));
+    assert_ne!(digest("Deneme"), digest("Başka"));
+}

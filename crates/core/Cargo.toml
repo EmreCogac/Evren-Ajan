@@ -26,6 +26,10 @@ zeroize = "1"
 name = "parser"
 harness = false
 
+[[test]]
+name = "screen_window"
+harness = false
+
 [features]
 # Lets another crate's tests run the parser child from their own test program.
 test-util = ["evren-providers?/test-util"]

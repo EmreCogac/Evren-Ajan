@@ -3,23 +3,25 @@
 //!
 //! The catalogue is built once, so the tool definition is the same bytes on
 //! every turn. It is not masked or escaped on the way to the model (only
-//! messages are), so that is done here.
+//! messages are), so that is done here. The words the user hides can change at
+//! any time: [`Catalogue`] builds it again for them on the way out.
 //!
 //! Invisible characters are removed from what the model reads, so it reads what
 //! the user sees. A joiner or emoji selector stays where scripts and emoji need
 //! it. Refusing the file instead would reject ordinary text pasted from Word or
 //! a web page.
 
-use std::sync::Arc;
+use std::{borrow::Cow, sync::Arc};
 
 use evren_client::escape::escape_think_tags;
-use evren_masking::engine::Session;
+use evren_masking::{engine::Session, hide::HideList};
 use evren_policy::{approval::ApprovalLevel, audit::AuditLog};
 use serde_json::{Value, json};
 
 use super::{LoadedSkill, SkillOrigin, SkillSet};
 use crate::{
     agent::RESULT_LIMITS,
+    canonical::canonical_json,
     message::ToolOutput,
     output::{OutputLimits, limit_output},
     text::is_hidden,
@@ -60,7 +62,7 @@ impl SkillTool {
         if skills.iter().len() == 0 {
             return None;
         }
-        let description = catalogue(&skills);
+        let description = catalogue(&skills, None);
         Some(Self {
             skills,
             audit,
@@ -143,10 +145,59 @@ fn visible(text: &str) -> (String, usize) {
     (out, removed)
 }
 
+/// The catalogue inside the tool definitions, which masking passes by. It is
+/// built again for each request from the words hidden at that moment, so its
+/// bytes change only when the list does.
+pub(crate) struct Catalogue {
+    skills: SkillSet,
+    /// The description as the registry wrote it into the definitions.
+    registered: Vec<u8>,
+}
+
+impl Catalogue {
+    pub(crate) fn new(skills: SkillSet) -> Self {
+        let registered = encoded(catalogue(&skills, None));
+        Self { skills, registered }
+    }
+
+    /// `tools_json` without what `hidden` hides.
+    pub(crate) fn hiding<'a>(&self, tools_json: &'a [u8], hidden: &HideList) -> Cow<'a, [u8]> {
+        if hidden.is_empty() {
+            return Cow::Borrowed(tools_json);
+        }
+        let now = encoded(catalogue(&self.skills, Some(hidden)));
+        let at = tools_json
+            .windows(self.registered.len())
+            .position(|window| window == self.registered);
+        match at {
+            Some(at) if now != self.registered => {
+                let after = &tools_json[at + self.registered.len()..];
+                Cow::Owned([&tools_json[..at], &now, after].concat())
+            }
+            _ => Cow::Borrowed(tools_json),
+        }
+    }
+}
+
+/// A string as the definitions spell it. A string is never too deep to write.
+fn encoded(text: String) -> Vec<u8> {
+    canonical_json(&Value::String(text)).unwrap_or_default()
+}
+
 /// The tool description: every skill that fits, in name order. Built-in ones
-/// are placed first, so that user folders cannot push them out.
-fn catalogue(skills: &SkillSet) -> String {
-    let private = |text: &str| Session::seeded("").mask(text) != text;
+/// are placed first, so that user folders cannot push them out. `hidden` is the
+/// user's list, matched as the masking of messages matches it.
+fn catalogue(skills: &SkillSet, hidden: Option<&HideList>) -> String {
+    let private = |text: &str| {
+        let mut session = Session::seeded("");
+        match hidden {
+            Some(list) => session.mask_hiding(text, list) != text,
+            None => session.mask(text) != text,
+        }
+    };
+    // A name writes its words with hyphens.
+    let private_name =
+        |name: &str| private(name) || (hidden.is_some() && private(&name.replace('-', " ")));
     let mut room = MAX_CATALOGUE_BYTES - INTRO.len() - LEFT_OUT_BYTES;
     let mut lines = Vec::new();
     let mut left_out = 0;
@@ -163,7 +214,7 @@ fn catalogue(skills: &SkillSet) -> String {
             let mark = if built_in { "" } else { " [kullanıcı]" };
             let line = format!("\n- {name}{mark}: {}", escape_think_tags(&description));
             // A name can look like an identity number too.
-            if private(name) || line.len() > room {
+            if private_name(name) || line.len() > room {
                 left_out += 1;
                 continue;
             }

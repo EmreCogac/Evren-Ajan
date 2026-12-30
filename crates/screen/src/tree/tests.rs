@@ -258,29 +258,33 @@ fn what_a_walk_cannot_produce_is_not_within_limits() {
 }
 
 #[test]
-fn a_walk_for_acting_reads_no_content_and_says_whether_it_saw_everything() {
+fn a_walk_says_when_it_did_not_see_everything() {
     let calls = Calls::default();
-    let long = "ş".repeat(MAX_VALUE_CHARS);
-    let boxes = (0..30)
-        .map(|i| Fake::new(&calls, Role::Edit, &format!("e{i}")).value_of(&long))
-        .collect();
-    let root = Fake::new(&calls, Role::Window, "p").with(boxes);
     let later = || Instant::now() + Duration::from_secs(60);
+    let boxes = |count: usize, chars: usize| {
+        let text = "a".repeat(chars);
+        let boxes = (0..count)
+            .map(|i| Fake::new(&calls, Role::Edit, &format!("e{i}")).value_of(&text))
+            .collect();
+        Fake::new(&calls, Role::Window, "p").with(boxes)
+    };
+    let complete = |root: &Fake| walk_with(root, 1, later(), &mut |_| {}).1;
 
-    assert!(!walk_with(&root, 1, later(), true, &mut |_| {}).1);
+    // One long content is clipped; the budget for the window is not used up.
+    let (snapshot, seen) = walk_with(&boxes(2, MAX_VALUE_CHARS + 5), 1, later(), &mut |_| {});
+    assert!(seen && snapshot.cut);
+    assert!(!complete(&boxes(30, MAX_VALUE_CHARS)));
 
     let mut kept = Vec::new();
-    let (snapshot, complete) = walk_with(&root, 1, later(), false, &mut |node: &Fake| {
+    let root = boxes(3, 5);
+    let (snapshot, seen) = walk_with(&root, 1, later(), &mut |node: &Fake| {
         kept.push(node.name.clone());
     });
-    assert!(complete);
-    assert_eq!(snapshot.elements.len(), 31);
-    assert!(snapshot.elements.iter().all(|e| e.value.is_none()));
+    assert!(seen);
     assert!(snapshot.elements.iter().map(|e| &e.name).eq(kept.iter()));
 
     let many = (0..MAX_VISITED + 10)
         .map(|i| Fake::new(&calls, Role::Text, &format!("t{i}")))
         .collect();
-    let root = Fake::new(&calls, Role::Window, "p").with(many);
-    assert!(!walk_with(&root, 1, later(), false, &mut |_| {}).1);
+    assert!(!complete(&Fake::new(&calls, Role::Window, "p").with(many)));
 }

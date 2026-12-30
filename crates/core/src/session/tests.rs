@@ -191,6 +191,40 @@ async fn hidden_words_stay_masked_across_chats_and_tools_stay_the_same() {
     }
 }
 
+/// The catalogue is part of the tool definitions, which masking does not pass.
+#[tokio::test]
+async fn a_hidden_word_leaves_the_tool_definitions_from_the_next_request_on() {
+    let (folders, server) = (Folders::new(), gateway().await);
+    let skill = folders.0.join("data").join(SKILLS_DIR).join("veli-listesi");
+    fs::create_dir_all(&skill).unwrap();
+    fs::write(
+        skill.join("SKILL.md"),
+        "---\nname: veli-listesi\ndescription: Zerrin Hanım'ın listesi\n---\n\nx\n",
+    )
+    .unwrap();
+    let mut session = folders.start(&server).await;
+    say(&mut session, "bir").await;
+    session.hide("Zerrin").unwrap();
+    say(&mut session, "iki").await;
+    session.new_chat().await.unwrap();
+    say(&mut session, "uc").await;
+    session.set_masking(false).await.unwrap();
+    session.new_chat().await.unwrap();
+    say(&mut session, "dort").await;
+
+    let sent = bodies(&server).await;
+    assert!(sent[0].contains("Zerrin"));
+    for body in &sent[1..3] {
+        assert!(
+            body.contains("veli-listesi") && !body.contains("Zerrin"),
+            "{body}"
+        );
+    }
+    assert_eq!(tools_of(&sent[1]), tools_of(&sent[2]));
+    // Switched off, the list hides nothing anywhere.
+    assert_eq!(tools_of(&sent[3]), tools_of(&sent[0]));
+}
+
 #[tokio::test]
 async fn an_unusable_policy_starts_nothing() {
     let (folders, server) = (Folders::new(), gateway().await);
@@ -465,3 +499,5 @@ async fn the_next_undo_can_be_seen_without_undoing_it() {
 
 #[cfg(all(feature = "open-providers", feature = "test-util"))]
 mod open;
+
+mod closing;
