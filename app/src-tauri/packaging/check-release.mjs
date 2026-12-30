@@ -20,9 +20,28 @@ const metadata = JSON.parse(
   }),
 );
 
-const open = metadata.resolve.nodes.filter((node) => node.features.includes("open-providers"));
-if (open.length > 0) {
-  fail(`The public build must not enable "open-providers": ${open.map((node) => node.id).join(", ")}`);
+// `cargo metadata` joins the features of the whole workspace, and the provider
+// crate is a member. So each shipped program is looked at as it is built.
+const openParts = (pkg, ...extra) =>
+  execFileSync(
+    "cargo",
+    ["tree", "--locked", "-p", pkg, "-e", "normal,build", "--target", "all", "--prefix", "none", "-f", "{p}|{f}", ...extra],
+    { cwd: root, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 },
+  )
+    .split("\n")
+    .filter((line) => {
+      const [name, features = ""] = line.split("|");
+      return name.startsWith("evren-providers ") || features.replace(" (*)", "").split(",").includes("open-providers");
+    });
+for (const pkg of ["evren-app", "evren-cli"]) {
+  const open = openParts(pkg);
+  if (open.length > 0) {
+    fail(`The public build must not enable "open-providers": ${pkg}: ${[...new Set(open)].join(", ")}`);
+  }
+  // A check that can no longer see the feature would pass for ever.
+  if (openParts(pkg, "--features", "open-providers").length === 0) {
+    fail(`The check for "open-providers" does not see it in ${pkg}.`);
+  }
 }
 
 const lock = json("app/package-lock.json");
