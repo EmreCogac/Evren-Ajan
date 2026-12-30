@@ -718,7 +718,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T5.1, T5.5
   - Bitti sayılır: Varsayılan güvenli; kilit varken açılamıyor; uyarı onaylanmadan geçilmiyor; geçiş denetim kaydında; testli.
 
-- [~] **T5.7** — Sağlayıcı ayarları, anahtar saklama ve allowlist — Ajan: claude-code/sonnet-5.6 · 2026-12-30
+- [x] **T5.7** — Sağlayıcı ayarları, anahtar saklama ve allowlist — Ajan: claude-code/sonnet-5.6 · 2026-12-30 · 97d475f
   - Yer: `crates/policy`, `crates/providers/`, `app/`
   - Bağımlı: T5.3, T5.4, T5.6
   - Bitti sayılır: Anahtarlar `keyring`'de; yalnızca kullanıcının eklediği sağlayıcının adresine izin; güvenli moda dönünce kapanıyor; testli.
