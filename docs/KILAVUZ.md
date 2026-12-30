@@ -124,6 +124,9 @@ tıklamasını ya da yazmasını sağlar. Kapalı olarak gelir. Linux ve Pardus'
   Onayladıktan sonra fareyi bırak: işlem, fare kısa bir süre durunca başlar. Başladıktan sonra fare
   oynarsa yapılmaz; fare iki saniye içinde hiç durmazsa da yapılmaz.
   Boşluk ve Enter tuşlarını da bırak: iki saniye içinde bırakılmazsa işlem yapılmaz.
+- **Pencere değişirse:** Sen onaylayana kadar penceredeki kutular ya da listeler değişmişse (örneğin
+  program başka bir kayda geçmişse) işlem yapılmaz. Düz yazı olarak gösterilen bilgiler her zaman
+  denetlenemez; onaylamadan önce programda doğru kayıtta olduğuna bak.
 - **Durdurmak:** Alttaki çubuktaki "Durdur" düğmesine ya da bu pencerede Esc tuşuna bas. Programda
   işlem yapılırken fareyi oynatmak ya da Esc'e basmak da durdurur. Başka bir pencere öndeyken çubuğu
   göremeyebilirsin.

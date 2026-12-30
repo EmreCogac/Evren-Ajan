@@ -20,7 +20,7 @@ fn main() {
 
     use evren_screen::{
         ActError, ActRequest, Action, ChildReader, Done, ReadRequest, Reader, Role, act::describe,
-        system_desktop,
+        record_digest, system_desktop,
     };
 
     if let Some(code) = evren_screen::helper_main(env::args_os().skip(1)) {
@@ -157,30 +157,41 @@ $timer.Start()
         .unwrap_or(0);
     assert!(long > 1000, "long text was read: {long}");
     assert!(of(Role::CheckBox).any(|e| e.states.checked == Some(true)));
-    // Reads again, finds the element and does one thing to it. A moved mouse
-    // stops an action, so it is tried again while someone is at the computer.
-    let act = |role: Role, name: &str, action: Action| {
+    // The request for one thing to one element, on a reading made now.
+    let asked = |role: Role, name: &str, action: Action| -> Result<ActRequest, ActError> {
+        let seen = reader.read(&request).expect("the window is read");
+        let target = describe(&seen, role, |other| other == name)?;
+        Ok(ActRequest {
+            window: window.id,
+            process: window.process,
+            program: window.program.to_string_lossy().into_owned(),
+            title: window.title.clone(),
+            record: record_digest(&seen, &window.title, &target),
+            target,
+            action,
+        })
+    };
+    // A moved mouse stops an action, so it is tried again while someone is at
+    // the computer.
+    let send = |act_request: &ActRequest| {
         for _ in 0..20 {
-            let seen = reader.read(&request).expect("the window is read");
-            let target = describe(&seen, role, |other| other == name)?;
-            let act_request = ActRequest {
-                window: window.id,
-                process: window.process,
-                program: window.program.to_string_lossy().into_owned(),
-                title: window.title.clone(),
-                target,
-                action: action.clone(),
-            };
             let started = Instant::now();
-            match reader.act(&act_request, &AtomicBool::new(false), &|| true) {
+            match reader.act(act_request, &AtomicBool::new(false), &|| true) {
                 Err(ActError::Stopped) => thread::sleep(Duration::from_secs(1)),
                 other => {
-                    println!("{name}: {other:?} in {} ms", started.elapsed().as_millis());
+                    println!(
+                        "{}: {other:?} in {} ms",
+                        act_request.target.name,
+                        started.elapsed().as_millis()
+                    );
                     return other;
                 }
             }
         }
         Err(ActError::Stopped)
+    };
+    let act = |role: Role, name: &str, action: Action| -> Result<Done, ActError> {
+        send(&asked(role, name, action)?)
     };
     let write = Action::Write("ilk satır ğüş".to_owned());
     assert_eq!(act(Role::Edit, "Aciklama", write), Ok(Done::Sent));
@@ -222,6 +233,18 @@ $timer.Start()
             .elements
             .iter()
             .any(|e| e.name == "Secenek" && e.states.selected)
+    );
+
+    // A field changes between the reading and the press: nothing is done.
+    let stale = asked(Role::CheckBox, "Onaylandi", Action::Tick).expect("the box is there");
+    let other = Action::Write("başka kayıt".to_owned());
+    assert_eq!(act(Role::Edit, "Aciklama", other), Ok(Done::Sent));
+    assert_eq!(send(&stale), Err(ActError::Changed));
+    let last = reader.read(&request).expect("the window is read");
+    assert!(
+        last.elements
+            .iter()
+            .any(|e| e.role == Role::CheckBox && e.states.checked == Some(false))
     );
 
     println!(

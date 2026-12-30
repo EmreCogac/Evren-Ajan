@@ -9,6 +9,7 @@
 //! the action may or may not have happened, and it is never repeated.
 
 use std::{
+    hash::{DefaultHasher, Hash as _, Hasher as _},
     io::{BufRead, BufReader, Read, Write},
     process::{Child, Command, Stdio},
     sync::{
@@ -86,6 +87,8 @@ pub struct ActRequest {
     pub title: String,
     pub target: Described,
     pub action: Action,
+    /// [`record_digest`] of the reading the question was based on.
+    pub record: u64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error, Serialize, Deserialize)]
@@ -128,7 +131,7 @@ impl ActError {
             }
             Self::NoSuchWindow => "Böyle bir pencere yok ya da izin verilmiyor. Bir şey yapılmadı.",
             Self::Changed => {
-                "Pencere ya da program değişti, bu yüzden hiçbir şey yapılmadı. Pencereyi yeniden oku."
+                "Pencere artık okunduğu andakinden farklı bir şey gösteriyor ya da program değişti. Hiçbir şey yapılmadı; pencereyi yeniden oku."
             }
             Self::Missing => {
                 "Onaylanan öğe pencerede aynı adla ve aynı yerde bulunamadı. Hiçbir şey yapılmadı; pencereyi yeniden oku."
@@ -142,7 +145,7 @@ impl ActError {
                 "Bu öğede bu işlem yapılamıyor. Hiçbir şey yapılmadı; kullanıcı programda kendisi yapabilir."
             }
             Self::TooLarge => {
-                "Pencere, öğenin tek olduğunu kesin görebilmek için fazla büyük. Hiçbir şey yapılmadı."
+                "Pencere, değişmediğini ve öğenin tek olduğunu kesin görebilmek için fazla büyük. Hiçbir şey yapılmadı."
             }
             Self::Stopped => {
                 "Fare hareket ettiği, Boşluk ya da Enter tuşu basılı kaldığı, Esc'e basıldığı ya da işlem durdurulduğu için hiçbir şey yapılmadı."
@@ -268,6 +271,60 @@ pub(crate) fn pick(
     } else {
         Err(ActError::Missing)
     }
+}
+
+/// A digest of what the window shows of a record: role, name, content, check
+/// and selection of every field, document, box, button of a choice, list, tree
+/// and table item, and of anything selected. Two readings of the same record
+/// give the same digest in the same program; it is never stored or shown.
+///
+/// Left out, so that a clock or a counter does not stop every action: the
+/// status bar, progress bars, sliders and plain text, except text that is part
+/// of the question (in the window's `title` or the target's name). So a record
+/// that differs only in read-only labels is not noticed. Nor is a difference in
+/// what a reading does not hold: past the first characters of a long content,
+/// a password box's content, controls of a kind of their own and parts drawn by
+/// another program.
+pub fn record_digest(snapshot: &Snapshot, title: &str, target: &Described) -> u64 {
+    let quoted = [bare(title), bare(&target.name)];
+    let mut hasher = DefaultHasher::new();
+    // The depth of the status bar being passed over.
+    let mut status = None;
+    for element in &snapshot.elements {
+        if status.is_some_and(|depth| element.depth > depth) {
+            continue;
+        }
+        status = (element.role == Role::StatusBar).then_some(element.depth);
+        let shows = match element.role {
+            Role::Edit
+            | Role::Document
+            | Role::ComboBox
+            | Role::CheckBox
+            | Role::RadioButton
+            | Role::ListItem
+            | Role::TreeItem
+            | Role::Row
+            | Role::Cell => true,
+            Role::Text => {
+                let text = bare(&element.name);
+                text.chars().count() >= 3 && quoted.iter().any(|q| q.contains(&text))
+            }
+            Role::StatusBar | Role::Progress | Role::Slider => false,
+            _ => element.states.selected,
+        };
+        if shows {
+            element.role.hash(&mut hasher);
+            element.name.hash(&mut hasher);
+            element
+                .value
+                .as_ref()
+                .filter(|_| !element.password)
+                .hash(&mut hasher);
+            element.states.checked.hash(&mut hasher);
+            element.states.selected.hash(&mut hasher);
+        }
+    }
+    hasher.finish()
 }
 
 /// Whether the user took over: Esc, or the pointer moved from where it was.

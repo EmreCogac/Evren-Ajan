@@ -42,6 +42,7 @@ async fn hostile_names_are_shown_on_one_line_and_do_not_approve_anything() {
                     "Durdurmak için",
                     "program eylemi",
                     "DİKKAT: bu öğenin adı",
+                    "DİKKAT: pencerenin",
                     "Program: ",
                     "Pencere: ",
                     "Yapılacak: ",

@@ -3,7 +3,8 @@
 //! An action cannot be undone, so each one is asked about on its own, however
 //! often the same one was approved before. The element is named by its kind
 //! and name as `screen_read` showed them; the child reads the window again
-//! after the approval and acts only if that still means exactly one element.
+//! after the approval and acts only if that still means exactly one element and
+//! the window still shows the same record.
 //! The audit log gets the program's file name, the kind of action and the
 //! outcome, never a title, a name or a text.
 
@@ -15,6 +16,7 @@ use std::sync::{
 use evren_policy::{approval::ApprovalLevel, audit::AuditLog};
 use evren_screen::{
     ActError, Action, Described, Done, Role, Screen, Target, act::MAX_WRITTEN_CHARS, act::describe,
+    record_digest,
 };
 use serde_json::{Value, json};
 
@@ -194,7 +196,7 @@ fn what(action: &Action, role: Role) -> String {
 
 /// The question. The warnings come first, so that no name or text of the
 /// window can push them out of sight.
-fn question(target: &Target, element: &Described, action: &Action) -> String {
+fn question(target: &Target, element: &Described, action: &Action, cut: bool) -> String {
     let name = one_line(&element.name);
     let mut text = String::from(
         "DİKKAT: bu işlem GERİ ALINAMAZ. Pencere öne gelebilir.\n\
@@ -206,6 +208,12 @@ fn question(target: &Target, element: &Described, action: &Action) -> String {
         text.push_str(
             "DİKKAT: bu öğenin adı gönderme, silme, ödeme, imzalama ya da onaylama gibi bir \
              işi çağrıştırıyor. Ne olacağından emin değilsen onaylama.\n",
+        );
+    }
+    if cut {
+        text.push_str(
+            "DİKKAT: pencerenin tamamı okunamadı; okunamayan kısmın sonradan değişip \
+             değişmediği denetlenemez.\n",
         );
     }
     if name.is_empty() {
@@ -236,6 +244,8 @@ struct Asked {
     arguments: Value,
     target: Target,
     element: Described,
+    /// What the window showed in the reading the question is about.
+    record: u64,
     action: Action,
 }
 
@@ -278,7 +288,7 @@ impl ScreenAct {
     }
 
     /// Finds the element the call means in the latest reading of its window.
-    fn resolve(&self, call: &Call) -> Result<(Target, Described), ToolError> {
+    fn resolve(&self, call: &Call) -> Result<(Target, Described, u64, bool), ToolError> {
         let readings = self.readings.lock().unwrap_or_else(PoisonError::into_inner);
         let (target, snapshot) = readings
             .as_ref()
@@ -293,7 +303,8 @@ impl ScreenAct {
         }
         let element =
             describe(snapshot, call.role, |name| shown_name(name) == call.name).map_err(refused)?;
-        Ok((now, element))
+        let record = record_digest(snapshot, now.title(), &element);
+        Ok((now, element, record, snapshot.cut))
     }
 
     async fn run(&self, arguments: &Value) -> Result<ToolOutput, ToolError> {
@@ -307,10 +318,21 @@ impl ScreenAct {
         let screen = Arc::clone(&self.screen);
         let readings = Arc::clone(&self.readings);
         let done = tokio::task::spawn_blocking(move || {
-            let done = screen.act(&asked.target, &asked.element, &asked.action, &cancel);
-            // After an unclear end the window has to be read again before
-            // anything else is done in it, so nothing is repeated blindly.
-            if matches!(done, Err(ActError::Unclear)) {
+            let done = screen.act(
+                &asked.target,
+                &asked.element,
+                asked.record,
+                &asked.action,
+                &cancel,
+            );
+            // After an action the window has to be read again before anything
+            // else is done in it: what it holds has likely changed, and after
+            // an unclear end nothing may be repeated blindly. Also when it
+            // showed something else, as that reading is out of date.
+            if matches!(
+                done,
+                Ok(Done::Sent) | Err(ActError::Unclear | ActError::Changed)
+            ) {
                 *readings.lock().unwrap_or_else(PoisonError::into_inner) = None;
             }
             done
@@ -381,12 +403,13 @@ impl Tool for ScreenAct {
     fn approval_details(&self, arguments: &Value) -> Result<Option<String>, Rejection> {
         *self.pending() = None;
         let call = parse(arguments)?;
-        let (target, element) = self.resolve(&call)?;
-        let details = question(&target, &element, &call.action);
+        let (target, element, record, cut) = self.resolve(&call)?;
+        let details = question(&target, &element, &call.action, cut);
         *self.pending() = Some(Asked {
             arguments: arguments.clone(),
             target,
             element,
+            record,
             action: call.action,
         });
         Ok(Some(details))

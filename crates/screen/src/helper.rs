@@ -213,7 +213,14 @@ fn serve_act() -> i32 {
         if !unchanged() {
             return Err(ActError::Changed);
         }
-        let prepared = uia::prepare(request.window, request.process, &request.target, deadline)?;
+        let prepared = uia::prepare(
+            request.window,
+            request.process,
+            &request.title,
+            &request.target,
+            request.record,
+            deadline,
+        )?;
         if stop.taken_over() {
             return Err(ActError::Stopped);
         }

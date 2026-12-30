@@ -63,19 +63,25 @@ pub(crate) struct Prepared {
     wanted: Described,
 }
 
+/// Also refuses if the window no longer shows the record `record` was taken
+/// from; see [`act::record_digest`].
 pub(crate) fn prepare(
     window: i64,
     process: u32,
+    title: &str,
     wanted: &Described,
+    record: u64,
     deadline: Instant,
 ) -> Result<Prepared, ActError> {
     let root = root(window).ok_or(ActError::Failed)?;
     let mut nodes = Vec::new();
-    let (snapshot, complete) =
-        tree::walk_with(&root, process, deadline, false, &mut |node: &Element| {
-            nodes.push(node.clone());
-        });
+    let (snapshot, complete) = tree::walk_with(&root, process, deadline, &mut |node: &Element| {
+        nodes.push(node.clone());
+    });
     let index = act::pick(&snapshot, complete, wanted)?;
+    if act::record_digest(&snapshot, title, wanted) != record {
+        return Err(ActError::Changed);
+    }
     Ok(Prepared {
         element: nodes.swap_remove(index),
         process,

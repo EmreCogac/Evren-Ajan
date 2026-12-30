@@ -113,6 +113,7 @@ fn run(mode: &'static str, confirm: bool, cancel_after: Option<Duration>) -> Run
             depth: 1,
         },
         action: Action::Press,
+        record: 0,
     };
     let cancel = AtomicBool::new(false);
     let started = Instant::now();
