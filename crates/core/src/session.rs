@@ -44,6 +44,7 @@ use crate::{
         context::{load_session_context, session_context},
     },
     message::Message,
+    model::SessionModel,
     paths::{PathError, Workspace},
     registry::{RegistryError, ToolRegistry},
     skills::{SkillSet, SkillTool, discover},
@@ -56,6 +57,9 @@ use crate::{
         write::{EditFile, WriteContext, WriteFile},
     },
 };
+
+#[cfg(feature = "open-providers")]
+mod open;
 
 const AUDIT_FILE: &str = "audit.jsonl";
 const HISTORY_DIR: &str = "history";
@@ -181,7 +185,7 @@ struct Saving {
 /// The agent of one chat window: one folder, one model, any number of
 /// conversations.
 pub struct AgentSession<A> {
-    agent: Agent<MaskedModel<EvrenModel>, A>,
+    agent: Agent<MaskedModel<SessionModel>, A>,
     policy: PolicyConfig,
     settings: UserSettings,
     data_dir: PathBuf,
@@ -309,8 +313,10 @@ impl<A: Approver + Sync> AgentSession<A> {
         let audit = Arc::new(AuditLog::open(&data_dir.join(AUDIT_FILE))?);
         let writes = WriteContext::new(FileContext::new(workspace, Arc::clone(&audit)));
         let skills = discover(&[data_dir.join(SKILLS_DIR)]);
+        #[cfg(feature = "open-providers")]
+        open::mark_build();
         let model = MaskedModel::new(
-            EvrenModel::new(Arc::clone(&client), model),
+            SessionModel::Evren(EvrenModel::new(Arc::clone(&client), model)),
             policy.masking(settings.masking).enabled,
         )
         .with_hidden_words(hidden);
@@ -398,15 +404,25 @@ impl<A: Approver + Sync> AgentSession<A> {
         self.agent.model().inner().model_id()
     }
 
+    fn evren(&self) -> Option<&EvrenModel> {
+        self.agent.model().inner().evren()
+    }
+
     /// Asks another model from the next request on. The conversation, its
     /// placeholders and the tools stay.
     pub fn set_model(&mut self, model: impl Into<String>) {
-        self.agent.model_mut().inner_mut().set_model_id(model);
+        if let Some(evren) = self.agent.model_mut().inner_mut().evren_mut() {
+            evren.set_model_id(model);
+        }
     }
 
     /// Sends every request from now on through `client`, for example after the
     /// proxy credentials changed. The conversation and the tools stay.
     pub fn set_client(&mut self, client: Arc<EvrenClient>) -> Result<(), SessionError> {
+        // Another provider's session has no `ocr` tool and gets none here.
+        if self.evren().is_none() {
+            return Ok(());
+        }
         let files = FileContext::new(self.writes.workspace().clone(), Arc::clone(&self.audit));
         let ocr = OcrTool::new(files, Arc::clone(&client));
         // Tools are sent in name order, so the definitions stay the same.
@@ -414,7 +430,9 @@ impl<A: Approver + Sync> AgentSession<A> {
             registry.retain(|name| name != "ocr");
             registry.register(Box::new(ocr))
         })?;
-        self.agent.model_mut().inner_mut().set_client(client);
+        if let Some(evren) = self.agent.model_mut().inner_mut().evren_mut() {
+            evren.set_client(client);
+        }
         Ok(())
     }
 
@@ -425,12 +443,12 @@ impl<A: Approver + Sync> AgentSession<A> {
 
     /// The daily quota left, as last reported by EVREN.
     pub fn remaining_tokens(&self) -> Option<u64> {
-        self.agent.model().inner().remaining_tokens()
+        self.evren()?.remaining_tokens()
     }
 
     /// Why the model request of the latest run failed.
     pub fn take_model_failure(&self) -> Option<ChatError> {
-        self.agent.model().inner().take_failure()
+        self.evren()?.take_failure()
     }
 
     /// Takes over choices that were saved elsewhere, under the same rules as

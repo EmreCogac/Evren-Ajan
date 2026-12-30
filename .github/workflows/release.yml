@@ -152,6 +152,9 @@ jobs:
           cp "$GITHUB_WORKSPACE/target/release/bundle/msi/"*_"$VERSION"_x64_tr-TR.msi \
             "$GITHUB_WORKSPACE/dist/evren-ajan-gayriresmi_${VERSION}_x64.msi"
 
+      - name: No provider code in the shipped programs
+        run: node .github/scripts/check-public-build.mjs binary target/release/evren-ajan-app target/release/evren-ajan
+
       - name: Pack the CLI
         run: |
           stage="$RUNNER_TEMP/cli/evren-ajan-cli_${VERSION}_windows_x64"
@@ -264,6 +267,9 @@ jobs:
           mkdir -p "$GITHUB_WORKSPACE/dist"
           cp "$GITHUB_WORKSPACE/target/release/bundle/deb/"*_"$VERSION"_amd64.deb \
             "$GITHUB_WORKSPACE/dist/evren-ajan-gayriresmi_${VERSION}_amd64.deb"
+
+      - name: No provider code in the shipped programs
+        run: node .github/scripts/check-public-build.mjs binary target/release/evren-ajan-app target/release/evren-ajan
 
       - name: The programs must not need a newer glibc than Debian 12 has
         run: |

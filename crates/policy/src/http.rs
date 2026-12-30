@@ -3,10 +3,13 @@
 use std::time::Duration;
 
 use bytes::Bytes;
-use reqwest::{Certificate, Client, Proxy, Response, Url, redirect};
+use reqwest::{Certificate, Client, ClientBuilder, Proxy, Response, Url, redirect};
 use thiserror::Error;
 
 use crate::config::{AdminPolicyError, CaFile, NetworkConfig, ProxyCredentials};
+
+#[cfg(feature = "open-providers")]
+pub mod open;
 
 pub use reqwest::{
     Method, StatusCode,
@@ -82,13 +85,7 @@ impl PolicyHttpClient {
         network: Result<NetworkConfig, AdminPolicyError>,
         load: impl FnOnce() -> Option<ProxyCredentials>,
     ) -> Result<Self, HttpError> {
-        let mut network = network.map_err(|_| HttpError::ClientSetup)?;
-        if network.has_https_proxy()
-            && let Some(credentials) = load()
-        {
-            network = network.with_proxy_credentials(credentials);
-        }
-        Self::from_network(&network)
+        Self::from_network(&add_stored_credentials(network, load)?)
     }
 
     fn from_loaded_credentials(
@@ -115,43 +112,15 @@ impl PolicyHttpClient {
     /// Private on purpose: a caller-built [`NetworkConfig`] would skip the
     /// machine policy, so every public entry point loads it first.
     fn from_network(network: &NetworkConfig) -> Result<Self, HttpError> {
-        let mut builder = Client::builder()
-            .use_rustls_tls()
-            .https_only(true)
-            .no_proxy()
-            .referer(false)
-            .retry(reqwest::retry::never())
-            .read_timeout(READ_TIMEOUT)
+        let client = client_builder(network)?
             .redirect(redirect::Policy::custom(|attempt| {
                 match check_redirect(attempt.url(), attempt.previous().len()) {
                     Ok(()) => attempt.follow(),
                     Err(error) => attempt.error(error),
                 }
-            }));
-
-        match (network.proxy(), network.credentials()) {
-            (Some(url), credentials) => {
-                if credentials.is_some() && url.scheme() != "https" {
-                    return Err(HttpError::ClientSetup);
-                }
-                // Only HTTPS destinations pass the allowlist, so the proxy only tunnels.
-                let mut proxy = Proxy::https(url.as_str()).map_err(|_| HttpError::ClientSetup)?;
-                if let Some(credentials) = credentials {
-                    proxy = proxy.basic_auth(credentials.username(), credentials.password());
-                }
-                builder = builder.proxy(proxy);
-            }
-            (None, Some(_)) => return Err(HttpError::ClientSetup),
-            (None, None) => {}
-        }
-
-        if let Some(ca_file) = network.ca_file() {
-            for certificate in read_ca_certificates(ca_file)? {
-                builder = builder.add_root_certificate(certificate);
-            }
-        }
-
-        let client = builder.build().map_err(|_| HttpError::ClientSetup)?;
+            }))
+            .build()
+            .map_err(|_| HttpError::ClientSetup)?;
         Ok(Self { client })
     }
 
@@ -160,41 +129,102 @@ impl PolicyHttpClient {
         &self,
         method: Method,
         url: &str,
-        mut headers: HeaderMap,
+        headers: HeaderMap,
         body: Option<Vec<u8>>,
     ) -> Result<HttpResponse, HttpError> {
         let url = Url::parse(url).map_err(|_| HttpError::DestinationDenied)?;
         check_destination(&url)?;
-        if method == Method::CONNECT || headers.contains_key(header::HOST) {
-            return Err(HttpError::RequestDenied);
+        dispatch(&self.client, method, url, headers, body).await
+    }
+}
+
+/// The saved proxy credentials, added only for an `https://` proxy; `load` is
+/// not called otherwise.
+fn add_stored_credentials(
+    network: Result<NetworkConfig, AdminPolicyError>,
+    load: impl FnOnce() -> Option<ProxyCredentials>,
+) -> Result<NetworkConfig, HttpError> {
+    let mut network = network.map_err(|_| HttpError::ClientSetup)?;
+    if network.has_https_proxy()
+        && let Some(credentials) = load()
+    {
+        network = network.with_proxy_credentials(credentials);
+    }
+    Ok(network)
+}
+
+/// TLS, proxy and extra roots, the same for every destination. The caller
+/// sets the redirect rule.
+fn client_builder(network: &NetworkConfig) -> Result<ClientBuilder, HttpError> {
+    let mut builder = Client::builder()
+        .use_rustls_tls()
+        .https_only(true)
+        .no_proxy()
+        .referer(false)
+        .retry(reqwest::retry::never())
+        .read_timeout(READ_TIMEOUT);
+
+    match (network.proxy(), network.credentials()) {
+        (Some(url), credentials) => {
+            if credentials.is_some() && url.scheme() != "https" {
+                return Err(HttpError::ClientSetup);
+            }
+            // Only HTTPS destinations pass the allowlist, so the proxy only tunnels.
+            let mut proxy = Proxy::https(url.as_str()).map_err(|_| HttpError::ClientSetup)?;
+            if let Some(credentials) = credentials {
+                proxy = proxy.basic_auth(credentials.username(), credentials.password());
+            }
+            builder = builder.proxy(proxy);
         }
-        for name in [header::AUTHORIZATION.as_str(), "x-api-key"] {
-            for (key, value) in &mut headers {
-                if key == name {
-                    value.set_sensitive(true);
-                }
+        (None, Some(_)) => return Err(HttpError::ClientSetup),
+        (None, None) => {}
+    }
+
+    if let Some(ca_file) = network.ca_file() {
+        for certificate in read_ca_certificates(ca_file)? {
+            builder = builder.add_root_certificate(certificate);
+        }
+    }
+    Ok(builder)
+}
+
+/// Sends a request whose destination the caller has already checked.
+async fn dispatch(
+    client: &Client,
+    method: Method,
+    url: Url,
+    mut headers: HeaderMap,
+    body: Option<Vec<u8>>,
+) -> Result<HttpResponse, HttpError> {
+    if method == Method::CONNECT || headers.contains_key(header::HOST) {
+        return Err(HttpError::RequestDenied);
+    }
+    for name in [header::AUTHORIZATION.as_str(), "x-api-key"] {
+        for (key, value) in &mut headers {
+            if key == name {
+                value.set_sensitive(true);
             }
         }
-
-        let mut request = self.client.request(method, url).headers(headers);
-        if let Some(body) = body {
-            request = request.body(body);
-        }
-
-        request
-            .send()
-            .await
-            .map(|response| HttpResponse { response })
-            .map_err(|error| {
-                if error.is_redirect() {
-                    HttpError::RedirectDenied
-                } else if proxy_wants_credentials(&error) {
-                    HttpError::ProxyAuthRequired
-                } else {
-                    HttpError::Connection
-                }
-            })
     }
+
+    let mut request = client.request(method, url).headers(headers);
+    if let Some(body) = body {
+        request = request.body(body);
+    }
+
+    request
+        .send()
+        .await
+        .map(|response| HttpResponse { response })
+        .map_err(|error| {
+            if error.is_redirect() {
+                HttpError::RedirectDenied
+            } else if proxy_wants_credentials(&error) {
+                HttpError::ProxyAuthRequired
+            } else {
+                HttpError::Connection
+            }
+        })
 }
 
 /// An HTTP response with status, headers, and buffered or streamed body access.
@@ -267,7 +297,7 @@ fn check_redirect(url: &Url, previous: usize) -> Result<(), HttpError> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     use std::fs;
@@ -337,7 +367,7 @@ b+11z3ZfBqtA1SSJuKkIJJkGHjqEKZGWxMPfcAk//c4=
         (network, head)
     }
 
-    fn proxy_network(port: u16) -> NetworkConfig {
+    pub(crate) fn proxy_network(port: u16) -> NetworkConfig {
         parse_network(&format!("[network]\nproxy = 'http://127.0.0.1:{port}'")).unwrap()
     }
 
@@ -387,7 +417,7 @@ b+11z3ZfBqtA1SSJuKkIJJkGHjqEKZGWxMPfcAk//c4=
         assert!(contacted.is_err(), "the proxy was contacted");
     }
 
-    fn credentials() -> ProxyCredentials {
+    pub(crate) fn credentials() -> ProxyCredentials {
         ProxyCredentials::new("user", "secret-pass")
     }
 
@@ -439,15 +469,15 @@ b+11z3ZfBqtA1SSJuKkIJJkGHjqEKZGWxMPfcAk//c4=
     }
 
     /// base64("user:secret-pass")
-    const BASIC: &str = "dXNlcjpzZWNyZXQtcGFzcw==";
+    pub(crate) const BASIC: &str = "dXNlcjpzZWNyZXQtcGFzcw==";
 
-    struct Seen {
-        connect: String,
-        origin: Option<String>,
-        connections: usize,
+    pub(crate) struct Seen {
+        pub(crate) connect: String,
+        pub(crate) origin: Option<String>,
+        pub(crate) connections: usize,
     }
 
-    async fn read_head(stream: &mut (impl tokio::io::AsyncRead + Unpin)) -> String {
+    pub(crate) async fn read_head(stream: &mut (impl tokio::io::AsyncRead + Unpin)) -> String {
         let mut received = Vec::new();
         let mut buffer = [0u8; 1024];
         while !received.windows(4).any(|window| window == b"\r\n\r\n") {
@@ -462,7 +492,7 @@ b+11z3ZfBqtA1SSJuKkIJJkGHjqEKZGWxMPfcAk//c4=
     /// An `https://` proxy on this machine that demands `user:secret-pass`.
     /// Behind an accepted tunnel it also plays the EVREN origin, answering
     /// with `origin_answer`, so nothing leaves this machine.
-    async fn tls_proxy(
+    pub(crate) async fn tls_proxy(
         fixture: &Fixture,
         origin_answer: &'static str,
     ) -> (NetworkConfig, tokio::task::JoinHandle<Seen>) {
@@ -473,10 +503,14 @@ b+11z3ZfBqtA1SSJuKkIJJkGHjqEKZGWxMPfcAk//c4=
         params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
         let ca = CertifiedIssuer::self_signed(params, KeyPair::generate().unwrap()).unwrap();
         let key = KeyPair::generate().unwrap();
-        let leaf = CertificateParams::new(vec!["127.0.0.1".to_owned(), EVREN_HOST.to_owned()])
-            .unwrap()
-            .signed_by(&key, &ca)
-            .unwrap();
+        let leaf = CertificateParams::new(vec![
+            "127.0.0.1".to_owned(),
+            EVREN_HOST.to_owned(),
+            "provider.example".to_owned(),
+        ])
+        .unwrap()
+        .signed_by(&key, &ca)
+        .unwrap();
         let config = ServerConfig::builder_with_provider(ring::default_provider().into())
             .with_safe_default_protocol_versions()
             .unwrap()
@@ -540,7 +574,8 @@ b+11z3ZfBqtA1SSJuKkIJJkGHjqEKZGWxMPfcAk//c4=
         (network, seen)
     }
 
-    const OK: &str = "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok";
+    pub(crate) const OK: &str =
+        "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok";
 
     #[tokio::test]
     async fn right_credentials_open_the_tunnel_and_never_reach_the_origin() {
