@@ -682,25 +682,25 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
 
 ### Kolay
 
-- [~] **T5.1** — Açık Moda geçiş uyarı metni — Ajan: claude-code/haiku-5.5 · 2026-12-30
+- [x] **T5.1** — Açık Moda geçiş uyarı metni — Ajan: claude-code/haiku-5.5 · 2026-12-30 · 0044667
   - Yer: `app/src/i18n/tr`
   - Bağımlı: T4.12
   - Bitti sayılır: "Verileriniz yurt dışındaki sunuculara gidebilir." cümlesi aynen yer alıyor.
 
-- [ ] **T5.2** — "Açık Mod" durum rozeti
+- [~] **T5.2** — "Açık Mod" durum rozeti — Ajan: claude-code/sonnet-5.6 · 2026-12-30
   - Yer: `app/src/components/`
   - Bağımlı: T5.6
   - Bitti sayılır: Açık Modda sürekli ve belirgin görünüyor; testli.
 
 ### Normal
 
-- [ ] **T5.3** — OpenAI uyumlu ek sağlayıcı
+- [~] **T5.3** — OpenAI uyumlu ek sağlayıcı — Ajan: claude-code/sonnet-5.6 · 2026-12-30
   - Yer: `crates/providers/`
   - Bağımlı: T5.5
   - Not: Sağlayıcı listesi için bkz. Ö8.
   - Bitti sayılır: Yalnızca `open-providers` ile derleniyor; `policy` istemcisi kullanılıyor; `wiremock` ile testli.
 
-- [ ] **T5.4** — Anthropic uyumlu ek sağlayıcı
+- [~] **T5.4** — Anthropic uyumlu ek sağlayıcı — Ajan: claude-code/sonnet-5.6 · 2026-12-30
   - Yer: `crates/providers/`
   - Bağımlı: T5.5
   - Not: Sağlayıcı listesi için bkz. Ö8.
@@ -708,12 +708,12 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
 
 ### Orta
 
-- [~] **T5.5** — Sağlayıcı soyutlaması ve `open-providers` Cargo feature'ı — Ajan: claude-code/sonnet-5.6 · 2026-12-30
+- [x] **T5.5** — Sağlayıcı soyutlaması ve `open-providers` Cargo feature'ı — Ajan: claude-code/sonnet-5.6 · 2026-12-30 · d8a4acc
   - Yer: `crates/core`, `crates/evren-client`, `crates/providers/`
   - Bağımlı: T4.12
   - Bitti sayılır: Varsayılan derlemede feature kapalı; EVREN davranışı değişmiyor; mevcut testler geçiyor.
 
-- [ ] **T5.6** — Mod değiştirme, yönetici kilidi ve açık onay
+- [~] **T5.6** — Mod değiştirme, yönetici kilidi ve açık onay — Ajan: claude-code/sonnet-5.6 · 2026-12-30
   - Yer: `crates/policy`, `app/`
   - Bağımlı: T5.1, T5.5
   - Bitti sayılır: Varsayılan güvenli; kilit varken açılamıyor; uyarı onaylanmadan geçilmiyor; geçiş denetim kaydında; testli.
@@ -723,7 +723,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T5.3, T5.4, T5.6
   - Bitti sayılır: Anahtarlar `keyring`'de; yalnızca kullanıcının eklediği sağlayıcının adresine izin; güvenli moda dönünce kapanıyor; testli.
 
-- [~] **T5.8** — Kamu derlemesinin feature'sız olduğunu CI'da doğrulama — Ajan: claude-code/sonnet-5.6 · 2026-12-30
+- [x] **T5.8** — Kamu derlemesinin feature'sız olduğunu CI'da doğrulama — Ajan: claude-code/sonnet-5.6 · 2026-12-30 · d8a4acc
   - Yer: `.github/workflows/`
   - Bağımlı: T5.5
   - Bitti sayılır: Her iki derleme CI'da; kamu derlemesine sağlayıcı kodu veya adresi girerse CI kırılıyor.
