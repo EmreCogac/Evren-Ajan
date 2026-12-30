@@ -161,6 +161,8 @@ fn host(opened: &Arc<Mutex<Vec<String>>>) -> Host {
         proxy: Arc::new(FakeProxy::default()),
         clipboard: Arc::new(|| None),
         home: None,
+        desktop: Arc::new(screen::FakeDesktop::default()),
+        screen_available: true,
         vault: Arc::new(|| Err(KeyStoreError::Failed)),
         open: Arc::new(move |address| {
             lock(&opened).push(address.to_owned());
@@ -205,6 +207,7 @@ pub(super) fn app(server: &MockServer) -> App {
         policy: PolicyConfig::for_tests(None, false),
         chat: Default::default(),
         mode: Default::default(),
+        screen: Default::default(),
     };
     App {
         bridge,

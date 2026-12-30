@@ -45,6 +45,12 @@
     "allow-hide-remove",
     "allow-proxy-status",
     "allow-proxy-save",
-    "allow-proxy-delete"
+    "allow-proxy-delete",
+    "allow-screen-status",
+    "allow-screen-set",
+    "allow-screen-windows",
+    "allow-screen-add",
+    "allow-screen-pick",
+    "allow-screen-remove"
   ]
 }

@@ -48,6 +48,22 @@ export type SkillPreview = {
 export type HideList = { entries: string[]; active: boolean };
 export type ProxyStatus = { needed: boolean; saved: boolean };
 
+// The screen helper (T7.6). `id` is a handle the core gave; the page never names a path.
+export type ScreenProgram = { id: number; name: string; path: string };
+export type ScreenStatus = {
+  /** Windows can be read on this system. */
+  available: boolean;
+  enabled: boolean;
+  locked: boolean;
+  explanation: string;
+  programs: ScreenProgram[];
+  /** The open conversation gets the screen tools only when a new one starts. */
+  nextChat: boolean;
+};
+export type ScreenWindow = { id: number; program: string; title: string; refusal: string | null; added: boolean };
+/** A step of a screen tool; `program` is `null` while the open windows are listed. */
+export type ScreenUse = { kind: "read" | "act"; program: string | null };
+
 /** The same domain as the API. Shown to the user; `portal_open` has its own copy. */
 export const PORTAL_URL = "https://evren.ssyz.org.tr";
 
@@ -88,6 +104,13 @@ export type Bridge = {
   /** The values only go to the core; nothing gives them back. */
   proxySave(username: string, password: string): Promise<void>;
   proxyDelete(): Promise<void>;
+  screenStatus(): Promise<ScreenStatus>;
+  screenSet(on: boolean): Promise<ScreenStatus>;
+  screenWindowList(): Promise<ScreenWindow[]>;
+  screenAdd(id: number): Promise<ScreenStatus>;
+  /** Opens the file dialog; `null` when it was closed. */
+  screenPick(): Promise<ScreenStatus | null>;
+  screenRemove(id: number): Promise<ScreenStatus>;
 };
 
 export const tauriBridge: Bridge = {
@@ -121,6 +144,12 @@ export const tauriBridge: Bridge = {
   proxyStatus: () => invoke("proxy_status"),
   proxySave: (username, password) => invoke("proxy_save", { username, password }),
   proxyDelete: () => invoke("proxy_delete"),
+  screenStatus: () => invoke("screen_status"),
+  screenSet: (on) => invoke("screen_set", { on }),
+  screenWindowList: () => invoke("screen_windows"),
+  screenAdd: (id) => invoke("screen_add", { id }),
+  screenPick: () => invoke("screen_pick"),
+  screenRemove: (id) => invoke("screen_remove", { id }),
 };
 
 /* Chat, folder, approval, undo and saved conversations (contract part 2). */
@@ -138,7 +167,7 @@ export type ApprovalRequest = {
 };
 export type ChatMessage =
   | { type: "reasoning" | "text"; text: string }
-  | { type: "tool"; id: Id; title: string; target: string; state: ToolState }
+  | { type: "tool"; id: Id; title: string; target: string; state: ToolState; screen?: ScreenUse }
   | ({ type: "approval" } & ApprovalRequest)
   | { type: "quota"; remainingTokens: number | null }
   | { type: "notice"; text: string };

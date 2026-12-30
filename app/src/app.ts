@@ -5,6 +5,7 @@ import { el } from "./components/dom.ts";
 import { createModeControl } from "./components/mode-badge.ts";
 import { notice } from "./components/notice.ts";
 import { openProxyDialog } from "./components/proxy-dialog.ts";
+import { createScreenIndicator } from "./components/screen-indicator.ts";
 import { createScreens } from "./components/screens.ts";
 import { tr } from "./i18n/tr.ts";
 import { aboutScreen } from "./screens/about.ts";
@@ -15,8 +16,17 @@ import { createWizard, type StepName } from "./wizard/wizard.ts";
 export function startApp(doc: Document, root: HTMLElement, bridge: Bridge & ChatBridge): Promise<void> {
   const screens = createScreens(root);
   const mode = createModeControl(doc, bridge);
-  // Above every screen, so that Open Mode is never out of sight.
-  const show = (content: Node[]) => screens([mode.banner, ...content]);
+  const screen = createScreenIndicator(doc, bridge);
+  // Above every screen, so that Open Mode is never out of sight; below every
+  // screen, so that work in another program is always seen.
+  const show = (content: Node[]) => screens([mode.banner, ...content, screen.bar]);
+
+  // Esc stops work in another program. In a dialog it only closes the dialog,
+  // which answers an approval question with no.
+  doc.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape" || event.repeat || !screen.active) return;
+    if (!doc.body.querySelector("dialog")) screen.stop();
+  });
 
   const wizard = (status: Status) =>
     createWizard(doc, { bridge, status, show, onDone: () => void boot() });
@@ -32,11 +42,13 @@ export function startApp(doc: Document, root: HTMLElement, bridge: Bridge & Chat
       bridge,
       status,
       modeSlot: mode.slot,
+      screen,
       onSettings: () =>
         openSettings(doc, {
           bridge,
           status: current,
           mode,
+          screen,
           show,
           onBack: (left) => {
             current = left;
@@ -46,6 +58,7 @@ export function startApp(doc: Document, root: HTMLElement, bridge: Bridge & Chat
           onSignedOut: () => {
             // Without a key nothing of the conversation stays on the screen.
             home = null;
+            screen.end();
             void boot();
           },
         }),
@@ -54,6 +67,7 @@ export function startApp(doc: Document, root: HTMLElement, bridge: Bridge & Chat
       onReadTerms: () => wizard(current).go("terms"),
     });
     showMain();
+    void screen.refresh();
   };
 
   const onProxy = (retry: () => void) => void openProxyDialog(doc, bridge).then((saved) => saved && retry());

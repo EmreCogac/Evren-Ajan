@@ -3,6 +3,7 @@ import { button } from "../components/button.ts";
 import { openDialog } from "../components/dialog.ts";
 import { el, nextId } from "../components/dom.ts";
 import type { ModeControl } from "../components/mode-badge.ts";
+import type { ScreenIndicator } from "../components/screen-indicator.ts";
 import { notice } from "../components/notice.ts";
 import { tr } from "../i18n/tr.ts";
 
@@ -11,6 +12,7 @@ export type Section = {
   bridge: Bridge;
   status: () => Status;
   mode: ModeControl;
+  screen: ScreenIndicator;
   setStatus: (status: Status) => void;
   onChangeKey: () => void;
   onSignedOut: () => void;

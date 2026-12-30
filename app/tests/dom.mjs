@@ -149,6 +149,12 @@ export function fakeDocument() {
     createTextNode: (data) => new Text(data),
   };
   document.body = document.createElement("body");
+  const listeners = [];
+  document.addEventListener = (type, listener) => listeners.push([type, listener]);
+  /** A key pressed somewhere in the window. */
+  document.press = (key, more = {}) => {
+    for (const [type, listener] of listeners) if (type === "keydown") listener({ type, key, ...more });
+  };
   return document;
 }
 

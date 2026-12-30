@@ -3,6 +3,7 @@ import type { Bridge, Status } from "../bridge.ts";
 import { button } from "../components/button.ts";
 import { el } from "../components/dom.ts";
 import type { ModeControl } from "../components/mode-badge.ts";
+import type { ScreenIndicator } from "../components/screen-indicator.ts";
 import { tr } from "../i18n/tr.ts";
 import { aboutSection } from "./about.ts";
 import { keySection } from "./key.ts";
@@ -10,6 +11,7 @@ import { memorySection } from "./memory.ts";
 import { modeSection } from "./mode.ts";
 import { privacySection } from "./privacy.ts";
 import { proxySection } from "./proxy.ts";
+import { screenSection } from "./screen.ts";
 import { actions, type Section } from "./shared.ts";
 import { skillsSection } from "./skills.ts";
 
@@ -17,6 +19,7 @@ export type SettingsOptions = {
   bridge: Bridge;
   status: Status;
   mode: ModeControl;
+  screen: ScreenIndicator;
   show: (content: Node[]) => void;
   /** Gets the status as the settings left it. */
   onBack: (status: Status) => void;
@@ -29,6 +32,7 @@ const SECTIONS = {
   privacy: privacySection,
   memory: memorySection,
   skills: skillsSection,
+  screen: screenSection,
   key: keySection,
   about: aboutSection,
   proxy: proxySection,
@@ -43,6 +47,7 @@ export function openSettings(doc: Document, options: SettingsOptions): void {
     bridge: options.bridge,
     status: () => status,
     mode: options.mode,
+    screen: options.screen,
     setStatus: (next) => (status = next),
     onChangeKey: options.onChangeKey,
     onSignedOut: options.onSignedOut,

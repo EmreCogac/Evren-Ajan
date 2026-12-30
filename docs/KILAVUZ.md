@@ -111,7 +111,24 @@ Hafıza başta kapalıdır. Açmak zorunda değilsin.
 - **Beni tanı:** Sana birkaç kısa soru sorup nasıl çalıştığını, nasıl hitap edilmesini ve yazılarının nasıl olmasını istediğini öğrenir; istersen bunları hafızaya kaydeder. Bunun için hafıza açık olmalı; kapalıysa kaydedemez ve nereden açacağını söyler. Her kaydı önce sana gösterip onayını ister; sağlık, siyasi görüş, kimlik numarası gibi hassas bilgileri kaydetmez.
   > Beni tanı; tercihlerimi öğren.
 
-## 9. Bir sorun olursa
+## 9. Ekran yardımcısı (isteğe bağlı, yalnızca Windows)
+
+Ekran yardımcısı, ajanın senin seçtiğin programların penceresindeki yazıları okumasını ve sana sorarak
+tıklamasını ya da yazmasını sağlar. Kapalı olarak gelir. Linux ve Pardus'ta yoktur.
+
+- **Açmak:** Ayarlar > Ekran yardımcısı. Açmadan önce çıkan uyarıyı oku. Sonra çalışabileceği
+  programları açık pencerelerden ya da dosyadan seç. Açık bir sohbet varsa "Yeni sohbet" ile başla.
+- **Neler gider:** Okunan yazı modele gönderilir. Ad, sağlık bilgisi gibi serbest yazılar gizlenmez.
+  Şifre kutuları okunmaz, resim alınmaz.
+- **Onay:** Her okuma, tıklama ve yazma için sana sorulur; tıklama ve yazma geri alınamaz.
+  Onayladıktan sonra fareyi bırak: fare oynarsa işlem yapılmaz.
+- **Durdurmak:** Alttaki çubuktaki "Durdur" düğmesine ya da bu pencerede Esc tuşuna bas. Programda
+  işlem yapılırken fareyi oynatmak ya da Esc'e basmak da durdurur. Başka bir pencere öndeyken çubuğu
+  göremeyebilirsin.
+- **Seçilemeyenler:** Tarayıcılar, parola yöneticileri, sistem ayarları ve yönetici yetkisiyle çalışan
+  programlar seçilemez.
+
+## 10. Bir sorun olursa
 
 | Ne yazar | Ne demek | Ne yapmalısın |
 |---|---|---|
@@ -124,7 +141,7 @@ Hafıza başta kapalıdır. Açmak zorunda değilsin.
 | Dosya başka bir programda açık. O programı kapatıp yeniden dene. | Dosya Excel, Word ya da başka bir programda açık. | Dosyayı açan programı kapatıp işlemi yeniden dene. |
 | Dosya çok büyük olduğu için açılmadı. | Dosya izin verilen boyuttan büyük (Office dosyalarında 50 MB, düz metin ve değiştirilecek dosyalarda 5 MB sınırı var). | Daha küçük bir dosyayla ya da dosyanın bir parçasıyla çalış. 5 MB'tan büyük dosyalar değiştirilemez. |
 
-## 10. Sık sorulan sorular
+## 11. Sık sorulan sorular
 
 **Ücreti var mı?** Hayır. Ücret, abonelik, reklam ve kullanım takibi yoktur. Program ücretsizdir. EVREN anahtarını kendi şartlarınla kullanırsın; kredi ve kota EVREN'in kendi hesabına bağlıdır. Günlük kalan kullanım hakkın durum çubuğunda yazar.
 

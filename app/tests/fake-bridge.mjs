@@ -23,6 +23,15 @@ export function fakeBridge(state = {}) {
     notHiddenAlone: [],
     proxy: { needed: false, saved: false },
     mode: "secure",
+    screen: {
+      available: true,
+      enabled: false,
+      locked: false,
+      explanation: "Ekran yardımcısı kapalı.",
+      programs: [],
+      nextChat: false,
+    },
+    windows: [],
     openMode: { available: false, locked: false, provider: false },
     ...state,
   };
@@ -102,6 +111,18 @@ export function fakeBridge(state = {}) {
     proxySave: (username, password) =>
       run("proxySave", [username, password], () => void (fake.proxy = { ...fake.proxy, saved: true })),
     proxyDelete: () => run("proxyDelete", [], () => void (fake.proxy = { ...fake.proxy, saved: false })),
+    screenStatus: () => run("screenStatus", [], () => ({ ...fake.screen })),
+    screenSet: (on) => run("screenSet", [on], () => (fake.screen = { ...fake.screen, enabled: on })),
+    screenWindowList: () => run("screenWindowList", [], () => fake.windows),
+    screenAdd: (id) =>
+      run("screenAdd", [id], () => {
+        const { program } = fake.windows.find((w) => w.id === id);
+        const added = { id, name: program, path: `C:\\Program Files\\x\\${program}` };
+        return (fake.screen = { ...fake.screen, programs: [...fake.screen.programs, added] });
+      }),
+    screenPick: () => run("screenPick", [], () => null),
+    screenRemove: (id) =>
+      run("screenRemove", [id], () => (fake.screen = { ...fake.screen, programs: fake.screen.programs.filter((p) => p.id !== id) })),
   };
   // Chat part. A send stays open until the test ends it.
   const sends = [];

@@ -10,7 +10,7 @@ const CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self'; \
                    connect-src ipc: http://ipc.localhost; base-uri 'none'; \
                    form-action 'none'; frame-ancestors 'none'";
 
-const COMMANDS: [&str; 43] = [
+const COMMANDS: [&str; 49] = [
     "app_info",
     "status",
     "settings_set",
@@ -54,6 +54,12 @@ const COMMANDS: [&str; 43] = [
     "proxy_status",
     "proxy_save",
     "proxy_delete",
+    "screen_status",
+    "screen_set",
+    "screen_windows",
+    "screen_add",
+    "screen_pick",
+    "screen_remove",
 ];
 
 fn read(path: &str) -> String {
@@ -247,6 +253,8 @@ fn no_command_takes_a_path_or_a_host() {
                 "version: u64",
                 "masking: Option<bool>",
                 "memory: Option<bool>",
+                // The screen helper's switch.
+                "on: bool",
                 // The answer to a question Rust asked.
                 "id: u64",
                 "allow: bool",
@@ -305,6 +313,7 @@ fn rust_dependencies_are_the_expected_ones() {
             "evren-client",
             "evren-core",
             "evren-policy",
+            "evren-screen",
             "open",
             "rfd",
             "serde",

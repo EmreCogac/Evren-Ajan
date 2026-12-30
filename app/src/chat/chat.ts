@@ -1,6 +1,7 @@
 /** The chat on the main screen: folder, conversation, question field, approvals and undo. */
 import { createApprovals } from "../approval/approval.ts";
 import type { ChatBridge, ChatMessage, SavedTurn } from "../bridge.ts";
+import type { ScreenIndicator } from "../components/screen-indicator.ts";
 import { button } from "../components/button.ts";
 import { connectionError } from "../components/connection-error.ts";
 import { el, nextId } from "../components/dom.ts";
@@ -30,6 +31,8 @@ export function createChat(
     onReadTerms: () => void;
     /** Resolves to whether the proxy's password was saved. */
     enterProxy?: () => Promise<boolean>;
+    /** Told when a screen tool starts and ends. */
+    screen?: ScreenIndicator;
     frame?: (run: () => void) => void;
   },
 ): Chat {
@@ -118,6 +121,7 @@ export function createChat(
 
   const approvals = createApprovals(doc, {
     answer: (questionId, allow) => {
+      if (allow) options.screen?.approved();
       bridge.approvalAnswer(questionId, allow).catch((error) => {
         if ((error as { code?: unknown } | null)?.code === "not_found") say(tr.approval.invalid);
         else failed(error);
@@ -201,6 +205,7 @@ export function createChat(
     follow = true;
     stick();
     say("");
+    options.screen?.end();
     announcer.textContent = tr.chat.working;
     setBusy(true);
 
@@ -227,9 +232,16 @@ export function createChat(
         // A step that is over takes its question with it.
         if (message.state !== "started" && approvals.withdraw(message.id)) say(tr.approval.invalid);
         run.turn.tool(message);
+        if (message.screen) {
+          if (message.state === "started") options.screen?.begin(message.screen, stop);
+          else options.screen?.end();
+        }
         break;
       case "approval":
-        if (!run.ended) approvals.ask(message);
+        if (!run.ended) {
+          approvals.ask(message);
+          options.screen?.asking();
+        }
         return;
       case "notice":
         run.turn.note(message.text);
@@ -251,8 +263,14 @@ export function createChat(
     stick();
   }
 
+  /** What to add after a stop that may have come too late for the other program. */
+  const afterStop = () => (options.screen?.mayHaveActed ? tr.screen.indicator.lookAtWindow : null);
+
   function finish(run: Run, stopped: boolean) {
+    const late = stopped ? afterStop() : null;
+    options.screen?.end();
     close(run, stopped);
+    if (late) say(late);
     const text = run.turn.plain();
     announcer.textContent = stopped
       ? tr.chat.stopped
@@ -260,6 +278,7 @@ export function createChat(
   }
 
   function fail(run: Run, error: unknown) {
+    options.screen?.end();
     close(run, false);
     // A heading with nothing under it says nothing.
     if (run.turn.empty) run.turn.element.remove();
@@ -296,16 +315,21 @@ export function createChat(
     run.stopped = true;
     close(run, true);
     announcer.textContent = tr.chat.stopped;
+    const late = afterStop();
+    if (late) say(late);
+    options.screen?.stopping();
     const ask = (): Promise<void> =>
       bridge.chatStop().then(
         (problem) => {
           if (latest !== run) return;
-          if (problem) say(problem);
+          options.screen?.end();
+          if (problem) say(late ? `${late} ${problem}` : problem);
           problems.replaceChildren();
           afterRun();
         },
         () => {
           if (latest !== run) return;
+          options.screen?.stopFailed(() => void ask());
           problems.replaceChildren(notice(doc, tr.chat.stopFailed, "error"), button(doc, tr.chat.stopAgain, ask));
         },
       );

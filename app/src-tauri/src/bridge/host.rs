@@ -10,6 +10,7 @@ use evren_client::keystore::{
     needs_proxy_credentials,
 };
 use evren_core::history::KeyVault;
+use evren_screen::Desktop;
 use zeroize::Zeroizing;
 
 /// The operating system's credential store, or a fake in tests.
@@ -98,12 +99,18 @@ pub(super) struct Host {
     pub clipboard: Arc<ReadClipboard>,
     /// The user's profile folder, which is too wide to work in.
     pub home: Option<PathBuf>,
+    /// The windows that are open, for choosing programs.
+    pub desktop: Arc<dyn Desktop>,
+    /// Whether windows can be read on this system.
+    pub screen_available: bool,
 }
 
 impl Host {
     pub(super) fn native() -> Self {
         Self {
             home: std::env::home_dir(),
+            desktop: Arc::from(evren_screen::system_desktop()),
+            screen_available: evren_screen::AVAILABLE,
             proxy: Arc::new(NativeProxy),
             vault: Arc::new(|| Ok(Box::new(HistoryKeyStore::native()?) as Box<dyn KeyVault>)),
             open: Arc::new(|address| open::that_detached(address)),

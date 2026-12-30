@@ -24,7 +24,7 @@ pub mod act;
 
 pub const NAME: &str = "screen_read";
 /// What the audit log names when the windows are listed.
-const LIST_TARGET: &str = "pencere listesi";
+pub const LIST_TARGET: &str = "pencere listesi";
 const NOT_APPROVED_FIRST: &str = "Onay alınmadığı için pencere okunmadı.";
 const BEGIN: &str = "--- pencere içeriği ---";
 const END: &str = "--- pencere içeriği bitti ---";
