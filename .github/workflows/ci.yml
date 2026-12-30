@@ -51,6 +51,25 @@ jobs:
       - name: Run tests
         run: cargo test --all-targets
 
+      # Refuses to run as administrator, which the runner is: a person runs it
+      # without building anything, with `--ignored --nocapture`.
+      - name: Find the test for a real window (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          program=$(cargo test -p evren-screen --test windows --no-run --message-format=json |
+            jq -r 'select(.reason == "compiler-artifact" and .target.name == "windows") | .executable // empty')
+          cp "$program" "$RUNNER_TEMP/ekran-sinamasi.exe"
+
+      - name: Keep the test for a real window
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: screen-window-test
+          path: ${{ runner.temp }}/ekran-sinamasi.exe
+          if-no-files-found: error
+          retention-days: 7
+
       - name: No provider code in the public dependency trees
         run: node .github/scripts/check-public-build.mjs tree
 
