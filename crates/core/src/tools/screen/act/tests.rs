@@ -1,7 +1,12 @@
 use std::{
     fs,
     path::Path,
-    sync::{Arc, Mutex, atomic::AtomicBool},
+    sync::{
+        Arc, Mutex,
+        atomic::AtomicBool,
+        mpsc::{self, RecvTimeoutError},
+    },
+    thread,
     time::Duration,
 };
 
@@ -184,10 +189,26 @@ pub(super) struct Run {
     pub(super) sent: String,
 }
 
+/// Ends the whole test program if a test is still waiting after a minute, as
+/// a deadlock would otherwise run until CI gives up. Keep the value alive for
+/// as long as the test runs.
+fn time_limit() -> mpsc::Sender<()> {
+    let (done, waiting) = mpsc::channel();
+    let test = thread::current().name().unwrap_or("test").to_owned();
+    thread::spawn(move || {
+        if waiting.recv_timeout(Duration::from_secs(60)) == Err(RecvTimeoutError::Timeout) {
+            eprintln!("{test}: did not end in time");
+            std::process::exit(101);
+        }
+    });
+    done
+}
+
 pub(super) struct Setup {
     pub(super) sandbox: Sandbox,
     pub(super) fake: Fake,
     pub(super) control: ScreenControl,
+    _limit: mpsc::Sender<()>,
 }
 
 impl Setup {
@@ -213,6 +234,7 @@ impl Setup {
             sandbox,
             fake,
             control,
+            _limit: time_limit(),
         }
     }
 

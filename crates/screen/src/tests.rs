@@ -6,7 +6,10 @@ use std::{
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, AtomicUsize, Ordering},
+        mpsc::{self, RecvTimeoutError},
     },
+    thread,
+    time::Duration,
 };
 
 use evren_policy::{
@@ -65,7 +68,10 @@ impl Reader for Fake {
         _cancel: &AtomicBool,
         confirm: &dyn Fn() -> bool,
     ) -> Result<Done, ActError> {
-        if let Some(windows) = self.state().before_go.take() {
+        // Taken in its own statement: an `if let` would keep the lock for the
+        // whole block, which locks again.
+        let windows = self.state().before_go.take();
+        if let Some(windows) = windows {
             self.state().windows = windows;
         }
         if !confirm() {
@@ -225,6 +231,21 @@ fn a_result_is_dropped_when_the_window_changed_during_the_read() {
     assert!(screen.read(&target).is_ok());
 }
 
+/// Ends the whole test program if a test is still waiting after a minute, as
+/// a deadlock would otherwise run until CI gives up. Keep the value alive for
+/// as long as the test runs.
+fn time_limit() -> mpsc::Sender<()> {
+    let (done, waiting) = mpsc::channel();
+    let test = thread::current().name().unwrap_or("test").to_owned();
+    thread::spawn(move || {
+        if waiting.recv_timeout(Duration::from_secs(60)) == Err(RecvTimeoutError::Timeout) {
+            eprintln!("{test}: did not end in time");
+            std::process::exit(101);
+        }
+    });
+    done
+}
+
 fn press(screen: &Screen, target: &Target) -> Result<Done, ActError> {
     let element = Described {
         role: Role::Button,
@@ -237,6 +258,7 @@ fn press(screen: &Screen, target: &Target) -> Result<Done, ActError> {
 
 #[test]
 fn an_action_needs_the_switch_the_list_and_the_same_window() {
+    let _limit = time_limit();
     let data = TempDir::new();
     let desktop = fake(vec![window(1, PROGRAM, "Evrak")]);
     let screen = data.screen(&desktop);
@@ -260,6 +282,7 @@ fn an_action_needs_the_switch_the_list_and_the_same_window() {
 
 #[test]
 fn what_changes_while_the_child_reads_stops_the_action() {
+    let _limit = time_limit();
     let mut elevated = window(1, PROGRAM, "Evrak");
     elevated.elevation = Elevation::Elevated;
     for after in [

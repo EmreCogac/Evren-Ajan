@@ -147,6 +147,12 @@ fn main() {
     {
         child(mode, Path::new(mark));
     }
+    // A wait that never ends must fail the run, not hold CI.
+    thread::spawn(|| {
+        thread::sleep(Duration::from_secs(120));
+        eprintln!("act: did not end in time");
+        process::exit(101);
+    });
 
     let good = run("good", true, None);
     assert_eq!((good.result, good.acted), (Ok(Done::Sent), true));
