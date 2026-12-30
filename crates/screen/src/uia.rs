@@ -26,7 +26,7 @@ use uiautomation::{
 use winsafe::{self as w, co};
 
 use crate::{
-    act::{self, ActError, Action, Answer, Described, Done},
+    act::{self, ActError, Action, Answer, Described, Done, Shown},
     tree::{self, Node, Role, Snapshot, States},
 };
 
@@ -124,6 +124,9 @@ impl Prepared {
             Ok(()) => Ok(Done::Sent),
             Err(_) => Err(ActError::Unclear),
         };
+        let confirmed = |look: &dyn Fn() -> Option<Shown>| {
+            act::confirmed(action, look, || thread::sleep(act::LOOK_PAUSE))
+        };
         match action {
             Action::Press => {
                 let pattern: UIInvokePattern = element.get_pattern().map_err(no)?;
@@ -133,7 +136,8 @@ impl Prepared {
             Action::Choose => {
                 let pattern: UISelectionItemPattern = element.get_pattern().map_err(no)?;
                 go()?;
-                sent(pattern.select())
+                sent(pattern.select())?;
+                confirmed(&|| pattern.is_selected().ok().map(Shown::Selected))
             }
             Action::Tick | Action::Untick => {
                 let wanted = if *action == Action::Tick {
@@ -146,12 +150,16 @@ impl Prepared {
                     return Ok(Done::Already);
                 }
                 go()?;
-                let done = sent(pattern.toggle())?;
+                sent(pattern.toggle())?;
                 // A three state box may need another step, which is not taken.
-                match pattern.get_toggle_state() {
-                    Ok(state) if state == wanted => Ok(done),
-                    _ => Err(ActError::Unclear),
-                }
+                confirmed(&|| {
+                    let state = pattern.get_toggle_state().ok()?;
+                    Some(Shown::Checked(match state {
+                        ToggleState::On => Some(true),
+                        ToggleState::Off => Some(false),
+                        ToggleState::Indeterminate => None,
+                    }))
+                })
             }
             Action::Write(text) => {
                 let pattern: UIValuePattern = element.get_pattern().map_err(no)?;
@@ -161,7 +169,15 @@ impl Prepared {
                 // Windows edit boxes show a line break only with both.
                 let text = text.replace('\n', "\r\n");
                 go()?;
-                sent(pattern.set_value(&text))
+                sent(pattern.set_value(&text))?;
+                confirmed(&|| {
+                    // Asked again first: a box can turn into a password box,
+                    // whose content is never read.
+                    if element.is_password().ok()? {
+                        return None;
+                    }
+                    pattern.get_value().ok().map(Shown::Value)
+                })
             }
         }
     }
@@ -175,20 +191,34 @@ pub(crate) struct StopWatch {
     seen: Arc<AtomicBool>,
 }
 
+fn button_down() -> bool {
+    [
+        co::VK::LBUTTON,
+        co::VK::RBUTTON,
+        co::VK::MBUTTON,
+        co::VK::XBUTTON1,
+        co::VK::XBUTTON2,
+    ]
+    .into_iter()
+    .any(w::GetAsyncKeyState)
+}
+
 fn pointer() -> Option<(i32, i32)> {
     w::GetCursorPos().ok().map(|at| (at.x, at.y))
 }
 
 impl StopWatch {
-    /// Waits for the pointer to rest with Space and Enter up, and watches from
-    /// there. `None` if the user stops meanwhile, that does not happen in time
+    /// Waits for the pointer to rest with Space, Enter and the mouse buttons up,
+    /// and watches from there. `None` if the user stops meanwhile, that does not happen in time
     /// or the pointer cannot be read.
     pub(crate) fn once_rested() -> Option<Self> {
         let began = Instant::now();
         let mut still = None;
         loop {
             let escape = w::GetAsyncKeyState(co::VK::ESCAPE);
-            let held = w::GetAsyncKeyState(co::VK::SPACE) || w::GetAsyncKeyState(co::VK::RETURN);
+            let held = w::GetAsyncKeyState(co::VK::SPACE)
+                || w::GetAsyncKeyState(co::VK::RETURN)
+                || button_down();
             match act::rest(&mut still, pointer(), escape, held, began.elapsed()) {
                 act::Rest::At(start) => return Some(Self::start(start)),
                 act::Rest::Moving => thread::sleep(Duration::from_millis(10)),
@@ -213,10 +243,10 @@ impl StopWatch {
     }
 
     /// A pointer that cannot be asked for, as on a locked screen, counts as
-    /// taken over.
+    /// taken over, and so does a click where it rests.
     fn now(start: (i32, i32)) -> bool {
         let escape = w::GetAsyncKeyState(co::VK::ESCAPE);
-        pointer().is_none_or(|at| act::took_over(start, at, escape))
+        button_down() || pointer().is_none_or(|at| act::took_over(start, at, escape))
     }
 
     pub(crate) fn taken_over(&self) -> bool {

@@ -200,7 +200,7 @@ fn question(target: &Target, element: &Described, action: &Action, cut: bool) ->
     let name = one_line(&element.name);
     let mut text = String::from(
         "DİKKAT: bu işlem GERİ ALINAMAZ. Pencere öne gelebilir.\n\
-         Onayladıktan sonra fareyi bırak: işlem fare durunca başlar, sonra oynarsa yapılmaz.\n\
+         Onayladıktan sonra fareyi bırak: işlem fare durunca başlar; sonra oynatır ya da tıklarsan yapılmaz.\n\
          Durdurmak için Esc'e bas ya da fareyi oynatmayı sürdür; \
          program eylemi aldıktan sonra durdurulamaz.\n",
     );
@@ -268,7 +268,9 @@ pub struct ScreenAct {
 
 fn refused(error: ActError) -> ToolError {
     match error {
-        ActError::Failed | ActError::Unclear => ToolError::Failed(error.message()),
+        ActError::Failed | ActError::Unclear | ActError::NotShown => {
+            ToolError::Failed(error.message())
+        }
         _ => ToolError::Refused(error.message()),
     }
 }
@@ -331,7 +333,8 @@ impl ScreenAct {
             // showed something else, as that reading is out of date.
             if matches!(
                 done,
-                Ok(Done::Sent) | Err(ActError::Unclear | ActError::Changed)
+                Ok(Done::Sent | Done::Confirmed)
+                    | Err(ActError::Unclear | ActError::NotShown | ActError::Changed)
             ) {
                 *readings.lock().unwrap_or_else(PoisonError::into_inner) = None;
             }
@@ -343,6 +346,10 @@ impl ScreenAct {
             Ok(Done::Sent) => Ok(ToolOutput::new(
                 "Program eylemi kabul etti. Gerçekten olduğunu görmek için screen_read ile \
                  pencereyi yeniden oku.",
+            )),
+            Ok(Done::Confirmed) => Ok(ToolOutput::new(
+                "İşlem yapıldı; pencerede istenen sonuç görüldü. Başka bir işlemden önce \
+                 screen_read ile pencereyi yeniden oku.",
             )),
             Ok(Done::Already) => Ok(ToolOutput::new(
                 "Kutu zaten istenen durumdaydı; hiçbir şey yapılmadı.",

@@ -120,6 +120,9 @@ pub enum ActError {
     Failed,
     #[error("{}", self.message())]
     Unclear,
+    /// The program took the request; the window does not show the result.
+    #[error("{}", self.message())]
+    NotShown,
 }
 
 impl ActError {
@@ -148,11 +151,14 @@ impl ActError {
                 "Pencere, değişmediğini ve öğenin tek olduğunu kesin görebilmek için fazla büyük. Hiçbir şey yapılmadı."
             }
             Self::Stopped => {
-                "Fare hareket ettiği, Boşluk ya da Enter tuşu basılı kaldığı, Esc'e basıldığı ya da işlem durdurulduğu için hiçbir şey yapılmadı."
+                "Fare hareket ettiği, fare düğmesi ya da Boşluk ya da Enter tuşu basılı olduğu, Esc'e basıldığı ya da işlem durdurulduğu için hiçbir şey yapılmadı."
             }
             Self::Failed => "Pencereye ulaşılamadı. Hiçbir şey yapılmadı.",
             Self::Unclear => {
                 "İşlem yapılmış da olabilir, yapılmamış da. Kendiliğinden tekrar deneme; screen_read ile pencereyi yeniden oku ve kullanıcıya pencereye bakmasını söyle."
+            }
+            Self::NotShown => {
+                "Program isteği aldı ama pencerede istenen sonuç görünmüyor; program onu uygulamamış ya da başka biçimde göstermiş olabilir. Kendiliğinden tekrar deneme; screen_read ile pencereyi yeniden oku ve kullanıcıya pencereye bakmasını söyle."
             }
         }
     }
@@ -162,12 +168,73 @@ impl ActError {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Done {
+    /// The program took it; what it did cannot be seen from the element.
     Sent,
+    /// The element was seen as asked afterwards.
+    Confirmed,
     /// The check box already was as asked.
     Already,
 }
 
 pub(crate) type Answer = Result<Done, ActError>;
+
+/// What an element shows after an action.
+#[cfg_attr(not(windows), allow(dead_code))]
+#[derive(Clone)]
+pub(crate) enum Shown {
+    Selected(bool),
+    /// `None` for the third state of a box.
+    Checked(Option<bool>),
+    Value(String),
+}
+
+/// How many times the element is looked at before giving up, and the pause
+/// between two looks: about half a second in all.
+#[cfg_attr(not(windows), allow(dead_code))]
+const LOOKS: u32 = 10;
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) const LOOK_PAUSE: Duration = Duration::from_millis(50);
+
+/// Line breaks and the space around a value are the program's business.
+fn tidy(value: &str) -> String {
+    value
+        .replace("\r\n", "\n")
+        .replace('\r', "\n")
+        .trim()
+        .to_owned()
+}
+
+/// Whether `shown` is what `action` asked for. A value the program reformatted
+/// or shortened is not: the user has to see what is really there.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn shows(action: &Action, shown: &Shown) -> bool {
+    match (action, shown) {
+        (Action::Choose, Shown::Selected(selected)) => *selected,
+        (Action::Tick, Shown::Checked(checked)) => *checked == Some(true),
+        (Action::Untick, Shown::Checked(checked)) => *checked == Some(false),
+        (Action::Write(text), Shown::Value(value)) => tidy(text) == tidy(value),
+        _ => false,
+    }
+}
+
+/// Looks, pausing in between, until the element shows what was asked. Only
+/// looks: nothing is ever done again. `look` answers `None` if it cannot tell.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) fn confirmed(
+    action: &Action,
+    mut look: impl FnMut() -> Option<Shown>,
+    mut pause: impl FnMut(),
+) -> Answer {
+    for count in 0..LOOKS {
+        if count > 0 {
+            pause();
+        }
+        if look().is_some_and(|shown| shows(action, &shown)) {
+            return Ok(Done::Confirmed);
+        }
+    }
+    Err(ActError::NotShown)
+}
 
 /// A name with everything that does not show on a screen taken out, so that
 /// two names that look the same compare the same.
@@ -345,8 +412,9 @@ pub(crate) enum Rest {
 
 /// One look, `elapsed` after the wait began. `still` is where the pointer came
 /// to be and when; the first look sets it. `now` is `None` if the pointer
-/// cannot be read. `held` is whether Space or Enter is down: it would repeat
-/// into the window the action brings to the front.
+/// cannot be read. `held` is whether Space, Enter or a mouse button is down: a
+/// key would repeat into the window the action brings to the front, and some
+/// programs drop a choice made while a button is down.
 #[cfg_attr(not(windows), allow(dead_code))]
 pub(crate) fn rest(
     still: &mut Option<((i32, i32), Duration)>,
@@ -458,7 +526,7 @@ pub(crate) fn run(
             Ok(line) => {
                 return match serde_json::from_str::<Answer>(&line) {
                     // Success without having been told to act is not believed.
-                    Ok(Ok(Done::Sent)) if !told_to_go => Err(ActError::Failed),
+                    Ok(Ok(_)) if !told_to_go => Err(ActError::Failed),
                     Ok(answer) => answer,
                     Err(_) => lost(told_to_go, ActError::Failed),
                 };
