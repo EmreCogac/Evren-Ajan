@@ -89,12 +89,7 @@ impl Prepared {
     pub(crate) fn perform(&self, action: &Action, stop: &StopWatch) -> Answer {
         let element = &self.element.0;
         let gone = |_| ActError::Missing;
-        if element
-            .get_process_id()
-            .ok()
-            .and_then(|id| u32::try_from(id).ok())
-            != Some(self.process)
-        {
+        if element.get_process_id().ok() != Some(self.process) {
             return Err(ActError::Missing);
         }
         if element.is_password().map_err(gone)? {

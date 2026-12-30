@@ -429,7 +429,8 @@ async fn a_hidden_value_is_written_as_it_is_and_shown_to_the_user() {
         .await;
     let written = format!("No: {NUMBER}");
     assert!(run.asked[0].contains(&written), "{}", run.asked[0]);
-    assert_eq!(setup.fake.state().acted[0].1, Action::Write(written));
+    let acted = setup.fake.state().acted.first().map(|a| a.1.clone());
+    assert_eq!(acted, Some(Action::Write(written)), "{:?}", run.results);
     assert!(!run.sent.contains(NUMBER));
 }
 
