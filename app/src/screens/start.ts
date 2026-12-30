@@ -13,6 +13,7 @@ export function startScreen(
   options: {
     bridge: Bridge & ChatBridge;
     status: Status;
+    modeSlot: HTMLElement;
     onAbout: () => void;
     onSettings: () => void;
     onChangeKey: () => void;
@@ -25,7 +26,7 @@ export function startScreen(
     (info) => (version.textContent = tr.start.ready(info.version)),
     () => (version.textContent = tr.start.failed),
   );
-  const bar = createStatusBar(doc, bridge, status);
+  const bar = createStatusBar(doc, bridge, status, options.modeSlot);
   void bar.refresh();
   const chat = createChat(doc, {
     bridge,

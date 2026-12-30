@@ -495,6 +495,13 @@ impl Bridge {
     async fn open_session(&self, slot: &mut Slot) -> Result<(), CommandError> {
         let epoch = self.chat.epoch.load(Ordering::SeqCst);
         self.chat.current(slot);
+        // Another window may have gone back to Secure Mode meanwhile.
+        #[cfg(feature = "open-providers")]
+        if slot.session.is_some() {
+            let data_dir = self.data_dir.clone().ok_or_else(CommandError::unexpected)?;
+            self.saved_settings(data_dir).await?;
+            self.follow_mode(slot);
+        }
         if slot.session.is_some() {
             return Ok(());
         }
@@ -514,7 +521,7 @@ impl Bridge {
         let data_dir = self.data_dir.clone().ok_or_else(CommandError::unexpected)?;
         let settings = self.saved_settings(data_dir.clone()).await?;
         let session = AgentSession::start(SessionConfig {
-            policy: self.policy.clone(),
+            policy: self.policy_now(),
             settings,
             data_dir,
             folder,
@@ -598,6 +605,18 @@ impl Bridge {
         if !replaced {
             slot.session = None;
         }
+    }
+
+    /// Ends a conversation with another provider once the mode forbids it.
+    pub(super) fn follow_mode(&self, slot: &mut Slot) {
+        #[cfg(feature = "open-providers")]
+        if let Some(session) = &mut slot.session
+            && !session.apply_mode(self.policy_now())
+        {
+            slot.session = None;
+        }
+        #[cfg(not(feature = "open-providers"))]
+        let _ = slot;
     }
 
     /// The session slot, for work that must not run beside a run.

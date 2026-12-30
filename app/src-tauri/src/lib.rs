@@ -43,6 +43,16 @@ async fn settings_set(
 }
 
 #[tauri::command]
+async fn open_mode_on(bridge: State<'_, Bridge>, version: u64) -> Result<(), CommandError> {
+    bridge.open_mode_on(version).await
+}
+
+#[tauri::command]
+async fn open_mode_off(bridge: State<'_, Bridge>) -> Result<Option<String>, CommandError> {
+    bridge.open_mode_off().await
+}
+
+#[tauri::command]
 async fn link_open(bridge: State<'_, Bridge>, url: String) -> Result<(), CommandError> {
     bridge.link_open(&url).await
 }
@@ -315,6 +325,8 @@ pub fn run() {
             app_info,
             status,
             settings_set,
+            open_mode_on,
+            open_mode_off,
             link_open,
             portal_open,
             clipboard_key_find,

@@ -2,6 +2,7 @@
 import type { Bridge, ChatBridge, Status, Terms } from "./bridge.ts";
 import { connectionError } from "./components/connection-error.ts";
 import { el } from "./components/dom.ts";
+import { createModeControl } from "./components/mode-badge.ts";
 import { notice } from "./components/notice.ts";
 import { openProxyDialog } from "./components/proxy-dialog.ts";
 import { createScreens } from "./components/screens.ts";
@@ -12,7 +13,10 @@ import { openSettings } from "./settings/index.ts";
 import { createWizard, type StepName } from "./wizard/wizard.ts";
 
 export function startApp(doc: Document, root: HTMLElement, bridge: Bridge & ChatBridge): Promise<void> {
-  const show = createScreens(root);
+  const screens = createScreens(root);
+  const mode = createModeControl(doc, bridge);
+  // Above every screen, so that Open Mode is never out of sight.
+  const show = (content: Node[]) => screens([mode.banner, ...content]);
 
   const wizard = (status: Status) =>
     createWizard(doc, { bridge, status, show, onDone: () => void boot() });
@@ -27,10 +31,12 @@ export function startApp(doc: Document, root: HTMLElement, bridge: Bridge & Chat
     home ??= startScreen(doc, {
       bridge,
       status,
+      modeSlot: mode.slot,
       onSettings: () =>
         openSettings(doc, {
           bridge,
           status: current,
+          mode,
           show,
           onBack: (left) => {
             current = left;
@@ -55,6 +61,7 @@ export function startApp(doc: Document, root: HTMLElement, bridge: Bridge & Chat
   /** Rejects with the command's error. */
   async function resume(): Promise<void> {
     const status = await bridge.status();
+    mode.show(status);
     if (!status.signedIn) return wizard(status).go("welcome");
     let terms: Terms;
     try {

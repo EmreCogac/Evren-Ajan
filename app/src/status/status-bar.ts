@@ -10,9 +10,10 @@ export type StatusBar = {
 };
 
 /** Only values with a known source are shown: no quota number means no quota line. */
-export function createStatusBar(doc: Document, bridge: Bridge, status: Status): StatusBar {
+export function createStatusBar(doc: Document, bridge: Bridge, status: Status, slot?: HTMLElement): StatusBar {
   const quota = el(doc, "p", { class: "quota", role: "status" });
-  const badge = modeBadge(doc, status.mode);
+  // With a slot the mode can change while the bar stays.
+  const badge = slot ?? modeBadge(doc, status.mode);
   const element = el(doc, "div", { class: "status-bar", role: "group", "aria-label": tr.status.label });
   if (badge) element.appendChild(badge);
   element.appendChild(quota);

@@ -6,6 +6,8 @@
     "allow-app-info",
     "allow-status",
     "allow-settings-set",
+    "allow-open-mode-on",
+    "allow-open-mode-off",
     "allow-link-open",
     "allow-portal-open",
     "allow-clipboard-key-find",

@@ -22,6 +22,8 @@ export function fakeBridge(state = {}) {
     hidden: [],
     notHiddenAlone: [],
     proxy: { needed: false, saved: false },
+    mode: "secure",
+    openMode: { available: false, locked: false, provider: false },
     ...state,
   };
   const calls = [];
@@ -36,11 +38,18 @@ export function fakeBridge(state = {}) {
     status: () =>
       run("status", [], () => ({
         signedIn: fake.signedIn,
-        mode: "secure",
+        mode: fake.mode,
+        openMode: fake.openMode,
         masking: fake.masking,
         memory: fake.memory,
         policyProblem: fake.policyProblem,
       })),
+    openModeOn: (version) => run("openModeOn", [version], () => void (fake.mode = "open")),
+    openModeOff: () =>
+      run("openModeOff", [], () => {
+        fake.mode = "secure";
+        return fake.modeWarning ?? null;
+      }),
     keySave: (key) => run("keySave", [key], () => void (fake.signedIn = true)),
     termsGet: () =>
       run("termsGet", [], () => ({
@@ -59,7 +68,8 @@ export function fakeBridge(state = {}) {
         if (changes.memory !== undefined) fake.memory = { ...fake.memory, enabled: changes.memory };
         return {
           signedIn: fake.signedIn,
-          mode: "secure",
+          mode: fake.mode,
+          openMode: fake.openMode,
           masking: fake.masking,
           memory: fake.memory,
           policyProblem: fake.policyProblem,

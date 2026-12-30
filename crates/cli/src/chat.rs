@@ -18,7 +18,10 @@ use evren_core::{
     masked::HiddenWords,
     session::{AgentSession, Keys, SessionConfig, check_folder},
 };
-use evren_policy::{config::PolicyConfig, settings::UserSettings};
+use evren_policy::{
+    config::{Mode, PolicyConfig},
+    settings::UserSettings,
+};
 
 use crate::console::{Console, Terminal, printable};
 pub(crate) use approval::is_yes;
@@ -106,8 +109,19 @@ where
         console: Arc::clone(&console),
         input: Arc::clone(&input),
     };
+    // There is no provider yet, so EVREN answers in either mode.
+    // This crate's own feature: the policy crate may have it without the program.
+    let consent = settings
+        .choices
+        .open_warning
+        .filter(|_| cfg!(feature = "open-providers"));
+    let policy = settings.policy.with_user_choice(consent);
+    let mode = match policy.mode() {
+        Mode::Secure => "Güvenli Mod",
+        Mode::Open => "Açık Mod (sağlayıcı eklenmedi, her şey EVREN'e gider)",
+    };
     let mut session = AgentSession::start(SessionConfig {
-        policy: settings.policy,
+        policy,
         settings: settings.choices,
         data_dir: settings.data_dir,
         folder: settings.folder,
@@ -120,7 +134,7 @@ where
     .await?;
 
     console.say(&format!(
-        "Güvenli Mod · model: {} · yardım için /yardım",
+        "{mode} · model: {} · yardım için /yardım",
         printable(session.model_id())
     ));
     // Only what differs from the protected defaults.

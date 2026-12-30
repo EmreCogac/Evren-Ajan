@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { createModeControl } from "../src/components/mode-badge.ts";
 import { createScreens } from "../src/components/screens.ts";
 import { tr } from "../src/i18n/tr.ts";
 import { openSettings } from "../src/settings/index.ts";
@@ -19,10 +20,12 @@ async function settings(state, prepare) {
     status: {
       signedIn: true,
       mode: "secure",
+      openMode: app.fake.openMode,
       masking: app.fake.masking,
       memory: app.fake.memory,
       policyProblem: null,
     },
+    mode: createModeControl(app.doc, app.bridge),
     show,
     onBack: (status) => app.seen.back.push(status),
     onChangeKey: () => app.seen.changeKey++,

@@ -48,6 +48,9 @@ pub struct UserSettings {
     pub masking: Option<bool>,
     pub memory: Option<bool>,
     pub screen: Option<bool>,
+    /// The version of the Open Mode warning the user agreed to; absent means
+    /// Secure Mode. See [`crate::config::PolicyConfig::with_user_choice`].
+    pub open_warning: Option<u32>,
 }
 
 impl UserSettings {
@@ -95,6 +98,9 @@ impl UserSettings {
             if let Some(value) = choice {
                 contents.push_str(&format!("{name} = {value}\n"));
             }
+        }
+        if let Some(version) = self.open_warning {
+            contents.push_str(&format!("open_warning = {version}\n"));
         }
         Ok(replace_file(data_dir, FILE_NAME, &contents)?)
     }
@@ -247,6 +253,7 @@ mod tests {
                 masking,
                 memory,
                 screen: memory,
+                open_warning: masking.map(u32::from),
             };
             assert_eq!(put(&dir.0, settings).unwrap(), settings);
             assert_eq!(UserSettings::load(&dir.0), settings);
@@ -270,6 +277,10 @@ mod tests {
             b"memory = true\nunknown = 1",
             b"memory = 'true'",
             b"screen = 'true'",
+            b"open_warning = true",
+            b"open_warning = '1'",
+            b"open_warning = -1",
+            b"open_warning = 4294967296",
             b"masking = false\n\xff",
             b"\0\0\0\0",
             too_big.as_bytes(),
@@ -291,6 +302,7 @@ mod tests {
             masking: Some(false),
             memory: None,
             screen: None,
+            open_warning: None,
         };
         assert!(put(&dir.0, settings).is_err());
         assert_eq!(fs::read_dir(&dir.0).unwrap().count(), 2);
@@ -327,6 +339,7 @@ mod tests {
             masking: Some(false),
             memory: Some(false),
             screen: None,
+            open_warning: None,
         };
         put(&dir.0, start).unwrap();
         std::thread::scope(|scope| {

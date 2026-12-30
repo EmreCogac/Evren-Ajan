@@ -5,6 +5,8 @@ fn main() {
             "app_info",
             "status",
             "settings_set",
+            "open_mode_on",
+            "open_mode_off",
             "link_open",
             "portal_open",
             "clipboard_key_find",
