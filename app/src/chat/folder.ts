@@ -32,7 +32,9 @@ export function createFolderBar(
   let folder: Folder | null = null;
   let question: AbortController | null = null;
 
-  const name = el(doc, "p", { class: "folder-name" });
+  const name = el(doc, "span", {});
+  const summary = el(doc, "summary", {}, icon(doc, "folder"), name);
+  const full = el(doc, "p", { class: "folder-name" });
   const path = el(doc, "p", { class: "folder-path" });
   const scope = el(doc, "p", { class: "hint" });
   const change = button(doc, tr.folder.pick, async () => {
@@ -46,21 +48,31 @@ export function createFolderBar(
   });
   const chip = el(doc, "button", { type: "button", class: "chip" });
   chip.addEventListener("click", () => change.click());
+  const more = el(doc, "details", { class: "folder-more" }, summary, full, path);
   const element = el(
     doc,
     "div",
     { class: "folder", role: "group", "aria-label": tr.folder.title },
-    el(doc, "div", { class: "folder-text" }, name, path, scope),
+    more,
     change,
+    scope,
   );
 
   function render(next: Folder | null) {
     folder = next;
-    name.textContent = next ? tr.folder.changed(spell(next.name)) : tr.folder.title;
+    name.textContent = next ? spell(next.name) : tr.folder.title;
+    full.textContent = next ? tr.folder.changed(spell(next.name)) : "";
     path.textContent = next ? spell(next.display) : "";
     scope.textContent = next ? tr.folder.scope : tr.folder.none;
+    // With a folder the details are there on demand; without one the reason stays in sight.
+    if (next) more.appendChild(scope);
+    else element.appendChild(scope);
     const action = next ? tr.folder.change : tr.folder.pick;
-    change.textContent = action;
+    change.textContent = next ? tr.folder.changeShort : tr.folder.pick;
+    change.setAttribute("aria-label", action);
+    change.setAttribute("title", action);
+    if (next) summary.setAttribute("title", `${spell(next.display)}\n${tr.folder.scope}`);
+    else summary.removeAttribute("title");
     chip.replaceChildren(icon(doc, "folder"), el(doc, "span", {}, next ? spell(next.name) : tr.folder.pick));
     chip.setAttribute("title", action);
   }

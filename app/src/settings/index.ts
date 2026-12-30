@@ -1,5 +1,5 @@
 /** The settings: a list of sections, one level deep. */
-import type { Bridge, Status } from "../bridge.ts";
+import type { Status } from "../bridge.ts";
 import { button } from "../components/button.ts";
 import { el } from "../components/dom.ts";
 import type { ModeControl } from "../components/mode-badge.ts";
@@ -13,11 +13,11 @@ import { modeSection } from "./mode.ts";
 import { privacySection } from "./privacy.ts";
 import { proxySection } from "./proxy.ts";
 import { screenSection } from "./screen.ts";
-import { actions, type Section } from "./shared.ts";
+import { actions, type Section, type SettingsBridge } from "./shared.ts";
 import { skillsSection } from "./skills.ts";
 
 export type SettingsOptions = {
-  bridge: Bridge;
+  bridge: SettingsBridge;
   status: Status;
   mode: ModeControl;
   screen: ScreenIndicator;

@@ -388,23 +388,54 @@ button[data-new] {
 }
 
 .side-links {
+  display: flex;
   margin-top: auto;
 }
 
+.side-links .entry {
+  flex: 1 1 0;
+  min-height: 2.75rem;
+  padding-inline: var(--space-2);
+}
+
+/* One row; the path and the reason are one press away. */
 .folder {
-  padding: var(--space-2) var(--space-2) 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-1);
+  align-items: flex-start;
   border-top: 1px solid var(--line);
-  font-size: 0.95rem;
+  padding: var(--space-1) 0 0 var(--space-2);
+  font-size: 0.9rem;
   line-height: 1.4;
 }
 
-.folder-text p {
+.folder-more {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.folder summary {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  font-weight: 600;
+}
+
+.folder summary span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.folder p {
   margin: 0 0 var(--space-1);
   overflow-wrap: anywhere;
 }
 
-.folder-name {
-  font-weight: 600;
+/* Without a folder the reason has a row of its own. */
+.folder > .hint {
+  flex-basis: 100%;
 }
 
 .folder-path {
@@ -415,7 +446,110 @@ button[data-new] {
 
 .folder button {
   border-color: var(--border);
-  margin-top: var(--space-1);
+}
+
+/* The saved conversations: the part of the sidebar that grows. */
+.history {
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--line);
+  padding-top: var(--space-1);
+}
+
+.history-head {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.history h2 {
+  margin: 0;
+  padding: var(--space-1) var(--space-2);
+  font-family: inherit;
+  font-size: 1rem;
+}
+
+.history-head input {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 2.75rem;
+  padding: var(--space-1) var(--space-2);
+  font-size: 0.9rem;
+}
+
+.history-body {
+  min-height: 0;
+  max-height: 40vh;
+  overflow-y: auto;
+}
+
+.history-body > .hint,
+.history-body > [class^="notice-"] {
+  margin: var(--space-1) var(--space-2) var(--space-2);
+  font-size: 0.9rem;
+}
+
+.history-body > button {
+  margin-inline: var(--space-2);
+}
+
+.history h3 {
+  margin: var(--space-1) 0 0;
+  padding-inline: var(--space-2);
+  color: var(--muted);
+  font-size: 0.9rem;
+  font-weight: 400;
+}
+
+.history ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.history li {
+  display: flex;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 2.75rem;
+}
+
+.history .history-open {
+  flex: 1 1 0;
+  min-width: 0;
+  padding-block: 0;
+  border-color: transparent;
+  text-align: left;
+  font-size: 0.95rem;
+}
+
+.history-open span {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* The open one: a bar, weight and a tint, not colour alone. */
+.history .history-open[aria-current="true"] {
+  border-left: 0.25rem solid var(--accent);
+  background: var(--selected);
+  color: var(--selected-text);
+  font-weight: 600;
+}
+
+.history .history-remove {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  padding: 0;
+  border-color: transparent;
+  color: var(--muted);
+}
+
+.unofficial {
+  margin: var(--space-2) 0 0;
+  color: var(--muted);
 }
 
 .side-foot {
@@ -426,19 +560,13 @@ button[data-new] {
   line-height: 1.4;
 }
 
-.side-foot [class^="notice-"] {
-  margin: var(--space-2) 0 0;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--muted);
-}
-
 .version {
   margin: 0;
-  padding: var(--space-1) var(--space-2);
-  color: var(--muted);
-  font-size: 0.9rem;
+  color: var(--error);
+}
+
+.version:empty {
+  display: none;
 }
 
 .status-bar {
@@ -607,7 +735,7 @@ button[data-new] {
   gap: var(--space-2) var(--space-3);
   align-items: center;
   justify-content: space-between;
-  margin-block: var(--space-2);
+  margin-block: var(--space-3) var(--space-2);
   padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3);
   border: 1px solid var(--line);
   border-radius: var(--radius);
@@ -703,33 +831,6 @@ button[data-round] .icon {
   text-align: left;
   font-size: 0.95rem;
   line-height: 1.4;
-}
-
-#chat > .keep {
-  margin-top: var(--space-1);
-  color: var(--muted);
-  font-size: 0.95rem;
-}
-
-#chat[data-empty="true"] > .keep {
-  margin-top: var(--space-3);
-}
-
-.keep summary {
-  width: fit-content;
-  margin-inline: auto;
-}
-
-.keep details[open] {
-  color: var(--text);
-  padding: 0 var(--space-3) var(--space-3);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--surface);
-}
-
-.keep .actions {
-  margin-top: var(--space-2);
 }
 
 /* Settings, wizard, about. */
@@ -1092,6 +1193,16 @@ dialog.approval[open] {
     flex-shrink: 0;
   }
 
+  .side-body > .history {
+    flex: 1 1 0;
+    min-height: 10rem;
+  }
+
+  .history-body {
+    flex: 1 1 0;
+    max-height: none;
+  }
+
   #chat {
     flex: 1 0 auto;
     min-height: 0;
@@ -1175,6 +1286,15 @@ dialog.approval[open] {
 
   .side-links {
     margin-top: 0;
+  }
+
+  .side-body > .history {
+    flex: none;
+  }
+
+  .history-body {
+    flex: none;
+    max-height: 40vh;
   }
 
   .greeting h2 {

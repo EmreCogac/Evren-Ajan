@@ -15,6 +15,7 @@ test("each call names the command and arguments that app/src-tauri has", async (
     await tauriBridge.quota();
     await tauriBridge.keyDelete();
     await tauriBridge.settingsSet({ masking: false });
+    await tauriBridge.settingsSet({ history: true });
     await tauriBridge.openModeOn(1);
     await tauriBridge.openModeOff();
     const form = { kind: "openai", address: "a", key: "k", host: "h" };
@@ -61,6 +62,7 @@ test("each call names the command and arguments that app/src-tauri has", async (
       ["quota"],
       ["key_delete"],
       ["settings_set", { masking: false }],
+      ["settings_set", { history: true }],
       ["open_mode_on", { version: 1 }],
       ["open_mode_off"],
       ["provider_get"],
@@ -116,8 +118,9 @@ test("the chat calls use the command names of the contract", async () => {
     await b.approvalAnswer("7", true);
     await b.undoPeek();
     await b.undo();
-    await b.chatKeep();
-    await b.chatContinue();
+    await b.chatList();
+    await b.chatOpen("a1");
+    await b.chatDelete("a1");
     await b.chatForget();
     await b.linkOpen("https://ornek.test");
   } finally {
@@ -136,8 +139,9 @@ test("the chat calls use the command names of the contract", async () => {
       ["approval_answer", "id", "allow"],
       ["undo_peek"],
       ["undo"],
-      ["chat_keep"],
-      ["chat_continue"],
+      ["chat_list"],
+      ["chat_open", "id"],
+      ["chat_delete", "id"],
       ["chat_forget"],
       ["link_open", "url"],
     ],

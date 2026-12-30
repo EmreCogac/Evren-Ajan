@@ -1,4 +1,4 @@
-import type { Bridge, Status, Switch } from "../bridge.ts";
+import type { Bridge, ChatBridge, Status, Switch } from "../bridge.ts";
 import { button } from "../components/button.ts";
 import { openDialog } from "../components/dialog.ts";
 import { el, nextId } from "../components/dom.ts";
@@ -7,9 +7,12 @@ import type { ScreenIndicator } from "../components/screen-indicator.ts";
 import { notice } from "../components/notice.ts";
 import { tr } from "../i18n/tr.ts";
 
+/** Deleting the saved conversations is the one chat command the settings need. */
+export type SettingsBridge = Bridge & Pick<ChatBridge, "chatForget">;
+
 export type Section = {
   doc: Document;
-  bridge: Bridge;
+  bridge: SettingsBridge;
   status: () => Status;
   mode: ModeControl;
   screen: ScreenIndicator;

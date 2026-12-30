@@ -12,7 +12,7 @@ const status = { mode: "secure" };
 
 test("the badge shows the mode, explains itself and is not a switch", async () => {
   const app = await open(ready);
-  const [badge] = app.root.find("details");
+  const badge = app.root.find("details").find((d) => d.getAttribute("class") === "badge");
   assert.equal(badge.find("summary")[0].textContent, tr.status.badge);
   assert.ok(badge.textContent.includes(tr.status.about));
   assert.equal(badge.find("input").length + badge.find("button").length, 0);
@@ -53,7 +53,9 @@ test("the main screen has room for the chat and can change the key", async () =>
   const app = await open(ready);
   assert.ok(app.root.find("section").some((s) => s.getAttribute("id") === "chat"));
   assert.ok(app.text().includes(tr.status.remaining(1234)));
-  await app.press(tr.start.changeKey);
+  await app.press(tr.settings.open);
+  await app.press(tr.settings.sections.key[0]);
+  await app.press(tr.settings.key.change);
   assert.equal(app.heading(), tr.wizard.paste.title);
   await app.press(tr.back);
   assert.equal(app.heading(), tr.wizard.getKey.title);

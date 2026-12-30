@@ -21,16 +21,15 @@ export function startScreen(
     onSettings: () => void;
     onChangeKey: () => void;
     onReadTerms: () => void;
-    /** Gets the way to empty the conversation when who answers changes. */
-    register: (reset: () => void) => void;
+    onStatus: (status: Status) => void;
+    /** Gets the ways to empty the conversation when who answers changes, and to read the saved ones again. */
+    register: (chat: { reset: () => void; refresh: () => void }) => void;
   },
 ): Node[] {
   const { bridge, status } = options;
-  const version = el(doc, "p", { class: "version", role: "status" });
-  bridge.appInfo().then(
-    (info) => (version.textContent = tr.start.ready(info.version)),
-    () => (version.textContent = tr.start.failed),
-  );
+  // The version is under "Hakkında"; a part that does not answer is told here.
+  const broken = el(doc, "p", { class: "version", role: "status" });
+  bridge.appInfo().catch(() => (broken.textContent = tr.start.failed));
   const bar = createStatusBar(doc, bridge, status, options.modeSlot, options.screen.mark);
   void bar.refresh();
   const chat = createChat(doc, {
@@ -40,10 +39,15 @@ export function startScreen(
     onReadTerms: options.onReadTerms,
     enterProxy: () => openProxyDialog(doc, bridge),
     screen: options.screen,
+    onStatus: options.onStatus,
+    onOpened: () => close(),
   });
-  options.register(() => {
-    chat.reset();
-    void bar.refresh();
+  options.register({
+    reset: () => {
+      chat.reset();
+      void bar.refresh();
+    },
+    refresh: () => void chat.refresh(),
   });
   const nav = el(doc, "nav", { class: "sidebar", "aria-label": tr.start.menuLabel });
   const menu = button(doc, tr.start.menu, () => {
@@ -62,12 +66,13 @@ export function startScreen(
     element.setAttribute("class", "entry");
     return element;
   };
-  const [newChat, folder] = chat.sidebar;
-  // On a narrow window the menu has done its work once a new chat starts.
-  newChat.addEventListener("click", () => {
+  const [newChat, folder, history] = chat.sidebar;
+  // On a narrow window the menu has done its work once a conversation starts.
+  function close() {
     nav.removeAttribute("data-open");
     menu.setAttribute("aria-expanded", "false");
-  });
+  }
+  newChat.addEventListener("click", close);
 
   nav.appendChild(el(doc, "div", { class: "side-head" }, el(doc, "h1", {}, tr.appName), menu));
   nav.appendChild(
@@ -77,19 +82,25 @@ export function startScreen(
       { class: "side-body" },
       newChat,
       folder,
+      history,
       el(
         doc,
         "div",
         { class: "side-links" },
         entry(tr.settings.open, "sliders", options.onSettings),
         entry(tr.about.open, "info", options.onAbout),
-        entry(tr.start.changeKey, "key", options.onChangeKey),
       ),
-      version,
     ),
   );
   nav.appendChild(
-    el(doc, "div", { class: "side-foot" }, bar.element, notice(doc, tr.unofficial)),
+    el(
+      doc,
+      "div",
+      { class: "side-foot" },
+      bar.element,
+      el(doc, "p", { class: "unofficial" }, tr.unofficialShort),
+      broken,
+    ),
   );
 
   return [
