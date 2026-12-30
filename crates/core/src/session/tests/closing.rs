@@ -124,7 +124,7 @@ fn class_list() -> Vec<u8> {
                 2.0,
                 "Deneme İki",
                 Cell::Number(10_000_000_146.0),
-                "",
+                Cell::Empty,
                 60.0,
                 70.0,
             ),

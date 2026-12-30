@@ -617,6 +617,12 @@ async fn switching_the_helper_off_ends_only_a_run_that_uses_the_screen() {
     assert!(*stop.borrow());
 }
 
+/// The child that parses documents for the tests of this program.
+#[test]
+fn parser_child() {
+    evren_core::parser::testing::serve_if_child();
+}
+
 /// What a ready-made skill promises to leave behind.
 enum Promise {
     /// A document of this name, written with `word_create` or `table_create`.
@@ -641,6 +647,7 @@ async fn every_ready_made_skill_leads_to_what_it_promises() {
         ("tutanak", Document("tutanak.docx")),
     ];
 
+    evren_core::parser::testing::use_test_child("bridge::chat::tests::parser_child");
     let chat = chatting().await;
     let listed = chat.bridge().skills().await.unwrap();
     let mut built_in: Vec<&str> = listed
