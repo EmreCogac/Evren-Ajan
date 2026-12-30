@@ -601,7 +601,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T3.12
   - Bitti sayılır: WebView2 ya da WebKitGTK yoksa program sessizce kapanmıyor, ne yapılacağını sade Türkçe söylüyor; kendisi bir şey indirmiyor; testli.
 
-- [~] **T3.24** — Arayüzü Claude Desktop'a benzer sade bir düzene getirme — Ajan: claude-code/sonnet-5.6 · 2026-12-30
+- [x] **T3.24** — Arayüzü Claude Desktop'a benzer sade bir düzene getirme — Ajan: claude-code/sonnet-5.6 · 2026-12-30 · 9a0e962aac733868a89f667715258173fff57bc7
   - Yer: `app/src/`, `app/tests/`, `docs/KILAVUZ.md`
   - Bağımlı: T3.12
   - Not: Kullanıcı isteği (2026-12-30). Logo, ad, yazı tipi dosyası veya çizim kopyalanmaz; yalnızca düzen ve sadelik örnek alınır.
