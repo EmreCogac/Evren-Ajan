@@ -16,7 +16,12 @@ fn main() {
         time::{Duration, Instant},
     };
 
-    use evren_screen::{ChildReader, ReadRequest, Reader, Role, system_desktop};
+    use std::sync::atomic::AtomicBool;
+
+    use evren_screen::{
+        ActError, ActRequest, Action, ChildReader, Done, ReadRequest, Reader, Role, act::describe,
+        system_desktop,
+    };
 
     if let Some(code) = evren_screen::helper_main(env::args_os().skip(1)) {
         std::process::exit(code);
@@ -54,6 +59,20 @@ $check = New-Object Windows.Forms.CheckBox
 $check.Text = 'Onaylandi'
 $check.Checked = $true
 add $check
+$note = New-Object Windows.Forms.TextBox
+$note.AccessibleName = 'Aciklama'
+add $note
+$result = New-Object Windows.Forms.TextBox
+$result.AccessibleName = 'Sonuc'
+add $result
+$press = New-Object Windows.Forms.Button
+$press.Text = 'Tikla'
+$press.add_Click({{ $result.Text = 'basildi' }})
+add $press
+$radio = New-Object Windows.Forms.RadioButton
+$radio.Text = 'Secenek'
+add $radio
+$form.WindowState = 'Minimized'
 $timer = New-Object Windows.Forms.Timer
 $timer.Interval = 60000
 $timer.add_Tick({{ $form.Close() }})
@@ -132,6 +151,73 @@ $timer.Start()
         .unwrap_or(0);
     assert!(long > 1000, "long text was read: {long}");
     assert!(of(Role::CheckBox).any(|e| e.states.checked == Some(true)));
+    // Reads again, finds the element and does one thing to it. A moved mouse
+    // stops an action, so it is tried again while someone is at the computer.
+    let act = |role: Role, name: &str, action: Action| {
+        for _ in 0..20 {
+            let seen = reader.read(&request).expect("the window is read");
+            let target = describe(&seen, role, |other| other == name)?;
+            let act_request = ActRequest {
+                window: window.id,
+                process: window.process,
+                program: window.program.to_string_lossy().into_owned(),
+                title: window.title.clone(),
+                target,
+                action: action.clone(),
+            };
+            let started = Instant::now();
+            match reader.act(&act_request, &AtomicBool::new(false), &|| true) {
+                Err(ActError::Stopped) => thread::sleep(Duration::from_secs(1)),
+                other => {
+                    println!("{name}: {other:?} in {} ms", started.elapsed().as_millis());
+                    return other;
+                }
+            }
+        }
+        Err(ActError::Stopped)
+    };
+    let write = Action::Write("ilk satır ğüş".to_owned());
+    assert_eq!(act(Role::Edit, "Aciklama", write), Ok(Done::Sent));
+    assert_eq!(act(Role::Button, "Tikla", Action::Press), Ok(Done::Sent));
+    assert_eq!(
+        act(Role::CheckBox, "Onaylandi", Action::Tick),
+        Ok(Done::Already)
+    );
+    assert_eq!(
+        act(Role::CheckBox, "Onaylandi", Action::Untick),
+        Ok(Done::Sent)
+    );
+    assert_eq!(
+        act(Role::RadioButton, "Secenek", Action::Choose),
+        Ok(Done::Sent)
+    );
+    assert_eq!(
+        act(Role::Button, "Kaydet", Action::Press),
+        Err(ActError::Ambiguous)
+    );
+    let after = reader.read(&request).expect("the window is read");
+    let value = |name: &str| {
+        after
+            .elements
+            .iter()
+            .find(|e| e.name == name)
+            .and_then(|e| e.value.clone())
+    };
+    assert_eq!(value("Aciklama").as_deref(), Some("ilk satır ğüş"));
+    assert_eq!(value("Sonuc").as_deref(), Some("basildi"));
+    assert!(
+        after
+            .elements
+            .iter()
+            .any(|e| { e.role == Role::CheckBox && e.states.checked == Some(false) })
+    );
+    assert!(
+        after
+            .elements
+            .iter()
+            .any(|e| e.name == "Secenek" && e.states.selected)
+    );
+
     println!(
         "windows: ok. {} elements, {long} characters of the long text, {} ms with the child, cut={}",
         snapshot.elements.len(),

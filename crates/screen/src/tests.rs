@@ -5,7 +5,7 @@ use std::{
     path::{Path, PathBuf},
     sync::{
         Arc, Mutex,
-        atomic::{AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
     },
 };
 
@@ -28,6 +28,9 @@ struct State {
     /// What the desktop holds once the reader has run.
     after_read: Option<Vec<Window>>,
     reads: usize,
+    /// What the desktop holds when the child says it is ready.
+    before_go: Option<Vec<Window>>,
+    acted: usize,
 }
 
 impl Fake {
@@ -54,6 +57,22 @@ impl Reader for Fake {
             state.windows = after;
         }
         Ok(Snapshot::default())
+    }
+
+    fn act(
+        &self,
+        _request: &ActRequest,
+        _cancel: &AtomicBool,
+        confirm: &dyn Fn() -> bool,
+    ) -> Result<Done, ActError> {
+        if let Some(windows) = self.state().before_go.take() {
+            self.state().windows = windows;
+        }
+        if !confirm() {
+            return Err(ActError::Changed);
+        }
+        self.state().acted += 1;
+        Ok(Done::Sent)
     }
 }
 
@@ -204,4 +223,57 @@ fn a_result_is_dropped_when_the_window_changed_during_the_read() {
     let screen = data.screen(&desktop);
     let target = screen.target(1).unwrap();
     assert!(screen.read(&target).is_ok());
+}
+
+fn press(screen: &Screen, target: &Target) -> Result<Done, ActError> {
+    let element = Described {
+        role: Role::Button,
+        name: "Tamam".to_owned(),
+        position: 1,
+        depth: 1,
+    };
+    screen.act(target, &element, &Action::Press, &AtomicBool::new(false))
+}
+
+#[test]
+fn an_action_needs_the_switch_the_list_and_the_same_window() {
+    let data = TempDir::new();
+    let desktop = fake(vec![window(1, PROGRAM, "Evrak")]);
+    let screen = data.screen(&desktop);
+    let target = screen.target(1).unwrap();
+    assert_eq!(press(&screen, &target), Ok(Done::Sent));
+
+    desktop.state().windows[0].title = "Başka".to_owned();
+    assert_eq!(press(&screen, &target), Err(ActError::Changed));
+    desktop.state().windows[0].title = "Evrak".to_owned();
+    data.control()
+        .remove(Path::new(PROGRAM), &data.audit())
+        .unwrap();
+    assert_eq!(press(&screen, &target), Err(ActError::Changed));
+    data.control()
+        .add(Path::new(PROGRAM), &data.audit())
+        .unwrap();
+    data.control().set_enabled(false, &data.audit()).unwrap();
+    assert_eq!(press(&screen, &target), Err(ActError::Off));
+    assert_eq!(desktop.state().acted, 1);
+}
+
+#[test]
+fn what_changes_while_the_child_reads_stops_the_action() {
+    let mut elevated = window(1, PROGRAM, "Evrak");
+    elevated.elevation = Elevation::Elevated;
+    for after in [
+        Vec::new(),
+        vec![window(1, PROGRAM, "Silinecek kayıt")],
+        vec![window(1, r"C:\Program Files\Başka\baska.exe", "Evrak")],
+        vec![elevated],
+    ] {
+        let data = TempDir::new();
+        let desktop = fake(vec![window(1, PROGRAM, "Evrak")]);
+        let screen = data.screen(&desktop);
+        let target = screen.target(1).unwrap();
+        desktop.state().before_go = Some(after);
+        assert_eq!(press(&screen, &target), Err(ActError::Changed));
+        assert_eq!(desktop.state().acted, 0);
+    }
 }

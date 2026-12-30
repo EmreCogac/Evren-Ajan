@@ -1,4 +1,5 @@
-//! `screen_read`: the text of one window the user has allowed.
+//! `screen_read`: the text of one window the user has allowed. Acting on it
+//! is [`act`].
 //!
 //! Reading another program's window can put data about citizens into the
 //! conversation, and what a window shows changes under the same title. So
@@ -19,6 +20,8 @@ use crate::{
     tool::{Rejection, Tool, ToolError, ToolFuture},
 };
 
+pub mod act;
+
 pub const NAME: &str = "screen_read";
 /// What the audit log names when the windows are listed.
 const LIST_TARGET: &str = "pencere listesi";
@@ -27,6 +30,10 @@ const BEGIN: &str = "--- pencere içeriği ---";
 const END: &str = "--- pencere içeriği bitti ---";
 /// Room kept in a result for the header and the notes around the content.
 const RESERVED_BYTES: usize = 2000;
+
+/// The latest window read and what it held, for [`act::ScreenAct`] to find
+/// elements in.
+type Readings = Arc<Mutex<Option<(Target, Snapshot)>>>;
 
 #[derive(Clone)]
 enum Asked {
@@ -39,6 +46,7 @@ pub struct ScreenRead {
     audit: Arc<AuditLog>,
     /// What the latest approval question was about.
     pending: Mutex<Option<Asked>>,
+    readings: Readings,
 }
 
 fn refused(error: ReadError) -> ToolError {
@@ -202,7 +210,17 @@ impl ScreenRead {
             screen: Arc::new(screen),
             audit,
             pending: Mutex::default(),
+            readings: Readings::default(),
         })
+    }
+
+    /// The tool that acts on what this one reads; register both.
+    pub fn act_tool(&self) -> act::ScreenAct {
+        act::ScreenAct::new(
+            Arc::clone(&self.screen),
+            Arc::clone(&self.audit),
+            Arc::clone(&self.readings),
+        )
     }
 
     fn pending(&self) -> MutexGuard<'_, Option<Asked>> {
@@ -228,7 +246,10 @@ impl ScreenRead {
                 .await
                 .map_err(|_| ToolError::ExecutionFailed)?;
                 let snapshot = snapshot.map_err(refused)?;
-                Ok(ToolOutput::new(render(&target, &snapshot)))
+                let text = render(&target, &snapshot);
+                *self.readings.lock().unwrap_or_else(PoisonError::into_inner) =
+                    Some((target, snapshot));
+                Ok(ToolOutput::new(text))
             }
             _ => Err(ToolError::Refused(NOT_APPROVED_FIRST)),
         }

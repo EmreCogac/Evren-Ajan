@@ -1,6 +1,7 @@
-//! Reading the text of one window the user has allowed.
+//! Reading and operating one window the user has allowed.
 //!
-//! Nothing here clicks, types or takes pictures. The window is read in a child
+//! Nothing here simulates the mouse or keyboard or takes pictures; [`act`]
+//! uses accessibility patterns only. The window is read in a child
 //! process ([`runner`]) that is killed when it hangs; the parent asks
 //! [`ScreenControl::check`] before and after, and takes from the child only
 //! what [`Snapshot::is_within_limits`] accepts.
@@ -10,6 +11,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod act;
 mod helper;
 pub mod runner;
 pub mod tree;
@@ -18,12 +20,13 @@ mod uia;
 #[cfg(windows)]
 mod windows;
 
-use std::path::PathBuf;
+use std::{path::PathBuf, sync::atomic::AtomicBool};
 
 use evren_policy::screen::{Elevation, ProgramFacts, ScreenControl};
 use thiserror::Error;
 
-pub use helper::{ChildReader, HELPER_ARGUMENT, ReadRequest, Reader, helper_main};
+pub use act::{ActError, ActRequest, Action, Described, Done};
+pub use helper::{ACT_ARGUMENT, ChildReader, HELPER_ARGUMENT, ReadRequest, Reader, helper_main};
 pub use tree::{Element, Role, Snapshot, States};
 
 /// Whether windows can be read on this system.
@@ -215,6 +218,35 @@ impl Screen {
             return Err(ReadError::Changed);
         }
         Ok(snapshot)
+    }
+
+    /// Does one approved action on `target`, which must still be what it was
+    /// and may still be operated, here and again when the child is ready.
+    /// Blocks while the child runs. Setting `cancel` kills it.
+    pub fn act(
+        &self,
+        target: &Target,
+        element: &Described,
+        action: &Action,
+        cancel: &AtomicBool,
+    ) -> Result<Done, ActError> {
+        let unchanged = || self.target(target.id()).is_ok_and(|now| now == *target);
+        if !self.enabled() {
+            return Err(ActError::Off);
+        }
+        if !unchanged() {
+            return Err(ActError::Changed);
+        }
+        let window = &target.0;
+        let request = ActRequest {
+            window: window.id,
+            process: window.process,
+            program: window.program.to_string_lossy().into_owned(),
+            title: window.title.clone(),
+            target: element.clone(),
+            action: action.clone(),
+        };
+        self.reader.act(&request, cancel, &unchanged)
     }
 }
 
