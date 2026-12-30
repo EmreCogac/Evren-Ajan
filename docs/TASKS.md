@@ -471,7 +471,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Not: Pardus'ta dosya yöneticisinin bağladığı ağ klasörü yerel sanılıyor; çok büyük tablo pencereyi dondurabiliyor; Word onay sorusu kaybolacak kalın yazıyı söylemiyor.
   - Bitti sayılır: Bu klasörler reddediliyor; tabloda hücre sınırı var ve metin kaybolmuyor; onay sorusu kaybolacak biçimi söylüyor; testli.
 
-- [~] **T2.32** — Üretilen belgeleri gerçek LibreOffice'te açma sınaması — Ajan: claude-code/sonnet-5.6 · 2026-12-30
+- [x] **T2.32** — Üretilen belgeleri gerçek LibreOffice'te açma sınaması — Ajan: claude-code/sonnet-5.6 · 2026-12-30 · 38f5679
   - Yer: `crates/mcp-office/tests/`, `.github/workflows/ci.yml`
   - Bağımlı: T2.31
   - Bitti sayılır: Araçların yazdığı xlsx, ods ve docx dosyaları CI'da LibreOffice ile açılıyor; değerler, formül sonuçları ve Türkçe harfler beklenenle aynı; testli.
