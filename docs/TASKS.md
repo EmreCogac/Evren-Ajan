@@ -607,13 +607,13 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Not: Kullanıcı isteği (2026-12-30). Logo, ad, yazı tipi dosyası veya çizim kopyalanmaz; yalnızca düzen ve sadelik örnek alınır.
   - Bitti sayılır: Sol menü, ortada sohbet, altta yuvarlak yazı kutusu var; gayriresmi uyarısı ve Güvenli Mod her zaman görünüyor; açık ve koyu temada yazılar okunaklı; klavye ve ekran okuyucu ile kullanılıyor; testli.
 
-- [~] **T3.25** — Sohbet geçmişi: listeleme, açma, silme — Ajan: claude-code/sonnet-5.6 · 2026-12-30
+- [x] **T3.25** — Sohbet geçmişi: listeleme, açma, silme — Ajan: claude-code/sonnet-5.6 · 2026-12-30 · 986fc9118560a439297f1e6056fabbae6691d455
   - Yer: `crates/core/src/history.rs`, `crates/core/src/session.rs`, `crates/policy/src/config.rs`, `app/src-tauri/src/`, `app/src/`
   - Bağımlı: T1.26, T3.24
   - Not: Kullanıcı isteği (2026-12-30). Bugün yalnızca en son saklanan sohbet açılabiliyor.
   - Bitti sayılır: Geçmiş kapalı başlıyor, kullanıcı bir kez açınca sohbetler kendiliğinden şifreli saklanıyor; sol menüde başlık ve tarihle listeleniyor, açılıyor, tek tek veya toplu siliniyor; kurum kapatabiliyor; sağlayıcı (Açık Mod) sohbetleri saklanmıyor; gizleme listesi sohbetle geri geliyor; testli.
 
-- [~] **T3.26** — Uygulamada model seçme — Ajan: claude-code/sonnet-5.6 · 2026-12-30
+- [x] **T3.26** — Uygulamada model seçme — Ajan: claude-code/sonnet-5.6 · 2026-12-30 · 3f7437fad1141302a2a2265a97239e2a05f72a95
   - Yer: `crates/policy/src/settings.rs`, `app/src-tauri/src/`, `app/src/`
   - Bağımlı: T3.25
   - Not: Kullanıcı isteği (2026-12-30). Bugün listedeki ilk araç destekli model sorulmadan kullanılıyor.
