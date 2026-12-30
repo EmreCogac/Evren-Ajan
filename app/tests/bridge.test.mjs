@@ -34,6 +34,12 @@ test("each call names the command and arguments that app/src-tauri has", async (
     await tauriBridge.proxyStatus();
     await tauriBridge.proxySave("u", "p");
     await tauriBridge.proxyDelete();
+    await tauriBridge.screenStatus();
+    await tauriBridge.screenSet(true);
+    await tauriBridge.screenWindowList();
+    await tauriBridge.screenAdd(1);
+    await tauriBridge.screenPick();
+    await tauriBridge.screenRemove(1);
   } finally {
     delete globalThis.window;
   }
@@ -68,6 +74,12 @@ test("each call names the command and arguments that app/src-tauri has", async (
       ["proxy_status"],
       ["proxy_save", { username: "u", password: "p" }],
       ["proxy_delete"],
+      ["screen_status"],
+      ["screen_set", { on: true }],
+      ["screen_windows"],
+      ["screen_add", { id: 1 }],
+      ["screen_pick"],
+      ["screen_remove", { id: 1 }],
     ].map(([command, args]) => [command, args]),
   );
 });

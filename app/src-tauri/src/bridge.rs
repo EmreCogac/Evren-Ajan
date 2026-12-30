@@ -11,6 +11,7 @@ mod links;
 mod memory;
 mod mode;
 mod proxy;
+mod screen;
 mod settings;
 mod skills;
 
@@ -35,6 +36,7 @@ use host::Host;
 pub use host::Keys;
 pub use memory::Record;
 pub use proxy::ProxyStatus;
+pub use screen::{ScreenStatus, ScreenWindow};
 use serde::Serialize;
 pub use settings::Status;
 pub use skills::{SkillList, SkillPreview};
@@ -160,6 +162,7 @@ pub struct Bridge {
     shown: Mutex<Option<TermsPrompt>>,
     chat: chat::Chat,
     mode: mode::ModeSwitch,
+    screen: screen::Handles,
 }
 
 /// Records what the terms flow showed and never accepts.
@@ -255,6 +258,7 @@ impl Bridge {
             shown: Mutex::new(None),
             chat: chat::Chat::default(),
             mode: mode::ModeSwitch::default(),
+            screen: screen::Handles::default(),
         }
     }
 

@@ -45,6 +45,12 @@ fn main() {
             "proxy_status",
             "proxy_save",
             "proxy_delete",
+            "screen_status",
+            "screen_set",
+            "screen_windows",
+            "screen_add",
+            "screen_pick",
+            "screen_remove",
         ]));
     if let Err(error) = tauri_build::try_build(attributes) {
         panic!("tauri build failed: {error:#}");

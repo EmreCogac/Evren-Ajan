@@ -628,6 +628,12 @@ impl ScreenControl {
         Ok(Allowed { program })
     }
 
+    /// Why this process may not be put on the list, `None` if it may. The
+    /// switch and the list play no part in the answer.
+    pub fn refusal(&self, facts: &ProgramFacts<'_>) -> Option<Refusal> {
+        self.vet(facts.path, facts.elevation).err()
+    }
+
     /// Everything that holds regardless of the user's list.
     fn vet(&self, path: &Path, elevation: Elevation) -> Result<ProgramPath, Refusal> {
         let program = path

@@ -14,6 +14,7 @@ use evren_core::masked::HiddenWords;
 use evren_core::message::Message;
 use evren_core::session::{self, AgentSession, SessionConfig, SessionError, tool_title};
 use evren_core::tool::ToolError;
+use evren_core::tools::screen;
 use evren_policy::approval::{
     ApprovalLevel, ApprovalRequest, ApprovalUnavailable, Approver, UserDecision,
 };
@@ -30,6 +31,30 @@ use super::{Bridge, CommandError, blocking, lock};
 /// Longer than anyone types; a longer text belongs in a file.
 const MAX_TEXT_BYTES: usize = 100_000;
 const MAX_MODEL_BYTES: usize = 200;
+
+/// Set on the steps of a screen tool, for the indicator.
+#[derive(Clone, Serialize)]
+pub struct ScreenUse {
+    /// "read" or "act".
+    pub kind: &'static str,
+    /// `None` while the open windows are listed.
+    pub program: Option<String>,
+}
+
+fn screen_use(tool: &str, target: &str) -> Option<ScreenUse> {
+    let (kind, program) = if tool == screen::NAME {
+        (
+            "read",
+            (target != screen::LIST_TARGET).then(|| target.to_owned()),
+        )
+    } else if tool == screen::act::NAME {
+        // "program.exe: kind of action"; a file name holds no colon.
+        ("act", target.split(':').next().map(str::to_owned))
+    } else {
+        return None;
+    };
+    Some(ScreenUse { kind, program })
+}
 
 #[derive(Clone, Serialize)]
 #[serde(
@@ -49,6 +74,8 @@ pub enum ChatEvent {
         title: String,
         target: String,
         state: &'static str,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        screen: Option<ScreenUse>,
     },
     Approval {
         id: u64,
@@ -105,6 +132,8 @@ struct Run {
     sink: Sink,
     /// The id of the tool step under way; its question carries the same one.
     step: u64,
+    /// A screen tool is between its start and its end.
+    on_screen: bool,
     waiting: HashMap<u64, oneshot::Sender<bool>>,
 }
 
@@ -174,6 +203,7 @@ impl Gate {
             stop,
             sink,
             step: 0,
+            on_screen: false,
             waiting: HashMap::new(),
         });
         let guard = RunGuard {
@@ -201,6 +231,20 @@ impl Gate {
         if let Some(run) = &mut lock(&self.0).run {
             run.stop.send_replace(true);
             run.waiting.clear();
+        }
+    }
+
+    fn set_on_screen(&self, serial: u64, on: bool) {
+        if let Some(run) = lock(&self.0).run.as_mut().filter(|r| r.serial == serial) {
+            run.on_screen = on;
+        }
+    }
+
+    /// Ends the current run if it is using the screen right now.
+    pub(super) fn stop_if_on_screen(&self) {
+        let on = lock(&self.0).run.as_ref().is_some_and(|run| run.on_screen);
+        if on {
+            self.stop();
         }
     }
 
@@ -435,6 +479,7 @@ impl Bridge {
         let gate = self.chat.gate.clone();
         let serial = run.serial;
         let (mut id, mut title, mut target) = (0, String::new(), String::new());
+        let mut screen = None;
         let mut observer = |event: AgentEvent<'_>| {
             let event = match event {
                 AgentEvent::Text(text) => ChatEvent::Text { text: text.into() },
@@ -445,23 +490,30 @@ impl Bridge {
                     id = gate.next_step(serial);
                     title = tool_title(name).to_owned();
                     target = on.to_owned();
+                    screen = screen_use(name, on);
+                    gate.set_on_screen(serial, screen.is_some());
                     ChatEvent::Tool {
                         id,
                         title: title.clone(),
                         target: target.clone(),
                         state: "started",
+                        screen: screen.clone(),
                     }
                 }
-                AgentEvent::ToolFinished { result, .. } => ChatEvent::Tool {
-                    id,
-                    title: title.clone(),
-                    target: target.clone(),
-                    state: match result {
-                        Ok(()) => "done",
-                        Err(ToolError::NotApproved(_)) => "denied",
-                        Err(_) => "failed",
-                    },
-                },
+                AgentEvent::ToolFinished { result, .. } => {
+                    gate.set_on_screen(serial, false);
+                    ChatEvent::Tool {
+                        id,
+                        title: title.clone(),
+                        target: target.clone(),
+                        state: match result {
+                            Ok(()) => "done",
+                            Err(ToolError::NotApproved(_)) => "denied",
+                            Err(_) => "failed",
+                        },
+                        screen: screen.clone(),
+                    }
+                }
                 AgentEvent::CutOff => ChatEvent::Notice {
                     text: "Cevap uzunluk sınırında yarım kaldı. \"devam et\" yazabilirsin.".into(),
                 },
@@ -539,7 +591,7 @@ impl Bridge {
     }
 
     /// The user's choices as they are on disk now.
-    async fn saved_settings(
+    pub(super) async fn saved_settings(
         &self,
         data_dir: std::path::PathBuf,
     ) -> Result<UserSettings, CommandError> {
@@ -577,9 +629,13 @@ impl Bridge {
 
     /// Hands saved choices to the open conversation.
     pub(super) async fn apply_to_session(&self) -> Result<(), CommandError> {
-        let settings = *lock(&self.choices);
         let mut slot = self.chat.slot.lock().await;
-        self.chat.current(&mut slot);
+        self.apply_to_slot(&mut slot).await
+    }
+
+    pub(super) async fn apply_to_slot(&self, slot: &mut Slot) -> Result<(), CommandError> {
+        let settings = *lock(&self.choices);
+        self.chat.current(slot);
         if let Some(session) = &mut slot.session {
             session
                 .apply_settings(settings)
@@ -588,6 +644,27 @@ impl Bridge {
             self.note_pending(session);
         }
         Ok(())
+    }
+
+    /// Applies the choices unless a run holds the conversation; that run has
+    /// been stopped, and the next message applies them anyway.
+    pub(super) async fn apply_if_free(&self) -> Result<(), CommandError> {
+        match self.chat.slot.try_lock() {
+            Ok(mut slot) => self.apply_to_slot(&mut slot).await,
+            Err(_) => Ok(()),
+        }
+    }
+
+    /// Whether the open conversation has begun without the screen tools.
+    pub(super) fn screen_tools_wait(&self) -> bool {
+        let Ok(mut slot) = self.chat.slot.try_lock() else {
+            return false;
+        };
+        self.chat.current(&mut slot);
+        slot.session.as_ref().is_some_and(|session| {
+            !session.history().is_empty()
+                && !session.tool_names().iter().any(|name| name == screen::NAME)
+        })
     }
 
     /// Gives an open conversation a client that knows of a change. Without

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createModeControl } from "../src/components/mode-badge.ts";
+import { createScreenIndicator } from "../src/components/screen-indicator.ts";
 import { createScreens } from "../src/components/screens.ts";
 import { tr } from "../src/i18n/tr.ts";
 import { openSettings } from "../src/settings/index.ts";
@@ -26,6 +27,7 @@ async function settings(state, prepare) {
       policyProblem: null,
     },
     mode: createModeControl(app.doc, app.bridge),
+    screen: createScreenIndicator(app.doc, app.bridge),
     show,
     onBack: (status) => app.seen.back.push(status),
     onChangeKey: () => app.seen.changeKey++,

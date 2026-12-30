@@ -7,8 +7,8 @@ use std::sync::Arc;
 
 use bridge::{
     Bridge, ChatEnd, ChatEvent, ChatLine, CommandError, Dropped, Folder, HideAdded, HideList,
-    KeyFound, ModelInfo, ProxyStatus, QuotaInfo, Record, Sink, SkillList, SkillPreview, Status,
-    Target, Terms,
+    KeyFound, ModelInfo, ProxyStatus, QuotaInfo, Record, ScreenStatus, ScreenWindow, Sink,
+    SkillList, SkillPreview, Status, Target, Terms,
 };
 use tauri::ipc::Channel;
 use tauri::webview::{DownloadEvent, NewWindowResponse, PageLoadEvent};
@@ -288,6 +288,52 @@ async fn proxy_delete(bridge: State<'_, Bridge>) -> Result<(), CommandError> {
     bridge.proxy_delete().await
 }
 
+#[tauri::command]
+async fn screen_status(bridge: State<'_, Bridge>) -> Result<ScreenStatus, CommandError> {
+    bridge.screen_status().await
+}
+
+#[tauri::command]
+async fn screen_set(bridge: State<'_, Bridge>, on: bool) -> Result<ScreenStatus, CommandError> {
+    bridge.screen_set(on).await
+}
+
+#[tauri::command]
+async fn screen_windows(bridge: State<'_, Bridge>) -> Result<Vec<ScreenWindow>, CommandError> {
+    bridge.screen_windows().await
+}
+
+#[tauri::command]
+async fn screen_add(bridge: State<'_, Bridge>, id: u64) -> Result<ScreenStatus, CommandError> {
+    bridge.screen_add(id).await
+}
+
+/// `None` when the dialog was closed.
+#[tauri::command]
+async fn screen_pick(
+    window: WebviewWindow,
+    bridge: State<'_, Bridge>,
+) -> Result<Option<ScreenStatus>, CommandError> {
+    bridge.screen_may_add()?;
+    let picked = rfd::AsyncFileDialog::new()
+        .set_parent(&window)
+        .add_filter("Program (.exe)", &["exe"])
+        .pick_file()
+        .await;
+    match picked {
+        Some(file) => bridge
+            .screen_add_path(file.path().to_owned())
+            .await
+            .map(Some),
+        None => Ok(None),
+    }
+}
+
+#[tauri::command]
+async fn screen_remove(bridge: State<'_, Bridge>, id: u64) -> Result<ScreenStatus, CommandError> {
+    bridge.screen_remove(id).await
+}
+
 /// The window may only ever show the bundled start page.
 fn is_app_page(url: &Url) -> bool {
     let (scheme, host) = if cfg!(windows) {
@@ -364,7 +410,13 @@ pub fn run() {
             hide_remove,
             proxy_status,
             proxy_save,
-            proxy_delete
+            proxy_delete,
+            screen_status,
+            screen_set,
+            screen_windows,
+            screen_add,
+            screen_pick,
+            screen_remove
         ])
         // A page that was loaded again owns neither the run nor its questions.
         .on_page_load(|webview, payload| {
