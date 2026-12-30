@@ -83,6 +83,12 @@ pub struct PolicyConfig {
     admin_screen_programs: Option<Vec<ProgramPath>>,
 }
 
+/// Proof that the resolved mode is Open. Only [`PolicyConfig::open_mode`]
+/// makes one.
+#[cfg(feature = "open-providers")]
+#[derive(Debug, Clone, Copy)]
+pub struct OpenMode(());
+
 /// The effective value of a user-facing switch.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SwitchState {
@@ -107,6 +113,27 @@ impl PolicyConfig {
 
     pub fn mode(&self) -> Mode {
         self.mode
+    }
+
+    /// `None` unless the administrator permits Open Mode and the user asked
+    /// for it.
+    #[cfg(feature = "open-providers")]
+    pub fn open_mode(&self) -> Option<OpenMode> {
+        (self.mode == Mode::Open).then_some(OpenMode(()))
+    }
+
+    /// A policy that permits Open Mode, with a user who asked for it, for
+    /// tests of other crates.
+    #[cfg(all(feature = "open-providers", any(test, feature = "test-util")))]
+    pub fn open_for_tests(locked: bool) -> Self {
+        Self::resolve(
+            Some(Mode::Open),
+            Ok(Some(AdminPolicy {
+                mode: Mode::Open,
+                locked,
+                ..AdminPolicy::default()
+            })),
+        )
     }
 
     pub fn is_locked(&self) -> bool {

@@ -101,7 +101,8 @@ test("texts use the informal you and have no English leftovers", () => {
   const english =
     /(?<!\p{L})(the|and|of|to|is|are|not|error|retry|loading|cancel|ok|yes|no|settings|login|sign|password|key|file|open|close|save|delete|back|about)(?!\p{L})/iu;
   for (const text of texts(tr)) {
-    assert.doesNotMatch(text, formal, text);
+    // The sentence "Verileriniz ..." is required word for word by T5.1 and is the one allowed exception.
+    assert.doesNotMatch(text.replace("Verileriniz yurt dışındaki sunuculara gidebilir.", ""), formal, text);
     assert.doesNotMatch(text, english, text);
   }
 });

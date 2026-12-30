@@ -13,6 +13,7 @@ evren-client = { path = "../evren-client" }
 evren-masking = { path = "../masking" }
 evren-mcp-office = { path = "../mcp-office" }
 evren-policy = { path = "../policy" }
+evren-providers = { path = "../providers", optional = true }
 evren-screen = { path = "../screen" }
 getrandom = "0.4"
 serde = { version = "1", features = ["derive"] }
@@ -27,7 +28,9 @@ harness = false
 
 [features]
 # Lets another crate's tests run the parser child from their own test program.
-test-util = []
+test-util = ["evren-providers?/test-util"]
+# Other model providers ("Açık Mod"). Never in a public build.
+open-providers = ["dep:evren-providers", "evren-policy/open-providers"]
 
 [dev-dependencies]
 evren-client = { path = "../evren-client", features = ["test-support"] }

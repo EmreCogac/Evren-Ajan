@@ -7,6 +7,7 @@ pub mod masked;
 pub mod mcp;
 pub mod memory;
 pub mod message;
+mod model;
 pub mod output;
 pub mod parser;
 pub mod paths;
