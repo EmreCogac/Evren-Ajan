@@ -265,3 +265,56 @@ fn plain_text_counts_only_when_the_question_quotes_it() {
     assert_ne!(digest("2041"), digest("2042"));
     assert_ne!(digest("Deneme"), digest("Başka"));
 }
+
+/// What `confirmed` answers when the looks give `seen` one by one, and then its
+/// last again, with the number of looks it took.
+fn after(action: &Action, seen: &[Option<bool>]) -> (Result<Done, ActError>, usize) {
+    let mut looks = 0;
+    let answer = confirmed(
+        action,
+        || {
+            let seen = seen[looks.min(seen.len() - 1)];
+            looks += 1;
+            seen.map(Shown::Selected)
+        },
+        || {},
+    );
+    (answer, looks)
+}
+
+#[test]
+fn a_result_is_looked_for_a_few_times_and_never_assumed() {
+    let choose = Action::Choose;
+    assert_eq!(after(&choose, &[Some(true)]), (Ok(Done::Confirmed), 1));
+    assert_eq!(
+        after(&choose, &[Some(false), None, Some(true)]),
+        (Ok(Done::Confirmed), 3)
+    );
+    for never in [Some(false), None] {
+        assert_eq!(after(&choose, &[never]), (Err(ActError::NotShown), 10));
+    }
+}
+
+#[test]
+fn what_an_element_shows_is_compared_with_what_was_asked() {
+    let is =
+        |action: &Action, shown: Shown| confirmed(action, || Some(shown.clone()), || {}).is_ok();
+    assert!(is(&Action::Tick, Shown::Checked(Some(true))));
+    assert!(is(&Action::Untick, Shown::Checked(Some(false))));
+    for other in [Some(false), None] {
+        assert!(!is(&Action::Tick, Shown::Checked(other)));
+    }
+    assert!(!is(&Action::Untick, Shown::Checked(None)));
+
+    let write = Action::Write("bir\niki".to_owned());
+    let value = |v: &str| Shown::Value(v.to_owned());
+    for same in ["bir\niki", "bir\r\niki", "bir\riki", " bir\r\niki\r\n"] {
+        assert!(is(&write, value(same)), "{same:?}");
+    }
+    for other in ["", "bir", "biriki", "BİR\niki", "eski"] {
+        assert!(!is(&write, value(other)), "{other:?}");
+    }
+    assert!(is(&Action::Write(String::new()), value("")));
+    // Nothing a press does can be seen here.
+    assert!(!is(&Action::Press, Shown::Selected(true)));
+}

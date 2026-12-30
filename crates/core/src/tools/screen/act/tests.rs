@@ -104,7 +104,11 @@ impl Reader for Fake {
             return Err(error);
         }
         state.acted.push((found, request.action.clone()));
-        Ok(Done::Sent)
+        // Only what a press does cannot be seen on the element.
+        Ok(match request.action {
+            Action::Press => Done::Sent,
+            _ => Done::Confirmed,
+        })
     }
 }
 
@@ -362,7 +366,12 @@ async fn every_action_is_asked_about_and_the_question_says_everything() {
     assert!(!run.asked[0].contains("çağrıştırıyor"));
     assert!(run.asked[2].contains("çağrıştırıyor"));
     assert!(run.asked[3].contains("\n| birinci satır\n| DİKKAT yok"));
-    assert!(run.results.iter().all(|r| r.contains("kabul etti")));
+    assert!(run.results[..3].iter().all(|r| r.contains("kabul etti")));
+    assert!(
+        run.results[3].contains("sonuç görüldü"),
+        "{}",
+        run.results[3]
+    );
     let acted: Vec<_> = setup
         .fake
         .state()
@@ -539,6 +548,24 @@ async fn an_unclear_end_is_said_once_and_needs_a_new_reading() {
     );
     assert_eq!(run.asked.len(), 1);
     assert!(setup.sandbox.audit_text().contains("failed"));
+}
+
+#[tokio::test]
+async fn a_result_that_does_not_show_is_not_reported_as_done() {
+    let setup = Setup::new(form());
+    setup.fake.state().fails = Some(ActError::NotShown);
+    let over = write("metin kutusu", "Açıklama", "yeni");
+    let run = setup
+        .run(UserDecision::Approved, &[over.clone(), over])
+        .await;
+    assert!(run.results[0].starts_with("Hata:"), "{}", run.results[0]);
+    assert!(run.results[0].contains("görünmüyor"), "{}", run.results[0]);
+    assert!(
+        run.results[1].contains("Önce screen_read"),
+        "{}",
+        run.results[1]
+    );
+    assert_eq!(run.asked.len(), 1);
 }
 
 #[tokio::test]

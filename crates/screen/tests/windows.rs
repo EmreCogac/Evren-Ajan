@@ -194,7 +194,7 @@ $timer.Start()
         send(&asked(role, name, action)?)
     };
     let write = Action::Write("ilk satır ğüş".to_owned());
-    assert_eq!(act(Role::Edit, "Aciklama", write), Ok(Done::Sent));
+    assert_eq!(act(Role::Edit, "Aciklama", write), Ok(Done::Confirmed));
     assert_eq!(act(Role::Button, "Tikla", Action::Press), Ok(Done::Sent));
     assert_eq!(
         act(Role::CheckBox, "Onaylandi", Action::Tick),
@@ -202,11 +202,11 @@ $timer.Start()
     );
     assert_eq!(
         act(Role::CheckBox, "Onaylandi", Action::Untick),
-        Ok(Done::Sent)
+        Ok(Done::Confirmed)
     );
     assert_eq!(
         act(Role::RadioButton, "Secenek", Action::Choose),
-        Ok(Done::Sent)
+        Ok(Done::Confirmed)
     );
     assert_eq!(
         act(Role::Button, "Kaydet", Action::Press),
@@ -238,7 +238,7 @@ $timer.Start()
     // A field changes between the reading and the press: nothing is done.
     let stale = asked(Role::CheckBox, "Onaylandi", Action::Tick).expect("the box is there");
     let other = Action::Write("başka kayıt".to_owned());
-    assert_eq!(act(Role::Edit, "Aciklama", other), Ok(Done::Sent));
+    assert_eq!(act(Role::Edit, "Aciklama", other), Ok(Done::Confirmed));
     assert_eq!(send(&stale), Err(ActError::Changed));
     let last = reader.read(&request).expect("the window is read");
     assert!(

@@ -124,7 +124,7 @@ tıklamasını ya da yazmasını sağlar. Kapalı olarak gelir. Linux ve Pardus'
   Şifre kutuları okunmaz, resim alınmaz.
 - **Onay:** Her okuma, tıklama ve yazma için sana sorulur; tıklama ve yazma geri alınamaz.
   Onayladıktan sonra fareyi bırak: işlem, fare kısa bir süre durunca başlar. Başladıktan sonra fare
-  oynarsa yapılmaz; fare iki saniye içinde hiç durmazsa da yapılmaz.
+  oynarsa ya da tıklanırsa yapılmaz; fare iki saniye içinde hiç durmazsa da yapılmaz.
   Boşluk ve Enter tuşlarını da bırak: iki saniye içinde bırakılmazsa işlem yapılmaz.
 - **Pencere değişirse:** Sen onaylayana kadar penceredeki kutular ya da listeler değişmişse (örneğin
   program başka bir kayda geçmişse) işlem yapılmaz. Düz yazı olarak gösterilen bilgiler her zaman
