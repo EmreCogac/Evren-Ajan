@@ -80,7 +80,7 @@ Sonraki açılışlarda anahtarın ve şart onayın duruyorsa program doğrudan 
 İlk denemede asıl dosyan üzerinde çalışma; bir kopyasını al. Örneğin dosyayı `Masaüstü\deneme` gibi ayrı bir klasöre kopyala ve programda o klasörü seç. Aşağıdaki sınıf, öğrenci ve not adları uydurmadır.
 
 1. Kopyaladığın Excel dosyasını (`7-A-puan-listesi.xlsx`) bu klasöre koy. Program `.xlsx` ve `.ods` dosyalarını açar. Eski `.xls` ya da `.csv` dosyaları için dosyayı Excel'de ya da LibreOffice'te `.xlsx` veya `.ods` olarak kaydet.
-2. Sohbet ekranında “Çalışma klasörü” bölümündeki “Klasör seç” düğmesine bas ve deneme klasörünü seç. Bundan sonra yardımcı yalnızca bu klasöre erişebilir; ekranda “Yardımcı yalnızca bu klasöre erişebilir.” yazar. Klasörü değiştirmek istersen düğme “Klasörü değiştir” olur.
+2. Sohbet ekranında soldaki menüde “Çalışma klasörü” bölümündeki “Klasör seç” düğmesine (ya da mesaj kutusunun altındaki küçük “Klasör seç” düğmesine) bas ve deneme klasörünü seç. “Yeni sohbet”, “Ayarlar”, “Hakkında” ve “Anahtarı değiştir” de soldaki menüdedir; pencere darsa menü üstte bir çubuk olur ve “Menü” düğmesiyle açılır. Bundan sonra yardımcı yalnızca bu klasöre erişebilir; ekranda “Yardımcı yalnızca bu klasöre erişebilir.” yazar. Klasörü değiştirmek istersen düğme “Klasörü değiştir” olur.
 3. “Mesajın” kutusuna şunu yaz:
 
    > Klasördeki puan listesinden sınıf ortalamasını hesapla ve her öğrencinin ortalamasını yeni bir sütuna ekle.
@@ -130,7 +130,7 @@ Hafıza başta kapalıdır. Açmak zorunda değilsin.
 - **Kapatmak:** “Hafıza” anahtarını “Kapalı” yap. Kapatmak kayıtları silmez; silmek için ayrıca silmen gerekir.
 - **Uyarı:** “Buraya öğrencilerin veya başkalarının sağlık bilgisini, adını ya da başka özel bilgisini yazma. Maskeleme ad ve sağlık bilgisini tanımaz.” Hafızaya TC kimlik numarası, IBAN ve anahtar kaydedilmez.
 - Yönetici bir ayarı sabitlediyse değiştiremezsin: “Bu ayarı yönetici belirlemiş; buradan değiştirilemez.”
-- Sohbeti saklamak hafızadan ayrıdır: sohbet ekranındaki “Konuşmayı saklama” bölümünde “Bu konuşmayı bu bilgisayarda şifreli sakla” kutusu vardır. Kapalıyken konuşma program kapanınca kaybolur.
+- Sohbeti saklamak hafızadan ayrıdır: sohbet ekranının en altındaki “Konuşmayı saklama” bölümünde “Bu konuşmayı bu bilgisayarda şifreli sakla” kutusu vardır. Kapalıyken konuşma program kapanınca kaybolur.
 
 ## 8. Hazır işler
 
@@ -200,5 +200,5 @@ tıklamasını ya da yazmasını sağlar. Kapalı olarak gelir. Linux ve Pardus'
 
 1. “Ayarlar” > “Anahtar” > “Anahtarı sil” ile anahtarı sil; onay sorusunda “Sil” düğmesine bas. Anahtar işletim sisteminin güvenli kasasından silinir.
 2. “Ayarlar” > “Hafıza” bölümünde “Tüm kayıtları sil” ve onayda “Hepsini sil” ile hafızayı sil.
-3. Sohbet ekranındaki “Konuşmayı saklama” bölümünde “Saklanan konuşmayı sil” ile saklanan konuşmayı sil.
+3. Sohbet ekranının en altındaki “Konuşmayı saklama” bölümünde “Saklanan konuşmayı sil” ile saklanan konuşmayı sil.
 4. Kayıt klasörünü (`%LOCALAPPDATA%\evren-ajan` ya da `~/.local/share/evren-ajan`) silersen ayarlar, denetim kaydı ve kalan kayıtlar da silinir. Gizleme listesi zaten kaydedilmez; program kapanınca kaybolur.

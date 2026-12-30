@@ -11,8 +11,8 @@
       {
         "label": "main",
         "title": "Evren Ajan (gayriresmi)",
-        "width": 900,
-        "height": 640,
+        "width": 1100,
+        "height": 760,
         "minWidth": 480,
         "minHeight": 400,
         "incognito": true,

@@ -13,6 +13,8 @@ export const tr = {
     failed: "Uygulamanın bir parçası yanıt vermedi. Uygulamayı kapatıp yeniden açmayı dene.",
     chat: "Sohbet",
     changeKey: "Anahtarı değiştir",
+    menu: "Menü",
+    menuLabel: "Menü ve durum",
   },
 
   about: {
@@ -292,7 +294,9 @@ export const tr = {
     log: "Konuşma",
     you: "Sen",
     assistant: "Yardımcı",
+    greeting: "Bugün ne hazırlayalım?",
     empty: "Bir istek yaz ya da bir örnekle başla:",
+    placeholder: "Mesajını yaz…",
     examples: [
       "Klasördeki puan listesinden sınıf ortalamasını hesapla ve her öğrencinin ortalamasını ekle.",
       "Zümre toplantısı için bir toplantı tutanağı hazırla.",
