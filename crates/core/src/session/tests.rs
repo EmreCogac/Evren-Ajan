@@ -462,3 +462,6 @@ async fn the_next_undo_can_be_seen_without_undoing_it() {
     assert!(!file.exists());
     assert_eq!(session.newest_change(), None);
 }
+
+#[cfg(all(feature = "open-providers", feature = "test-util"))]
+mod open;

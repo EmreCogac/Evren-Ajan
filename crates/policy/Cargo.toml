@@ -8,6 +8,8 @@ publish = false
 [features]
 # Lets other crates test what happens when the log cannot be written.
 test-util = []
+# The client for a provider the user chose ("Açık Mod"). Never in a public build.
+open-providers = []
 
 [dependencies]
 bytes = "1"
