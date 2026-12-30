@@ -1,13 +1,19 @@
 //! Encrypted local session history.
 //!
-//! A library for callers that explicitly keep a conversation on this computer;
-//! nothing here opens a default history or runs on its own. Each session is one
-//! file in a directory the caller names. The directory also holds a random,
-//! non-secret key id, so that every store has a key of its own:
+//! A library for callers that keep a conversation on this computer; nothing
+//! here opens a default history or runs on its own. Each session is one file in
+//! a directory the caller names, with a small second file that holds what a list
+//! shows (title, folder, time), so that listing never decrypts conversations.
+//! The directory also holds a random, non-secret key id, so that every store
+//! has a key of its own:
 //!
 //! ```text
 //! "EVRNHIST" | version u16 BE | nonce [24] | XChaCha20-Poly1305(JSON, tag 16)
 //! ```
+//!
+//! The summary has the magic `EVRNHSUM` and is bound to the same session id.
+//! It is written after the conversation, so a crash between the two leaves a
+//! conversation without one, which the next listing makes again.
 //!
 //! The header and the session id are authenticated as associated data, so a
 //! changed version, a renamed or swapped file, a flipped bit or a truncated
@@ -27,10 +33,14 @@
 //! the key is bound to this machine's credential store. `Debug` output and
 //! errors never carry message text, keys or paths.
 
-use std::{fmt, fs, io, path::PathBuf};
-
-#[cfg(test)]
-use std::fs::File;
+use std::{
+    cmp::Reverse,
+    fmt, fs,
+    fs::File,
+    io::{self, Read},
+    path::{Path, PathBuf},
+    time::{SystemTime, UNIX_EPOCH},
+};
 
 use evren_client::keystore::{HistoryKey, HistoryKeyStore, KeyStoreError};
 use serde::{Deserialize, Serialize};
@@ -38,10 +48,12 @@ use serde_json::Value;
 use zeroize::Zeroizing;
 
 #[cfg(test)]
-use crate::sealed::{HEADER_LEN, hex};
+use crate::sealed::hex;
 use crate::{
     message::{Message, ToolCall},
-    sealed::{self, Format, SealError, SealedDir},
+    retry,
+    sealed::{self, Format, HEADER_LEN, SealError, SealedDir},
+    text::{is_hidden, spelled},
 };
 
 const MAX_ID_LEN: usize = 64;
@@ -58,6 +70,18 @@ const MAX_FILE_BYTES: usize = FORMAT.max_file_bytes();
 
 const FILE_PREFIX: &str = "session-";
 const FILE_SUFFIX: &str = ".evh";
+const SUMMARY_FORMAT: Format = Format {
+    magic: b"EVRNHSUM",
+    version: 1,
+    max_plaintext: 64 * 1024,
+};
+const SUMMARY_PREFIX: &str = "summary-";
+const SUMMARY_SUFFIX: &str = ".evs";
+/// The most characters of a title, the mark of a cut one included.
+pub const MAX_TITLE_CHARS: usize = 60;
+const UNNAMED: &str = "Adsız sohbet";
+/// Most conversations one listing reads in full to make a missing summary.
+const MAX_REPAIRS: usize = 20;
 const TEMP_PREFIX: &str = ".session-";
 const KEY_ID_FILE: &str = ".key-id";
 
@@ -82,6 +106,10 @@ pub enum HistoryError {
     KeyIdDamaged,
     /// The operating system's credential store failed.
     KeyStore(KeyStoreError),
+    /// The saved conversation was deleted after it was read or written here.
+    Gone,
+    /// The saved conversation was written from elsewhere in the meantime.
+    ChangedElsewhere,
     /// The operating system could not provide random bytes.
     Random,
     /// The history directory or a file could not be read or written.
@@ -121,6 +149,8 @@ impl fmt::Display for HistoryError {
                 "Geçmişin şifreleme anahtarı için saklama alanında işlem tamamlanamadı. Tekrar dene. Sorun sürerse BT birimine veya amirine bildir."
             }
             Self::KeyStore(error) => return fmt::Display::fmt(error, formatter),
+            Self::Gone => "Bu sohbet silindiği için artık kaydedilmiyor.",
+            Self::ChangedElsewhere => "Bu sohbet başka bir pencerede de değiştirildi.",
             Self::Random => {
                 "Bu bilgisayar güvenli rastgele veri üretemedi. Geçmiş kaydedilmedi. Sorun sürerse BT birimine veya amirine bildir."
             }
@@ -215,6 +245,48 @@ impl KeyVault for HistoryKeyStore {
     }
 }
 
+/// The first bytes of a session file. A new write always changes them, so they
+/// tell whether someone else wrote since.
+pub(crate) type Stamp = [u8; HEADER_LEN];
+
+/// A saved conversation with what was stored beside its messages.
+pub(crate) struct SavedChat {
+    pub messages: Vec<Message>,
+    /// The names that were hidden; `None` in a file made before they were kept.
+    pub hidden: Option<Vec<String>>,
+    /// The folder the conversation was made in.
+    pub folder: Option<String>,
+    pub stamp: Stamp,
+}
+
+/// What a list shows of one saved conversation.
+#[derive(Clone, Eq, PartialEq)]
+pub struct ChatSummary {
+    pub id: SessionId,
+    pub title: String,
+    /// The name of the folder it was made in, without the path.
+    pub folder: Option<String>,
+    /// Milliseconds since 1970.
+    pub updated: u64,
+}
+
+/// The saved conversations, newest first.
+#[derive(Default)]
+pub struct ChatList {
+    pub chats: Vec<ChatSummary>,
+    /// How many could not be read and are left out.
+    pub unreadable: usize,
+}
+
+/// The stored form of a [`ChatSummary`].
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Summary {
+    title: String,
+    folder: Option<String>,
+    updated: u64,
+}
+
 /// Encrypted sessions in one directory.
 pub struct HistoryStore {
     dir: SealedDir,
@@ -243,28 +315,191 @@ impl HistoryStore {
     /// already exists but the key is gone, it fails with
     /// [`HistoryError::KeyMissing`] rather than start over with a new key.
     pub fn save(&self, id: &SessionId, messages: &[Message]) -> Result<(), HistoryError> {
-        let mut buffer = encode(messages)?;
+        let mut buffer = encode(messages, None, None)?;
         let _lock = self.dir.lock()?;
+        self.write_session(id, &mut buffer)?;
+        Ok(())
+    }
+
+    /// Saves a conversation and its summary, only if the file is still as
+    /// `expected`: `None` for one that was never written.
+    pub(crate) fn save_chat(
+        &self,
+        id: &SessionId,
+        messages: &[Message],
+        hidden: Option<&[String]>,
+        folder: Option<&str>,
+        expected: Option<Stamp>,
+    ) -> Result<Stamp, HistoryError> {
+        let mut buffer = encode(messages, hidden, folder)?;
+        let _lock = self.dir.lock()?;
+        match (expected, stamp_of(&self.session_path(id))?) {
+            (None, None) => {}
+            (Some(expected), Some(current)) if expected == current => {}
+            (Some(_), None) => return Err(HistoryError::Gone),
+            _ => return Err(HistoryError::ChangedElsewhere),
+        }
+        let (key, stamp) = self.write_session(id, &mut buffer)?;
+        // The conversation is safe; a list can make a missing summary again.
+        let _ = self.write_summary(
+            &key,
+            id,
+            &Summary {
+                title: title_of(messages),
+                folder: folder.map(str::to_owned),
+                updated: millis(SystemTime::now()),
+            },
+        );
+        Ok(stamp)
+    }
+
+    /// Writes the session file. Must run under the directory lock.
+    fn write_session(
+        &self,
+        id: &SessionId,
+        buffer: &mut Zeroizing<Vec<u8>>,
+    ) -> Result<(HistoryKey, Stamp), HistoryError> {
         // Leftovers are only ciphertext; failing to remove one must not lose this save.
         let _ = self.dir.remove_stale_temp_files();
         let key = self.dir.key_for_write(|| self.has_sessions())?;
-        let file = FORMAT.seal(&key, &context(id), &mut buffer)?;
+        let file = FORMAT.seal(&key, &context(id), buffer)?;
         self.dir.write_atomically(&self.session_path(id), &file)?;
+        let mut stamp = [0; HEADER_LEN];
+        stamp.copy_from_slice(&file[..HEADER_LEN]);
+        Ok((key, stamp))
+    }
+
+    fn write_summary(
+        &self,
+        key: &HistoryKey,
+        id: &SessionId,
+        summary: &Summary,
+    ) -> Result<(), HistoryError> {
+        let mut buffer = Zeroizing::new(Vec::new());
+        serde_json::to_writer(&mut *buffer, summary).map_err(|_| HistoryError::Unreadable)?;
+        if buffer.len() > SUMMARY_FORMAT.max_plaintext {
+            return Err(HistoryError::TooLarge);
+        }
+        buffer.reserve_exact(sealed::TAG_LEN);
+        let file = SUMMARY_FORMAT.seal(key, &context(id), &mut buffer)?;
+        self.dir.write_atomically(&self.summary_path(id), &file)?;
         Ok(())
     }
 
     /// Opens and verifies the saved history of `id`.
     pub fn load(&self, id: &SessionId) -> Result<Vec<Message>, HistoryError> {
+        Ok(self.load_chat(id)?.messages)
+    }
+
+    pub(crate) fn load_chat(&self, id: &SessionId) -> Result<SavedChat, HistoryError> {
+        let file = self.session_file(id)?;
+        let key = self.dir.existing_key()?;
+        decode_file(&key, id, &file)
+    }
+
+    fn session_file(&self, id: &SessionId) -> Result<Vec<u8>, HistoryError> {
         let file = FORMAT
             .read(&self.session_path(id))?
             .ok_or(HistoryError::SessionNotFound)?;
         FORMAT.check_header(&file)?;
-        let key = self.dir.existing_key()?;
-        decode(&FORMAT.open(&key, &context(id), &file)?)
+        Ok(file)
+    }
+
+    /// Whether a file of that session is there, readable or not.
+    pub fn contains(&self, id: &SessionId) -> bool {
+        self.session_path(id).is_file()
+    }
+
+    /// What a list of the saved conversations shows, newest first. Only small
+    /// summaries are decrypted, except that a few missing or damaged ones are
+    /// made again from their conversations.
+    pub fn summaries(&self) -> Result<ChatList, HistoryError> {
+        let ids = self.list()?;
+        let mut list = ChatList::default();
+        if ids.is_empty() {
+            return Ok(list);
+        }
+        let key = match self.dir.existing_key() {
+            Ok(key) => key,
+            Err(
+                SealError::KeyMissing
+                | SealError::KeyIdDamaged
+                | SealError::KeyStore(KeyStoreError::CorruptEntry),
+            ) => {
+                list.unreadable = ids.len();
+                return Ok(list);
+            }
+            Err(error) => return Err(error.into()),
+        };
+        let mut repairs = MAX_REPAIRS;
+        for id in ids {
+            let changed = fs::metadata(self.session_path(&id))
+                .and_then(|metadata| metadata.modified())
+                .map_or(0, millis);
+            let summary = match self.read_summary(&key, &id) {
+                Some(summary) => summary,
+                None if repairs == 0 => unnamed(changed),
+                None => {
+                    repairs -= 1;
+                    match self.repair(&key, &id, changed) {
+                        Ok(Some(summary)) => summary,
+                        // An empty conversation, or deleted meanwhile.
+                        Ok(None) | Err(HistoryError::SessionNotFound) => continue,
+                        Err(_) => {
+                            list.unreadable += 1;
+                            continue;
+                        }
+                    }
+                }
+            };
+            list.chats.push(ChatSummary {
+                id,
+                title: summary.title,
+                folder: summary.folder.as_deref().map(folder_name),
+                updated: summary.updated,
+            });
+        }
+        list.chats
+            .sort_by(|a, b| (Reverse(a.updated), &a.id).cmp(&(Reverse(b.updated), &b.id)));
+        Ok(list)
+    }
+
+    fn read_summary(&self, key: &HistoryKey, id: &SessionId) -> Option<Summary> {
+        let file = SUMMARY_FORMAT.read(&self.summary_path(id)).ok()??;
+        let plain = SUMMARY_FORMAT.open(key, &context(id), &file).ok()?;
+        serde_json::from_slice(&plain).ok()
+    }
+
+    /// Makes the summary of one conversation again. `None` for an empty one.
+    fn repair(
+        &self,
+        key: &HistoryKey,
+        id: &SessionId,
+        changed: u64,
+    ) -> Result<Option<Summary>, HistoryError> {
+        let chat = decode_file(key, id, &self.session_file(id)?)?;
+        if chat.messages.is_empty() {
+            return Ok(None);
+        }
+        let summary = Summary {
+            title: title_of(&chat.messages),
+            folder: chat.folder,
+            updated: changed,
+        };
+        let _lock = self.dir.lock()?;
+        // Not if it was deleted or written while it was being read.
+        if stamp_of(&self.session_path(id))? == Some(chat.stamp) {
+            let _ = self.write_summary(key, id, &summary);
+        }
+        Ok(Some(summary))
     }
 
     /// Ids of all saved sessions, sorted. Files are not opened.
     pub fn list(&self) -> Result<Vec<SessionId>, HistoryError> {
+        self.ids_of(FILE_PREFIX, FILE_SUFFIX)
+    }
+
+    fn ids_of(&self, prefix: &str, suffix: &str) -> Result<Vec<SessionId>, HistoryError> {
         let mut ids = Vec::new();
         for entry in fs::read_dir(self.dir.path())? {
             let entry = entry?;
@@ -274,8 +509,8 @@ impl HistoryStore {
             let name = entry.file_name();
             if let Some(id) = name
                 .to_str()
-                .and_then(|name| name.strip_prefix(FILE_PREFIX))
-                .and_then(|name| name.strip_suffix(FILE_SUFFIX))
+                .and_then(|name| name.strip_prefix(prefix))
+                .and_then(|name| name.strip_suffix(suffix))
                 .and_then(|id| SessionId::new(id).ok())
             {
                 ids.push(id);
@@ -289,6 +524,9 @@ impl HistoryStore {
     /// writes. Succeeds when none was saved.
     pub fn delete(&self, id: &SessionId) -> Result<(), HistoryError> {
         let _lock = self.dir.lock()?;
+        // The summary first: a crash in between leaves the conversation listed,
+        // to be deleted again, never a title without one.
+        sealed::remove_if_present(&self.summary_path(id))?;
         sealed::remove_if_present(&self.session_path(id))?;
         self.dir.remove_stale_temp_files()?;
         self.dir.sync()?;
@@ -299,6 +537,10 @@ impl HistoryStore {
     /// again after the key was lost or damaged. Nothing can be recovered.
     pub fn reset(&self) -> Result<(), HistoryError> {
         let _lock = self.dir.lock()?;
+        // Also summaries whose conversation is already gone.
+        for id in self.ids_of(SUMMARY_PREFIX, SUMMARY_SUFFIX)? {
+            sealed::remove_if_present(&self.summary_path(&id))?;
+        }
         for id in self.list()? {
             sealed::remove_if_present(&self.session_path(&id))?;
         }
@@ -320,6 +562,89 @@ impl HistoryStore {
             .path()
             .join(format!("{FILE_PREFIX}{}{FILE_SUFFIX}", id.as_str()))
     }
+
+    fn summary_path(&self, id: &SessionId) -> PathBuf {
+        self.dir
+            .path()
+            .join(format!("{SUMMARY_PREFIX}{}{SUMMARY_SUFFIX}", id.as_str()))
+    }
+}
+
+fn stamp_of(path: &Path) -> Result<Option<Stamp>, HistoryError> {
+    let mut file = match retry::while_in_use(|| File::open(path)) {
+        Ok(file) => file,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error.into()),
+    };
+    let mut stamp = [0; HEADER_LEN];
+    match file.read_exact(&mut stamp) {
+        Ok(()) => Ok(Some(stamp)),
+        // Too short to be what was written here.
+        Err(error) if error.kind() == io::ErrorKind::UnexpectedEof => Ok(Some([0; HEADER_LEN])),
+        Err(error) => Err(error.into()),
+    }
+}
+
+fn millis(time: SystemTime) -> u64 {
+    time.duration_since(UNIX_EPOCH)
+        .map_or(0, |since| since.as_millis() as u64)
+}
+
+pub(crate) fn folder_name(folder: &str) -> String {
+    Path::new(folder).file_name().map_or_else(
+        || folder.to_owned(),
+        |name| name.to_string_lossy().into_owned(),
+    )
+}
+
+fn unnamed(updated: u64) -> Summary {
+    Summary {
+        title: UNNAMED.to_owned(),
+        folder: None,
+        updated,
+    }
+}
+
+/// The first question on one line, hidden characters spelled out, cut to
+/// [`MAX_TITLE_CHARS`].
+fn title_of(messages: &[Message]) -> String {
+    let first = messages.iter().find_map(|message| match message {
+        Message::User { content } => Some(content.as_str()),
+        _ => None,
+    });
+    let mut pieces: Vec<String> = Vec::new();
+    let mut length = 0;
+    'words: for word in first.unwrap_or_default().split_whitespace() {
+        if !pieces.is_empty() {
+            pieces.push(" ".to_owned());
+            length += 1;
+        }
+        for (at, c) in word.char_indices() {
+            // Text that looks like a spelled out character must not pass for one.
+            let imitation = c == '<' && word[at + 1..].starts_with("U+");
+            let piece = if imitation || is_hidden(c) {
+                spelled(c)
+            } else {
+                c.to_string()
+            };
+            length += piece.chars().count();
+            pieces.push(piece);
+            if length > MAX_TITLE_CHARS {
+                break 'words;
+            }
+        }
+    }
+    if length > MAX_TITLE_CHARS {
+        while length >= MAX_TITLE_CHARS {
+            length -= pieces.pop().map_or(length, |piece| piece.chars().count());
+        }
+        pieces.push("…".to_owned());
+    }
+    if pieces.is_empty() {
+        UNNAMED.to_owned()
+    } else {
+        pieces.concat()
+    }
 }
 
 impl fmt::Debug for HistoryStore {
@@ -329,15 +654,27 @@ impl fmt::Debug for HistoryStore {
 }
 
 /// Serializes the session with room reserved for the authentication tag.
-fn encode(messages: &[Message]) -> Result<Zeroizing<Vec<u8>>, HistoryError> {
+fn encode(
+    messages: &[Message],
+    hidden: Option<&[String]>,
+    folder: Option<&str>,
+) -> Result<Zeroizing<Vec<u8>>, HistoryError> {
     #[derive(Serialize)]
     struct Document<'a> {
         messages: &'a [Message],
+        #[serde(skip_serializing_if = "Option::is_none")]
+        hidden: Option<&'a [String]>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        folder: Option<&'a str>,
     }
 
+    let document = Document {
+        messages,
+        hidden,
+        folder,
+    };
     let mut buffer = Zeroizing::new(Vec::new());
-    serde_json::to_writer(&mut *buffer, &Document { messages })
-        .map_err(|_| HistoryError::Unreadable)?;
+    serde_json::to_writer(&mut *buffer, &document).map_err(|_| HistoryError::Unreadable)?;
     if buffer.len() > MAX_SESSION_BYTES {
         return Err(HistoryError::TooLarge);
     }
@@ -357,6 +694,10 @@ fn context(id: &SessionId) -> Vec<u8> {
 #[serde(deny_unknown_fields)]
 struct StoredDocument {
     messages: Vec<StoredMessage>,
+    #[serde(default)]
+    hidden: Option<Vec<String>>,
+    #[serde(default)]
+    folder: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -395,11 +736,23 @@ struct StoredFunction {
     arguments: String,
 }
 
-fn decode(plaintext: &[u8]) -> Result<Vec<Message>, HistoryError> {
+/// Verifies and reads a session file whose header was checked.
+fn decode_file(key: &HistoryKey, id: &SessionId, file: &[u8]) -> Result<SavedChat, HistoryError> {
+    let plaintext = FORMAT.open(key, &context(id), file)?;
     let document: StoredDocument =
-        serde_json::from_slice(plaintext).map_err(|_| HistoryError::Unreadable)?;
-    document
-        .messages
+        serde_json::from_slice(&plaintext).map_err(|_| HistoryError::Unreadable)?;
+    let mut stamp = [0; HEADER_LEN];
+    stamp.copy_from_slice(&file[..HEADER_LEN]);
+    Ok(SavedChat {
+        messages: decode(document.messages)?,
+        hidden: document.hidden,
+        folder: document.folder,
+        stamp,
+    })
+}
+
+fn decode(messages: Vec<StoredMessage>) -> Result<Vec<Message>, HistoryError> {
+    messages
         .into_iter()
         .map(|message| {
             Ok(match message {
@@ -1277,5 +1630,176 @@ mod tests {
             },
         ];
         assert_eq!(messages, expected);
+    }
+
+    fn summary_file(dir: &TempDir, name: &str) -> PathBuf {
+        dir.0.join(format!("summary-{name}.evs"))
+    }
+
+    fn keep(store: &HistoryStore, name: &str, text: &str) -> Stamp {
+        store
+            .save_chat(
+                &id(name),
+                &[Message::user(text)],
+                Some(&[]),
+                Some("/bir/Belgeler"),
+                None,
+            )
+            .unwrap()
+    }
+
+    #[test]
+    fn a_title_is_one_short_line_with_hidden_characters_spelled() {
+        let title = |text: &str| title_of(&[Message::user(text)]);
+        assert_eq!(title("  bir\n\n iki\tüç  "), "bir iki üç");
+        assert_eq!(title("a\u{202E}b\u{0007}"), "a<U+202E>b<U+0007>");
+        assert_eq!(title("<U+0041>"), "<U+003C>U+0041>");
+        assert_eq!(title(" \n "), "Adsız sohbet");
+        assert_eq!(title(&"ş".repeat(60)), "ş".repeat(60));
+        let long = title(&"uzun ".repeat(100_000));
+        assert_eq!(long.chars().count(), MAX_TITLE_CHARS);
+        assert!(long.ends_with('…'));
+        // A spelled out character is never cut apart.
+        let cut = title(&format!("{}\u{202E}son", "a".repeat(55)));
+        assert_eq!(cut, format!("{}…", "a".repeat(55)));
+    }
+
+    #[test]
+    fn a_list_shows_title_folder_name_and_time_and_no_plain_text_on_disk() {
+        let dir = TempDir::new();
+        let store = store_in(&dir, &Arc::new(MemoryVault::default()));
+        keep(&store, "a", SECRET_TEXT);
+        thread::sleep(Duration::from_millis(5));
+        keep(&store, "b", "ikinci");
+
+        let list = store.summaries().unwrap();
+        assert_eq!(list.unreadable, 0);
+        assert_eq!(list.chats[0].id, id("b"));
+        assert_eq!(list.chats[1].title, SECRET_TEXT);
+        assert_eq!(list.chats[1].folder.as_deref(), Some("Belgeler"));
+        for name in dir.file_names() {
+            let bytes = fs::read(dir.0.join(&name)).unwrap();
+            for needle in [SECRET_TEXT.as_bytes(), b"Belgeler", b"title"] {
+                assert!(!contains(&bytes, needle), "{name}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_missing_damaged_or_swapped_summary_is_made_again() {
+        let dir = TempDir::new();
+        let store = store_in(&dir, &Arc::new(MemoryVault::default()));
+        for name in ["a", "b", "c"] {
+            keep(&store, name, name);
+        }
+        // As after a crash between the two writes.
+        fs::remove_file(summary_file(&dir, "a")).unwrap();
+        // Another conversation's summary does not open as this one's.
+        fs::copy(summary_file(&dir, "b"), summary_file(&dir, "c")).unwrap();
+        fs::write(summary_file(&dir, "b"), b"damaged").unwrap();
+        fs::write(dir.0.join("summary-d.evs"), b"orphan").unwrap();
+
+        let list = store.summaries().unwrap();
+
+        let mut titles: Vec<_> = list.chats.iter().map(|chat| &*chat.title).collect();
+        titles.sort_unstable();
+        assert_eq!(titles, ["a", "b", "c"]);
+        assert!(summary_file(&dir, "a").is_file());
+    }
+
+    #[test]
+    fn a_damaged_or_foreign_conversation_never_breaks_the_list() {
+        let dir = TempDir::new();
+        let store = store_in(&dir, &Arc::new(MemoryVault::default()));
+        keep(&store, "good", "iyi");
+        fs::write(session_file(&dir, "foreign"), b"not ours").unwrap();
+        fs::create_dir(session_file(&dir, "folder")).unwrap();
+        fs::write(dir.0.join("session-UPPER.evh"), b"x").unwrap();
+
+        let list = store.summaries().unwrap();
+
+        assert_eq!((list.chats.len(), list.unreadable), (1, 1));
+        let lost = store_in(&dir, &Arc::new(MemoryVault::default()));
+        let list = lost.summaries().unwrap();
+        assert_eq!((list.chats.len(), list.unreadable), (0, 2));
+    }
+
+    #[test]
+    fn a_file_from_before_has_no_names_and_is_listed_by_its_first_question() {
+        let dir = TempDir::new();
+        let store = store_in(&dir, &Arc::new(MemoryVault::default()));
+        store.save(&id("old"), &sample()).unwrap();
+        store.save(&id("blank"), &[]).unwrap();
+
+        let chat = store.load_chat(&id("old")).unwrap();
+        assert!(chat.hidden.is_none() && chat.folder.is_none());
+        let list = store.summaries().unwrap();
+        assert_eq!(list.chats.len(), 1);
+        assert_eq!(list.chats[0].title, SECRET_TEXT);
+        assert_eq!(list.unreadable, 0);
+    }
+
+    #[test]
+    fn only_so_many_conversations_are_read_to_repair_a_list() {
+        let dir = TempDir::new();
+        let store = store_in(&dir, &Arc::new(MemoryVault::default()));
+        for index in 0..MAX_REPAIRS + 3 {
+            store.save(&id(&format!("s{index}")), &sample()).unwrap();
+        }
+        let unnamed = |store: &HistoryStore| {
+            let list = store.summaries().unwrap();
+            list.chats
+                .iter()
+                .filter(|chat| chat.title == UNNAMED)
+                .count()
+        };
+        assert_eq!(unnamed(&store), 3);
+        assert_eq!(unnamed(&store), 0);
+    }
+
+    #[test]
+    fn five_hundred_conversations_are_listed() {
+        let dir = TempDir::new();
+        let store = store_in(&dir, &Arc::new(MemoryVault::default()));
+        for index in 0..500 {
+            keep(&store, &format!("s{index}"), "soru");
+        }
+        let list = store.summaries().unwrap();
+        assert_eq!((list.chats.len(), list.unreadable), (500, 0));
+    }
+
+    #[test]
+    fn a_conversation_changed_or_deleted_elsewhere_is_not_written_over() {
+        let dir = TempDir::new();
+        let store = store_in(&dir, &Arc::new(MemoryVault::default()));
+        let first = keep(&store, "a", "bir");
+        let again = |expected| {
+            store.save_chat(
+                &id("a"),
+                &[Message::user("iki")],
+                None,
+                None,
+                Some(expected),
+            )
+        };
+        let second = again(first).unwrap();
+        assert_eq!(again(first), Err(HistoryError::ChangedElsewhere));
+        store.delete(&id("a")).unwrap();
+        assert_eq!(again(second), Err(HistoryError::Gone));
+        assert!(store.list().unwrap().is_empty());
+    }
+
+    #[test]
+    fn delete_and_reset_remove_both_files() {
+        let dir = TempDir::new();
+        let store = store_in(&dir, &Arc::new(MemoryVault::default()));
+        keep(&store, "a", "bir");
+        keep(&store, "b", "iki");
+        fs::write(dir.0.join("summary-orphan.evs"), b"left").unwrap();
+
+        store.delete(&id("a")).unwrap();
+        assert!(!summary_file(&dir, "a").exists() && !session_file(&dir, "a").exists());
+        store.reset().unwrap();
+        assert_eq!(dir.file_names(), vec![".lock"]);
     }
 }

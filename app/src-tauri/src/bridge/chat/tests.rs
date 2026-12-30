@@ -11,6 +11,8 @@ use tokio::sync::mpsc::unbounded_channel;
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, Request, ResponseTemplate};
 
+use evren_policy::config::PolicyConfig;
+
 use super::*;
 use crate::bridge::tests::{App, Folder, app};
 
@@ -74,17 +76,30 @@ struct Chatting {
     server: MockServer,
     script: Script,
     folder: Folder,
+    listed: Listed,
 }
+
+/// What the gateway lists, each with whether it can use tools; `None` makes the
+/// list fail.
+type Listed = Arc<Mutex<Option<Vec<(&'static str, bool)>>>>;
 
 async fn chatting() -> Chatting {
     let server = MockServer::start().await;
     let script = Script::default();
+    let listed: Listed = Arc::new(Mutex::new(Some(vec![("m", true)])));
+    let models = Arc::clone(&listed);
     Mock::given(method("GET"))
         .and(path("/v1/models"))
-        .respond_with(
-            ResponseTemplate::new(200)
-                .set_body_json(json!({"data": [{"id": "m", "capabilities": {"tools": true}}]})),
-        )
+        .respond_with(move |_: &Request| match &*lock(&models) {
+            Some(models) => {
+                let data: Vec<_> = models
+                    .iter()
+                    .map(|(id, tools)| json!({"id": id, "capabilities": {"tools": tools}}))
+                    .collect();
+                ResponseTemplate::new(200).set_body_json(json!({ "data": data }))
+            }
+            None => fails(400, "unknown"),
+        })
         .mount(&server)
         .await;
     let next = Arc::clone(&script);
@@ -118,6 +133,7 @@ async fn chatting() -> Chatting {
         server,
         script,
         folder,
+        listed,
     }
 }
 
@@ -189,6 +205,32 @@ impl Chatting {
             .filter(|request| request.url.path() == "/v1/chat/completions")
             .map(|request| String::from_utf8_lossy(&request.body).into_owned())
             .collect()
+    }
+
+    fn list(&self, models: &[(&'static str, bool)]) {
+        *lock(&self.listed) = Some(models.to_vec());
+    }
+
+    /// The model each request for an answer named.
+    async fn asked_models(&self) -> Vec<String> {
+        self.requests()
+            .await
+            .iter()
+            .map(|body| {
+                let body: Value = serde_json::from_str(body).unwrap();
+                body["model"].as_str().unwrap().to_owned()
+            })
+            .collect()
+    }
+
+    fn saved_model(&self) -> Option<String> {
+        UserSettings::load(&self.app.folder.0)
+            .model
+            .map(|model| model.as_str().to_owned())
+    }
+
+    async fn pick(&self, id: &str) {
+        self.bridge().model_set(Some(id.to_owned())).await.unwrap();
     }
 
     fn file(&self, name: &str) -> Option<String> {
@@ -302,13 +344,14 @@ async fn a_stop_at_a_question_writes_nothing_and_the_next_message_works() {
                 let sink: Sink = Arc::new(|_| true);
                 let second = bridge.chat_send(Zeroizing::new("x".into()), sink).await;
                 assert_eq!(code(second), "busy_chat");
-                assert_eq!(code(bridge.model_set("n".into())), "busy_chat");
+                // The choice may change now; it counts from the next message.
+                bridge.model_set(None).await.unwrap();
                 assert_eq!(code(bridge.may_change_folder()), "busy_chat");
                 assert_eq!(code(bridge.chat_new().await), "busy_chat");
                 assert_eq!(code(bridge.undo().await), "busy_chat");
                 assert_eq!(code(bridge.chat_forget().await), "busy_chat");
                 assert_eq!(
-                    code(bridge.settings_set(Some(false), None).await),
+                    code(bridge.settings_set(Some(false), None, None).await),
                     "busy_chat"
                 );
                 assert!(bridge.is_working());
@@ -405,7 +448,11 @@ async fn no_personal_value_leaves_and_the_page_gets_it_back() {
     let question = format!("Kimlik {number}, konu Zümrüt Projesi.");
     let (_, events) = chat.ask(&question).await;
     assert_eq!(text_of(&events), question);
-    let status = chat.bridge().settings_set(Some(false), None).await.unwrap();
+    let status = chat
+        .bridge()
+        .settings_set(Some(false), None, None)
+        .await
+        .unwrap();
     // Less protection waits for the next conversation.
     assert!(status.masking.next_chat);
     assert!(chat.bridge().hide_list().active);
@@ -420,27 +467,135 @@ async fn no_personal_value_leaves_and_the_page_gets_it_back() {
     assert!(chat.requests().await.last().unwrap().contains(&number));
 }
 
+async fn history_on(chat: &Chatting) {
+    let status = chat
+        .bridge()
+        .settings_set(None, None, Some(true))
+        .await
+        .unwrap();
+    assert!(status.history.enabled);
+}
+
+fn saved_files(chat: &Chatting) -> usize {
+    fs::read_dir(chat.app.folder.0.join("history")).map_or(0, |entries| {
+        entries
+            .filter(|entry| {
+                let name = entry.as_ref().unwrap().file_name();
+                let name = name.to_string_lossy();
+                name.ends_with(".evh") || name.ends_with(".evs")
+            })
+            .count()
+    })
+}
+
 #[tokio::test]
-async fn a_saved_conversation_goes_on_and_can_be_forgotten() {
+async fn saved_conversations_are_listed_opened_and_deleted() {
     let chat = chatting().await;
-    assert_eq!(code(chat.bridge().chat_continue().await), "not_found");
-    chat.bridge().chat_keep().await.unwrap();
-    chat.ask("ilk soru").await.0.unwrap();
+    chat.ask("kaydedilmeyen").await.0.unwrap();
+    let list = chat.bridge().chat_list().await.unwrap();
+    assert!(list.chats.is_empty() && list.current.is_none());
+    assert_eq!(saved_files(&chat), 0);
+
+    // Switched on in the middle: this conversation is saved too.
+    history_on(&chat).await;
+    let list = chat.bridge().chat_list().await.unwrap();
+    assert_eq!(list.chats[0].title, "kaydedilmeyen");
+    let first = list.current.unwrap();
+    assert_eq!(first, list.chats[0].id);
+
     chat.bridge().chat_new().await.unwrap();
-    // Switched on again before a message: the older one is still found.
-    chat.bridge().chat_keep().await.unwrap();
+    assert!(chat.bridge().chat_list().await.unwrap().current.is_none());
+    assert_eq!(saved_files(&chat), 2);
+    chat.ask("ikinci\nsohbet").await.0.unwrap();
+    let list = chat.bridge().chat_list().await.unwrap();
+    let titles: Vec<_> = list.chats.iter().map(|chat| &*chat.title).collect();
+    assert_eq!(titles, ["ikinci sohbet", "kaydedilmeyen"]);
+    let second = list.current.unwrap();
 
-    let lines = chat.bridge().chat_continue().await.unwrap();
-    let shown: Vec<_> = lines.iter().map(|line| (line.role, &*line.text)).collect();
-    assert_eq!(shown, [("user", "ilk soru"), ("assistant", "ilk soru")]);
-    // Continuing keeps saving.
-    chat.ask("ikinci soru").await.0.unwrap();
-    assert_eq!(chat.bridge().chat_continue().await.unwrap().len(), 4);
+    let opened = chat.bridge().chat_open(first.clone()).await.unwrap();
+    let shown: Vec<_> = opened
+        .turns
+        .iter()
+        .map(|line| (line.role, &*line.text))
+        .collect();
+    assert_eq!(
+        shown,
+        [("user", "kaydedilmeyen"), ("assistant", "kaydedilmeyen")]
+    );
+    assert!(opened.other_folder.is_none() && !opened.old_format);
+    chat.ask("devamı").await.0.unwrap();
+    let list = chat.bridge().chat_list().await.unwrap();
+    assert_eq!(list.current.as_deref(), Some(&*first));
+    assert_eq!(list.chats.len(), 2);
 
+    for bad in ["../settings", "a/b", "", "A", "yok"] {
+        assert_eq!(
+            code(chat.bridge().chat_open(bad.into()).await),
+            "not_found",
+            "{bad}"
+        );
+        assert_eq!(
+            code(chat.bridge().chat_delete(bad.into()).await),
+            "not_found",
+            "{bad}"
+        );
+    }
+
+    assert!(!chat.bridge().chat_delete(second).await.unwrap().was_current);
+    assert!(chat.bridge().chat_delete(first).await.unwrap().was_current);
+    assert_eq!(saved_files(&chat), 0);
+    let list = chat.bridge().chat_list().await.unwrap();
+    assert!(list.chats.is_empty() && list.current.is_none());
+
+    let audit = chat.app.folder.audit();
+    for tool in ["set_history", "open_history", "delete_history"] {
+        assert!(audit.contains(tool), "{tool}");
+    }
+    assert!(!audit.contains("kaydedilmeyen"));
+}
+
+#[tokio::test]
+async fn forgetting_and_switching_off_stop_the_saving() {
+    let chat = chatting().await;
+    history_on(&chat).await;
+    chat.ask("ilk").await.0.unwrap();
     chat.bridge().chat_forget().await.unwrap();
-    chat.ask("üçüncü soru").await.0.unwrap();
-    assert_eq!(code(chat.bridge().chat_continue().await), "not_found");
-    assert!(chat.app.folder.audit().contains("delete_history"));
+    // Going on with it does not bring it back.
+    chat.ask("devam").await.0.unwrap();
+    assert_eq!(saved_files(&chat), 0);
+
+    chat.bridge().chat_new().await.unwrap();
+    chat.ask("yeni").await.0.unwrap();
+    assert_eq!(saved_files(&chat), 2);
+    chat.bridge()
+        .settings_set(None, None, Some(false))
+        .await
+        .unwrap();
+    assert!(chat.bridge().chat_list().await.unwrap().current.is_none());
+    chat.bridge().chat_new().await.unwrap();
+    chat.ask("saklanmasın").await.0.unwrap();
+    let list = chat.bridge().chat_list().await.unwrap();
+    assert_eq!(list.chats.len(), 1);
+    let kept = list.chats[0].id.clone();
+    assert_eq!(code(chat.bridge().chat_open(kept).await), "refused");
+}
+
+#[tokio::test]
+async fn nothing_is_saved_or_opened_once_the_administrator_forbids_it() {
+    let mut chat = chatting().await;
+    history_on(&chat).await;
+    chat.ask("eski").await.0.unwrap();
+    let id = chat.bridge().chat_list().await.unwrap().chats[0].id.clone();
+    let policy = PolicyConfig::history_off_for_tests();
+    chat.app.bridge.rules.history = Arc::new(move |choice| policy.history(choice));
+
+    assert_eq!(
+        code(chat.bridge().settings_set(None, None, Some(true)).await),
+        "locked"
+    );
+    assert!(chat.bridge().chat_list().await.unwrap().chats.is_empty());
+    assert_eq!(code(chat.bridge().chat_open(id.clone()).await), "locked");
+    chat.bridge().chat_delete(id).await.unwrap();
 }
 
 #[tokio::test]
@@ -516,7 +671,10 @@ async fn bad_input_is_refused_before_anything_is_sent() {
         code(chat.ask(&"a".repeat(MAX_TEXT_BYTES + 1)).await.0),
         "refused"
     );
-    assert_eq!(code(chat.bridge().model_set("a\nb".into())), "refused");
+    assert_eq!(
+        code(chat.bridge().model_set(Some("a\nb".into())).await),
+        "refused"
+    );
     assert!(chat.requests().await.is_empty());
 
     let server = MockServer::start().await;
@@ -661,7 +819,10 @@ async fn every_ready_made_skill_leads_to_what_it_promises() {
         built_in,
         cases.iter().map(|case| case.0).collect::<Vec<_>>()
     );
-    chat.bridge().settings_set(None, Some(true)).await.unwrap();
+    chat.bridge()
+        .settings_set(None, Some(true), None)
+        .await
+        .unwrap();
 
     for (name, promise) in cases {
         let sentence = format!("Deneme örneği: {name}");
@@ -740,4 +901,105 @@ async fn every_ready_made_skill_leads_to_what_it_promises() {
         let read_back = results(&sent[3]).pop().unwrap();
         assert!(read_back.contains(&sentence), "{name}: {read_back}");
     }
+}
+
+const OFFERED: [(&str, bool); 3] = [("a", true), ("glm-5.3", true), ("yazar", false)];
+
+#[tokio::test]
+async fn a_model_is_picked_kept_and_used_from_the_next_message() {
+    let chat = chatting().await;
+    chat.list(&OFFERED);
+    let choice = serde_json::to_value(chat.bridge().model_choice().await.unwrap()).unwrap();
+    assert_eq!(
+        choice,
+        json!({"chosen": null, "automatic": "glm-5.3", "models": [{"id": "a"}, {"id": "glm-5.3"}]})
+    );
+    for refused in ["yazar", "yok", "", "a\nb"] {
+        let result = chat.bridge().model_set(Some(refused.into())).await;
+        assert_eq!(code(result), "refused", "{refused:?}");
+    }
+    assert_eq!(chat.saved_model(), None);
+    chat.ask("ilk soru").await.0.unwrap();
+
+    // Picked while an answer is under way: that answer goes on as it began.
+    chat.plan([writes("a.txt", "x"), says("Yazdım.")]);
+    let (result, _) = chat
+        .send("Yaz", async |bridge, event| {
+            if event["type"] == "approval" {
+                bridge.model_set(Some("a".into())).await.unwrap();
+                bridge
+                    .approval_answer(event["id"].as_u64().unwrap(), true)
+                    .unwrap();
+            }
+        })
+        .await;
+    result.unwrap();
+    assert_eq!(chat.saved_model().as_deref(), Some("a"));
+    chat.ask("ikinci").await.0.unwrap();
+    chat.bridge().model_set(None).await.unwrap();
+    chat.ask("üçüncü").await.0.unwrap();
+    assert_eq!(
+        chat.asked_models().await,
+        ["glm-5.3", "glm-5.3", "glm-5.3", "a", "glm-5.3"]
+    );
+    // The conversation stayed the same one.
+    assert!(chat.requests().await.last().unwrap().contains("ilk soru"));
+    assert!(chat.app.folder.audit().contains("set_model"));
+}
+
+#[tokio::test]
+async fn a_refused_model_is_given_up_and_nothing_is_sent_again() {
+    let chat = chatting().await;
+    chat.list(&OFFERED);
+    chat.ask("ilk").await.0.unwrap();
+    chat.pick("a").await;
+
+    // Unknown outcome: not the model's fault, and never a second try.
+    chat.plan([fails(503, "execution_unknown")]);
+    assert_eq!(code(chat.ask("belirsiz").await.0), "refused");
+    // A bad request about something else keeps the pick.
+    chat.plan([fails(400, "bad_request")]);
+    assert_eq!(code(chat.ask("uzun").await.0), "unexpected");
+    assert_eq!(chat.saved_model().as_deref(), Some("a"));
+
+    chat.plan([fails(404, "model_not_found")]);
+    assert_eq!(code(chat.ask("yine").await.0), "model_gone");
+    assert_eq!(chat.saved_model(), None);
+    assert_eq!(chat.requests().await.len(), 4);
+    chat.ask("sonra").await.0.unwrap();
+    assert_eq!(chat.asked_models().await.last().unwrap(), "glm-5.3");
+}
+
+#[tokio::test]
+async fn a_model_that_left_the_list_is_reported_once() {
+    let chat = chatting().await;
+    chat.list(&OFFERED);
+    chat.pick("a").await;
+    chat.list(&[("glm-5.3", true)]);
+    let (result, events) = chat.ask("ilk").await;
+    result.unwrap();
+    let resets = |events: &[Value]| {
+        events
+            .iter()
+            .filter(|event| event["type"] == "modelReset")
+            .count()
+    };
+    assert_eq!(resets(&events), 1);
+    assert_eq!(chat.saved_model(), None);
+    assert_eq!(resets(&chat.ask("ikinci").await.1), 0);
+    assert_eq!(chat.asked_models().await, ["glm-5.3", "glm-5.3"]);
+}
+
+#[tokio::test]
+async fn without_the_list_the_saved_model_still_works() {
+    let chat = chatting().await;
+    chat.list(&OFFERED);
+    chat.pick("a").await;
+    *lock(&chat.listed) = None;
+    let choice = chat.bridge().model_choice().await.unwrap();
+    assert_eq!(choice.chosen.as_deref(), Some("a"));
+    assert!(choice.models.is_empty() && choice.automatic.is_none());
+    chat.ask("ilk").await.0.unwrap();
+    assert_eq!(chat.asked_models().await, ["a"]);
+    assert_eq!(chat.saved_model().as_deref(), Some("a"));
 }

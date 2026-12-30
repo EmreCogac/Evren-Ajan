@@ -227,6 +227,7 @@ pub(super) fn app(server: &MockServer) -> App {
         rules: Rules {
             masking: Arc::new(|choice| switch("maske", choice)),
             memory: Arc::new(|choice| switch("hafıza", choice)),
+            history: Arc::new(|choice| PolicyConfig::for_tests(None, false).history(choice)),
         },
         choices: Mutex::new(UserSettings::default()),
         data_dir: Some(folder.0.clone()),
@@ -307,6 +308,11 @@ async fn status_has_the_contract_shape_and_no_key() {
             "mode": "secure",
             "masking": {"enabled": true, "locked": false, "explanation": "maske"},
             "memory": {"enabled": true, "locked": false, "explanation": "hafıza"},
+            "history": {
+                "enabled": false,
+                "locked": false,
+                "explanation": "Sohbet geçmişi kapalı. İstersen açabilirsin.",
+            },
             "policyProblem": null,
             "openMode": {
                 "available": cfg!(feature = "open-providers"),
@@ -626,9 +632,17 @@ async fn an_unconfirmed_acceptance_is_an_error_on_record() {
 async fn a_choice_is_saved_shown_and_audited() {
     let server = MockServer::start().await;
     let app = app(&server);
-    let status = app.bridge.settings_set(Some(false), None).await.unwrap();
+    let status = app
+        .bridge
+        .settings_set(Some(false), None, None)
+        .await
+        .unwrap();
     assert!(!status.masking.enabled && status.memory.enabled);
-    let status = app.bridge.settings_set(None, Some(false)).await.unwrap();
+    let status = app
+        .bridge
+        .settings_set(None, Some(false), None)
+        .await
+        .unwrap();
     assert!(!status.masking.enabled && !status.memory.enabled);
     assert!(!app.bridge.status().await.unwrap().masking.enabled);
     assert_eq!(
@@ -644,7 +658,7 @@ async fn a_choice_is_saved_shown_and_audited() {
     assert_eq!(audit.matches("set_memory").count(), 2);
 
     // Nothing to change writes nothing.
-    app.bridge.settings_set(None, None).await.unwrap();
+    app.bridge.settings_set(None, None, None).await.unwrap();
     assert_eq!(app.folder.audit(), audit);
     assert!(server.received_requests().await.unwrap().is_empty());
 }
@@ -661,7 +675,7 @@ async fn a_locked_switch_refuses_the_whole_change() {
     for memory in [true, false] {
         let error = app
             .bridge
-            .settings_set(Some(false), Some(memory))
+            .settings_set(Some(false), Some(memory), None)
             .await
             .unwrap_err();
         assert_eq!((error.code, error.message.as_str()), ("locked", "kilitli"));
@@ -677,7 +691,7 @@ async fn a_change_that_cannot_be_recorded_is_not_made() {
     std::fs::create_dir_all(app.folder.0.join("audit.jsonl")).unwrap();
     let error = app
         .bridge
-        .settings_set(Some(false), None)
+        .settings_set(Some(false), None, None)
         .await
         .unwrap_err();
     assert_eq!(error.code, "unexpected");

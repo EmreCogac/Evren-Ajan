@@ -13,6 +13,7 @@ export type Status = {
   mode: "secure" | "open";
   masking: Switch;
   memory: Switch;
+  history: Switch;
   policyProblem: string | null;
   openMode: OpenModeStatus;
 };
@@ -98,7 +99,7 @@ export type Bridge = {
   portalAddress: string | null;
 
   keyDelete(): Promise<void>;
-  settingsSet(changes: { masking?: boolean; memory?: boolean }): Promise<Status>;
+  settingsSet(changes: { masking?: boolean; memory?: boolean; history?: boolean }): Promise<Status>;
   /** `version` is that of the warning the user has just agreed to. */
   openModeOn(version: number): Promise<void>;
   /** Resolves with something the user still has to be told, if anything. */
@@ -200,10 +201,29 @@ export type ChatMessage =
   | { type: "tool"; id: Id; title: string; target: string; state: ToolState; screen?: ScreenUse }
   | ({ type: "approval" } & ApprovalRequest)
   | { type: "quota"; remainingTokens: number | null }
-  | { type: "notice"; text: string };
+  | { type: "notice"; text: string }
+  /** The saved model cannot be used; the choice is automatic again. */
+  | { type: "modelReset"; text: string };
 export type SavedTurn = { role: "user" | "assistant"; text: string };
+/** `updated` is in milliseconds. `folder` is where the conversation was made. */
+export type ChatSummary = { id: string; title: string; folder: string | null; updated: number };
+/** Newest first. `current` is the open one, if it is saved. */
+export type ChatList = { chats: ChatSummary[]; current: string | null; unreadable: number };
+export type OpenedChat = {
+  turns: SavedTurn[];
+  /** Set when the conversation was made in another folder; the folder stays as it is. */
+  otherFolder: string | null;
+  /** Saved without the names of the hide list. */
+  oldFormat: boolean;
+};
+
+/** `models` is empty when EVREN's list could not be read. */
+export type ModelChoice = { chosen: string | null; automatic: string | null; models: { id: string }[] };
 
 export type ChatBridge = {
+  modelChoice(): Promise<ModelChoice>;
+  /** `null` is automatic. */
+  modelSet(id: string | null): Promise<void>;
   folder(): Promise<Folder | null>;
   folderPick(): Promise<Folder | null>;
   drops(listener: (drop: Drop) => void): Promise<void>;
@@ -215,8 +235,10 @@ export type ChatBridge = {
   approvalAnswer(id: Id, allow: boolean): Promise<void>;
   undoPeek(): Promise<{ target: string } | null>;
   undo(): Promise<{ target: string }>;
-  chatKeep(): Promise<void>;
-  chatContinue(): Promise<SavedTurn[]>;
+  chatList(): Promise<ChatList>;
+  chatOpen(id: string): Promise<OpenedChat>;
+  chatDelete(id: string): Promise<{ wasCurrent: boolean }>;
+  /** Deletes every saved conversation. */
   chatForget(): Promise<void>;
   linkOpen(url: string): Promise<void>;
 };
@@ -228,6 +250,8 @@ function channel<T>(listener: (message: T) => void): Channel<T> {
 }
 
 export const tauriChatBridge: ChatBridge = {
+  modelChoice: () => invoke("model_choice"),
+  modelSet: (id) => invoke("model_set", { id }),
   folder: () => invoke("folder"),
   folderPick: () => invoke("folder_pick"),
   drops: (listener) => invoke("drops", { channel: channel(listener) }),
@@ -238,8 +262,9 @@ export const tauriChatBridge: ChatBridge = {
   approvalAnswer: (id, allow) => invoke("approval_answer", { id, allow }),
   undoPeek: () => invoke("undo_peek"),
   undo: () => invoke("undo"),
-  chatKeep: () => invoke("chat_keep"),
-  chatContinue: () => invoke("chat_continue"),
+  chatList: () => invoke("chat_list"),
+  chatOpen: (id) => invoke("chat_open", { id }),
+  chatDelete: (id) => invoke("chat_delete", { id }),
   chatForget: () => invoke("chat_forget"),
   linkOpen: (url) => invoke("link_open", { url }),
 };

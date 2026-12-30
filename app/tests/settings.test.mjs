@@ -24,6 +24,7 @@ async function settings(state, prepare) {
       openMode: app.fake.openMode,
       masking: app.fake.masking,
       memory: app.fake.memory,
+      history: app.fake.history,
       policyProblem: null,
     },
     mode: createModeControl(app.doc, app.bridge),
@@ -368,7 +369,7 @@ test("the support page says the project is unofficial and opens nothing by itsel
 
 test("everything in a section can be reached with the keyboard", async () => {
   const app = await section("privacy", { hidden: ["Ali"] });
-  assert.deepEqual(app.tabOrder(), ["checkbox", "text", s.privacy.add, s.privacy.removeNamed("Ali"), tr.back]);
+  assert.deepEqual(app.tabOrder(), ["checkbox", "text", s.privacy.add, s.privacy.removeNamed("Ali"), "checkbox", tr.history.forgetAll, tr.back]);
   await app.press(tr.back);
   assert.deepEqual(app.tabOrder(), [...Object.values(titles), tr.back]);
 });

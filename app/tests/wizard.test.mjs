@@ -78,6 +78,7 @@ test("a restart continues at the step that is still open", async () => {
   assert.equal(half.called("termsGet").length, 1);
   const done = await open(ready);
   assert.equal(done.heading(), tr.appName);
+  await done.press(tr.about.open);
   assert.ok(done.text().includes(tr.start.ready("1.2.3")));
 });
 

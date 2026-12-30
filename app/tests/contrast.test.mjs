@@ -24,22 +24,30 @@ function ratio(one, other) {
   return (high + 0.05) / (low + 0.05);
 }
 
-const GROUNDS = ["bg", "side", "surface", "bubble", "hover"];
-// Text needs 4.5:1; control borders and the focus ring need 3:1.
+const GROUNDS = ["bg", "side", "surface", "hover"];
+const TILES = ["blue", "purple", "cyan", "green"];
+const on = (names, grounds, least) => names.flatMap((name) => grounds.map((ground) => [name, ground, least]));
+// Text needs 4.5:1; control borders, marks and the focus ring need 3:1.
 const PAIRS = [
-  ...["text", "muted", "accent", "warning", "error"].flatMap((name) => GROUNDS.map((on) => [name, on, 4.5])),
-  ["accent-text", "accent", 4.5],
-  ["accent-text", "accent-strong", 4.5],
-  ...["border", "accent", "warning", "error"].flatMap((name) => GROUNDS.map((on) => [name, on, 3])),
+  ...on(["text", "muted", "accent", "warning", "error"], GROUNDS, 4.5),
+  ...on(["text"], ["bubble", "warning-bg", "error-bg"], 4.5),
+  ...on(["primary-text"], ["primary", "primary-hover"], 4.5),
+  ...on(["selected-text"], ["selected"], 4.5),
+  ...on(["ok"], ["ok-bg", "side"], 4.5),
+  ...on(["warning"], ["warning-bg"], 4.5),
+  ...on(["error"], ["error-bg"], 4.5),
+  ...TILES.map((tile) => [`${tile}-text`, `${tile}-bg`, 4.5]),
+  ...on(["border", "accent", "warning", "error", "ok", "primary"], GROUNDS, 3),
+  ...on(["accent"], ["selected", "bubble"], 3),
 ];
 
 for (const [theme, colours] of Object.entries(themes)) {
   test(`${theme} colours have enough contrast`, () => {
     const low = [];
-    for (const [name, on, least] of PAIRS) {
-      assert.ok(colours[name] && colours[on], `${name} on ${on}`);
-      const found = ratio(colours[name], colours[on]);
-      if (found < least) low.push(`${name} on ${on}: ${found.toFixed(2)} < ${least}`);
+    for (const [name, ground, least] of PAIRS) {
+      assert.ok(colours[name] && colours[ground], `${name} on ${ground}`);
+      const found = ratio(colours[name], colours[ground]);
+      if (found < least) low.push(`${name} on ${ground}: ${found.toFixed(2)} < ${least}`);
     }
     assert.deepEqual(low, []);
   });

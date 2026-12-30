@@ -239,7 +239,7 @@ ve içindeki dosya için de aynı sahip ve izinleri uygulayın.
 Dosya yoksa (ve üst seviyeler güvenliyse) yönetici ayarı yok sayılır ve korumalı varsayılanlar
 uygulanır; hata gösterilmez. Dosya varsa ama kullanılamıyorsa program **kapalı kalır** (fail
 closed): Güvenli Mod kilitlenir, maskeleme açık ve kilitli, hafıza kapalı ve kilitli, ekran
-yardımcısı kapalı ve kilitli olur ve hiçbir bağlantı kurulmaz (`PolicyHttpClient` istemci
+yardımcısı kapalı ve kilitli, sohbet geçmişi kapalı ve kilitli olur ve hiçbir bağlantı kurulmaz (`PolicyHttpClient` istemci
 oluşturamaz). Arayüzde ve bağlantı denemesinde aşağıdaki karşılık gelen ileti görünür:
 
 | Durum | Ne zaman | İleti |
@@ -265,6 +265,7 @@ her ayarın türü, varsayılanı ve etkisi vardır.
 | `locked` | mantıksal (`true`/`false`) | `false` | `true` ise Güvenli Mod kilitlenir; `mode` ne olursa olsun ve kullanıcı ne seçerse seçsin etkin mod Güvenli Mod'dur. |
 | `masking` | metin: `"on"` veya `"off"` | yok (kullanıcı seçer; açık başlar) | `"on"` maskelemeyi herkes için açar ve kilitler; `"off"` kapatır ve kilitler. Yoksa kullanıcı değiştirebilir; kullanıcı açıkça kapatana kadar açıktır. |
 | `memory` | metin: `"off"` veya `"allow"` | `"allow"` | `"off"` kalıcı hafızayı yasaklar ve kilitler. `"allow"` kullanıcıya bırakır; hafıza kullanıcı açıkça açana kadar kapalıdır. Yönetici hafızayı kullanıcı adına açamaz (`"on"` geçersizdir). |
+| `history` | metin: `"off"` veya `"allow"` | `"allow"` | `"off"` sohbet geçmişini yasaklar ve kilitler: hiçbir konuşma kaydedilmez, listelenmez, açılmaz; kayıtlı olanları silmek mümkündür. `"allow"` kullanıcıya bırakır; geçmiş kullanıcı açıkça açana kadar kapalıdır. Yönetici geçmişi kullanıcı adına açamaz (`"on"` geçersizdir). |
 | `screen` | metin: `"off"` veya `"allow"` | `"allow"` | `"off"` ekran yardımcısını yasaklar ve kilitler. `"allow"` kullanıcıya bırakır; yardımcı kullanıcı açıkça açana kadar kapalıdır. |
 | `screen_programs` | metin dizisi (tam `.exe` yolları) | yok | Ekran yardımcısının çalışabileceği programları sınırlar ve bu programların nerede kurulu olduğunu onaylar. Yoksa yalnızca `C:\Program Files` veya `C:\Program Files (x86)` altındaki bir alt klasördeki programlar kullanılabilir. |
 | `[network] proxy` | metin | yok (doğrudan bağlantı) | Kurumsal vekil sunucu. Yalnızca `http://host[:port]` veya `https://host[:port]` biçimi kabul edilir. |
@@ -278,6 +279,7 @@ mode = "secure"
 locked = true
 masking = "on"
 memory = "off"
+history = "off"
 screen = "off"
 screen_programs = ["C:\\Program Files\\KurumUygulamasi\\uygulama.exe"]
 
@@ -297,6 +299,10 @@ proxy = "http://proxy.kurum.local:3128"
 - **Hafıza:** `memory = "off"` hafızayı kapatır ve kilitler; arayüzde "Hafıza yöneticin tarafından
   kapatıldı." yazar. `memory = "allow"` kullanıcıya bırakır; hafıza varsayılan kapalıdır. Policy
   dosyası kullanılamazsa hafıza kapalı ve kilitli kalır.
+- **Sohbet geçmişi:** `history = "off"` geçmişi kapatır ve kilitler; arayüzde "Sohbet geçmişi
+  yöneticin tarafından kapatıldı." yazar. Komut satırındaki `/kaydet` ve `/devam` da reddedilir.
+  `history = "allow"` kullanıcıya bırakır; geçmiş varsayılan kapalıdır. Policy dosyası
+  kullanılamazsa kapalı ve kilitli kalır.
 - **Ekran yardımcısı:** `screen = "off"` yardımcıyı kapatır ve kilitler; arayüzde "Ekran yardımcısı
   yöneticin tarafından kapatıldı." yazar. `screen = "allow"` kullanıcıya bırakır; varsayılan
   kapalıdır. Policy dosyası kullanılamazsa kapalı ve kilitli kalır. Arayüzde Ayarlar > Ekran
@@ -398,8 +404,10 @@ Bu klasörde tutulanlar:
   izniyle yazılır. Kilit dosyası `settings.lock`'tur.
 - `screen_programs.toml`: kullanıcının ekran yardımcısı için seçtiği programlar (en fazla 50).
 - `audit.jsonl`: **denetim kaydı** (aşağıda).
-- `history/`: kaydedilen sohbetler (`session-<kimlik>.evh`, şifreli) ve sırrı olmayan
-  `.key-id` dosyası. Yalnızca kullanıcı sohbeti saklamayı açıkça seçerse yazılır.
+- `history/`: kaydedilen sohbetler (`session-<kimlik>.evh`, şifreli), listede gösterilen kısa
+  bilgi (`summary-<kimlik>.evs`, şifreli: başlık, klasör, zaman) ve sırrı olmayan `.key-id`
+  dosyası. Yalnızca kullanıcı sohbet geçmişini açarsa (ya da komut satırında `/kaydet` yazarsa)
+  yazılır.
 - `memory/`: kalıcı hafıza kayıtları (`memory.evm`, şifreli), sırrı olmayan `.memory-key-id` ve
   kilit dosyası `lock` (`.lock`).
 - `skills/`: kullanıcının eklediği hazır işler (`<ad>/SKILL.md`).
@@ -429,7 +437,7 @@ Satırı (JSON Lines) dosyasıdır; satır başına bir kayıt vardır. Kayıt y
 - Her kayıt tek yazımla eklenir ve diske eşitlenir; kilitleme süreç içinde ve süreçler arasında
   yapılır. Bir işlem kaydedilemiyorsa o işlem yapılmaz (kayıtsız işlem çalışmaz). Örnek `tool`
   adları: `accept_terms`, `set_masking`, `set_memory`, `replace_memory`, `delete_memory`,
-  `clear_memory`, `screen_on`, `screen_off`, `screen_add`, `screen_remove`, `start_history`,
+  `clear_memory`, `set_history`, `open_history`, `screen_on`, `screen_off`, `screen_add`, `screen_remove`, `start_history`,
   `delete_history`, `read_file`, `write_file`.
 
 **EVREN anahtarı ve şifreleme anahtarları** hiçbir dosyaya yazılmaz:

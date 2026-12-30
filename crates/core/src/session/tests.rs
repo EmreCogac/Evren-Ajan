@@ -180,7 +180,7 @@ async fn hidden_words_stay_masked_across_chats_and_tools_stay_the_same() {
     say(&mut session, &format!("Zerrin {TCKN}")).await;
     session.new_chat().await.unwrap();
     say(&mut session, &format!("Zerrin {TCKN}")).await;
-    assert_eq!(session.resume_latest().await.unwrap(), 2);
+    assert_eq!(session.resume_latest().await.unwrap().count, 2);
     say(&mut session, "devam").await;
 
     let sent = bodies(&server).await;
@@ -501,3 +501,5 @@ async fn the_next_undo_can_be_seen_without_undoing_it() {
 mod open;
 
 mod closing;
+
+mod chats;

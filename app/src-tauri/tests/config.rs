@@ -10,7 +10,7 @@ const CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self'; \
                    connect-src ipc: http://ipc.localhost; base-uri 'none'; \
                    form-action 'none'; frame-ancestors 'none'";
 
-const COMMANDS: [&str; 54] = [
+const COMMANDS: [&str; 56] = [
     "app_info",
     "status",
     "settings_set",
@@ -43,6 +43,7 @@ const COMMANDS: [&str; 54] = [
     "terms_accept",
     "models",
     "quota",
+    "model_choice",
     "model_set",
     "chat_new",
     "chat_send",
@@ -50,8 +51,9 @@ const COMMANDS: [&str; 54] = [
     "approval_answer",
     "undo_peek",
     "undo",
-    "chat_keep",
-    "chat_continue",
+    "chat_list",
+    "chat_open",
+    "chat_delete",
     "chat_forget",
     "hide_list",
     "hide_add",
@@ -252,12 +254,15 @@ fn no_command_takes_a_path_or_a_host() {
                 "key: String",
                 // A record's id and its new text, never a location.
                 "id: String",
+                // A model's name from EVREN's list, or none for automatic.
+                "id: Option<String>",
                 "text: String",
                 // A skill's name, never a location.
                 "name: String",
                 "version: u64",
                 "masking: Option<bool>",
                 "memory: Option<bool>",
+                "history: Option<bool>",
                 // The screen helper's switch.
                 "on: bool",
                 // The answer to a question Rust asked.

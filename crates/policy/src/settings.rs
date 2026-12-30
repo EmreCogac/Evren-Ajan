@@ -1,12 +1,13 @@
 //! The user's own choices, kept in `settings.toml` in the app data directory.
 //!
-//! The file holds switches only, never secrets. A choice that was never made is
+//! The file holds switches and a model's name, never secrets. A choice that was never made is
 //! absent. A file that is missing, damaged, not understood, not a plain file or,
 //! on Unix, open to other writers counts as no choice at all, so every switch
 //! falls back to its protected default. What a choice amounts to is decided
 //! together with the machine policy, see [`crate::config::PolicyConfig`].
 
 use std::{
+    fmt,
     fs::{self, File, OpenOptions},
     io::{self, Read, Write},
     path::{Path, PathBuf},
@@ -14,12 +15,13 @@ use std::{
     sync::atomic::{AtomicU64, Ordering},
 };
 
-use serde::Deserialize;
+use serde::{Deserialize, Deserializer, de::IgnoredAny};
 use thiserror::Error;
 
 const FILE_NAME: &str = "settings.toml";
 const LOCK_NAME: &str = "settings.lock";
 const MAX_BYTES: u64 = 4 * 1024;
+const MAX_MODEL_BYTES: usize = 200;
 
 /// The folder for the program's records (settings, audit log, saved
 /// conversations), per user. `None` if the system does not say where.
@@ -41,16 +43,68 @@ pub fn data_dir() -> Option<PathBuf> {
 #[error("Ayarların kaydedilemedi. Diskte yer olduğunu kontrol edip tekrar dene.")]
 pub struct SettingsError(#[from] io::Error);
 
+/// A model's name as EVREN lists it: not secret, but untrusted text. Held in
+/// place so that the choices stay `Copy`.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct ModelId {
+    bytes: [u8; MAX_MODEL_BYTES],
+    len: u8,
+}
+
+impl ModelId {
+    /// `None` for an empty or overlong name and one with control characters.
+    pub fn new(id: &str) -> Option<Self> {
+        if id.is_empty() || id.len() > MAX_MODEL_BYTES || id.chars().any(char::is_control) {
+            return None;
+        }
+        let mut bytes = [0; MAX_MODEL_BYTES];
+        bytes[..id.len()].copy_from_slice(id.as_bytes());
+        Some(Self {
+            bytes,
+            len: u8::try_from(id.len()).ok()?,
+        })
+    }
+
+    pub fn as_str(&self) -> &str {
+        std::str::from_utf8(&self.bytes[..usize::from(self.len)]).unwrap_or_default()
+    }
+}
+
+impl fmt::Debug for ModelId {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Debug::fmt(self.as_str(), formatter)
+    }
+}
+
+/// A damaged value means automatic; it must not take the switches down with it.
+fn model_or_automatic<'de, D: Deserializer<'de>>(source: D) -> Result<Option<ModelId>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Value {
+        Text(String),
+        Other(#[allow(dead_code)] IgnoredAny),
+    }
+    Ok(match Value::deserialize(source)? {
+        Value::Text(id) => ModelId::new(&id),
+        Value::Other(_) => None,
+    })
+}
+
 /// The user's saved choices; `None` means the user never chose.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct UserSettings {
     pub masking: Option<bool>,
     pub memory: Option<bool>,
+    /// Whether conversations are saved by themselves.
+    pub history: Option<bool>,
     pub screen: Option<bool>,
     /// The version of the Open Mode warning the user agreed to; absent means
     /// Secure Mode. See [`crate::config::PolicyConfig::with_user_choice`].
     pub open_warning: Option<u32>,
+    /// The model picked for EVREN; absent means automatic.
+    #[serde(deserialize_with = "model_or_automatic")]
+    pub model: Option<ModelId>,
 }
 
 impl UserSettings {
@@ -93,6 +147,7 @@ impl UserSettings {
         for (name, choice) in [
             ("masking", self.masking),
             ("memory", self.memory),
+            ("history", self.history),
             ("screen", self.screen),
         ] {
             if let Some(value) = choice {
@@ -101,6 +156,11 @@ impl UserSettings {
         }
         if let Some(version) = self.open_warning {
             contents.push_str(&format!("open_warning = {version}\n"));
+        }
+        if let Some(model) = self.model {
+            // With no control characters, these two are all TOML needs escaped.
+            let text = model.as_str().replace('\\', "\\\\").replace('"', "\\\"");
+            contents.push_str(&format!("model = \"{text}\"\n"));
         }
         Ok(replace_file(data_dir, FILE_NAME, &contents)?)
     }
@@ -252,8 +312,10 @@ mod tests {
             let settings = UserSettings {
                 masking,
                 memory,
+                history: masking,
                 screen: memory,
                 open_warning: masking.map(u32::from),
+                model: masking.and_then(|_| ModelId::new(r#"a "b" \c ç"#)),
             };
             assert_eq!(put(&dir.0, settings).unwrap(), settings);
             assert_eq!(UserSettings::load(&dir.0), settings);
@@ -293,6 +355,36 @@ mod tests {
     }
 
     #[test]
+    fn a_damaged_model_means_automatic_and_keeps_the_switches() {
+        let dir = Dir::new("model");
+        fs::create_dir_all(&dir.0).unwrap();
+        let path = dir.0.join(FILE_NAME);
+        let long = format!("model = '{}'", "a".repeat(MAX_MODEL_BYTES + 1));
+        for line in [
+            "model = ''",
+            "model = 5",
+            "model = ['glm']",
+            "model = \"a\\nb\"",
+            &long,
+        ] {
+            write(&path, format!("masking = false\n{line}\n").as_bytes());
+            let loaded = UserSettings::load(&dir.0);
+            assert_eq!(
+                (loaded.masking, loaded.model),
+                (Some(false), None),
+                "{line}"
+            );
+        }
+        // A file from before the choice existed.
+        write(&path, OFF);
+        assert_eq!(UserSettings::load(&dir.0).model, None);
+        let longest = "a".repeat(MAX_MODEL_BYTES);
+        let saved = UserSettings::update(&dir.0, |saved| saved.model = ModelId::new(&longest));
+        assert_eq!(saved.unwrap(), UserSettings::load(&dir.0));
+        assert_eq!(UserSettings::load(&dir.0).model.unwrap().as_str(), longest);
+    }
+
+    #[test]
     fn a_failed_save_reports_it_and_leaves_no_temporary_file() {
         let dir = Dir::new("blocked");
         // A directory where the file belongs cannot be replaced.
@@ -301,8 +393,10 @@ mod tests {
         let settings = UserSettings {
             masking: Some(false),
             memory: None,
+            history: None,
             screen: None,
             open_warning: None,
+            model: None,
         };
         assert!(put(&dir.0, settings).is_err());
         assert_eq!(fs::read_dir(&dir.0).unwrap().count(), 2);
@@ -338,8 +432,10 @@ mod tests {
         let start = UserSettings {
             masking: Some(false),
             memory: Some(false),
+            history: None,
             screen: None,
             open_warning: None,
+            model: None,
         };
         put(&dir.0, start).unwrap();
         std::thread::scope(|scope| {

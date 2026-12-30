@@ -10,6 +10,7 @@ mod host;
 mod links;
 mod memory;
 mod mode;
+mod model;
 mod provider;
 mod proxy;
 mod screen;
@@ -30,12 +31,15 @@ use evren_policy::audit::{ACCEPT_TERMS_TOOL, AuditLog, Outcome, terms_target};
 use evren_policy::config::{AdminPolicyError, PolicyConfig};
 use evren_policy::settings::{UserSettings, data_dir};
 
-pub use chat::{ChatEnd, ChatEvent, ChatLine, HideAdded, HideList, Sink, Target};
+pub use chat::{
+    ChatEnd, ChatEvent, Chats, DeletedChat, HideAdded, HideList, OpenedChat, Sink, Target,
+};
 pub use clipboard::KeyFound;
 pub use folder::{Dropped, Folder};
 use host::Host;
 pub use host::Keys;
 pub use memory::Record;
+pub use model::ModelChoice;
 pub use provider::{ProviderForm, ProviderHost, ProviderInfo};
 pub use proxy::ProxyStatus;
 pub use screen::{ScreenStatus, ScreenWindow};

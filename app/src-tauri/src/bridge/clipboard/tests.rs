@@ -54,7 +54,10 @@ async fn no_other_command_reads_the_clipboard() {
         .await
         .unwrap();
     app.bridge.key_delete().await.unwrap();
-    app.bridge.settings_set(Some(true), None).await.unwrap();
+    app.bridge
+        .settings_set(Some(true), None, None)
+        .await
+        .unwrap();
     app.bridge.portal_open().await.unwrap();
     assert_eq!(app.clipboard_reads.load(Ordering::Relaxed), 0);
     app.bridge.clipboard_key_find().await.unwrap();

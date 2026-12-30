@@ -4,6 +4,7 @@ export const tr = {
   windowTitle: "Evren Ajan (gayriresmi)",
   unofficial:
     "Bu uygulama gayriresmidir, resmi değildir. Gönüllülerin hazırladığı açık kaynaklı ve ücretsiz bir çalışmadır; hiçbir kurumun veya EVREN platformunun ürünü değildir.",
+  unofficialShort: "Gayriresmîdir, hiçbir kurumun ürünü değildir.",
   back: "Geri",
   cancel: "Vazgeç",
 
@@ -146,6 +147,8 @@ export const tr = {
       locked: "Bu ayarı yönetici belirlemiş; değiştirilemez.",
       not_found: "Aranan bilgi bulunamadı.",
       refused: "Bu işlem yapılamadı.",
+      model_gone:
+        "Seçtiğin model artık kullanılamıyor; Otomatik'e döndüm. Mesajını yeniden gönderebilirsin.",
       unexpected: "Beklenmeyen bir sorun oldu. Tekrar dene; sorun sürerse BT birimine bildir.",
     },
   },
@@ -248,6 +251,7 @@ export const tr = {
   switches: {
     masking: "Kişisel verileri gizle",
     memory: "Hafıza",
+    history: "Sohbet geçmişi",
     on: "Açık",
     off: "Kapalı",
     locked: "Bu ayarı yönetici belirlemiş; değiştirilemez.",
@@ -278,6 +282,7 @@ export const tr = {
     scope: "Yardımcı yalnızca bu klasöre erişebilir.",
     pick: "Klasör seç",
     change: "Klasörü değiştir",
+    changeShort: "Değiştir",
     changed: (name: string) => `Çalışma klasörü: ${name}`,
     busy: "Klasörü değiştirmek için önce yanıtın bitmesini ya da durmasını bekle.",
     dropTitle: "Çalışma klasörü değişsin mi?",
@@ -288,6 +293,16 @@ export const tr = {
     use: "Bu klasörü kullan",
     keep: "Vazgeç",
     added: (name: string) => `${name} mesajına eklendi.`,
+  },
+
+  model: {
+    label: "Model",
+    automatic: "Otomatik",
+    recommended: "Otomatik (önerilen)",
+    retry: "Listeyi yenile",
+    listFailed: "Model listesi alınamadı. Mesajın yine gönderilir.",
+    gone: "Seçtiğin model artık kullanılamıyor; Otomatik'e döndüm.",
+    fromNext: "Model değişikliği bir sonraki mesajında geçerli olur.",
   },
 
   chat: {
@@ -329,24 +344,42 @@ export const tr = {
     undone: (name: string) => `${name} üzerindeki değişiklik geri alındı.`,
   },
 
-  keep: {
-    title: "Konuşmayı saklama",
-    about: "Kapalıyken bu konuşma programı kapatınca kaybolur. Açarsan konuşma bu bilgisayarda şifrelenerek saklanır.",
-    switch: "Bu konuşmayı bu bilgisayarda şifreli sakla",
-    on: "Konuşma artık bu bilgisayarda şifreli saklanıyor.",
-    off: "Saklanan konuşma silindi; bundan sonra saklanmayacak.",
-    resume: "Saklanan konuşmaya devam et",
-    forget: "Saklanan konuşmayı sil",
-    none: "Saklanan bir konuşma yok.",
-    replaceTitle: "Saklanan konuşma açılsın mı?",
-    replace: "Ekrandaki konuşmanın yerine saklanan konuşma gelecek.",
-    open: "Saklananı aç",
-    forgetTitle: "Saklanan konuşma silinsin mi?",
-    forgetText: "Bu işlem geri alınamaz.",
-    remove: "Sil",
-    resumed: "Saklanan konuşma açıldı ve saklanmaya devam ediyor.",
+  history: {
+    title: "Sohbetler",
+    groups: { today: "Bugün", yesterday: "Dün", week: "Son 7 gün", older: "Daha eski" },
+    off: "Sohbetlerin şu anda saklanmıyor.",
+    turnOn: "Geçmişi aç",
+    turnOnTitle: "Sohbet geçmişi açılsın mı?",
+    turnOnText: [
+      "Sohbetler yalnızca bu bilgisayarda, şifrelenerek saklanır.",
+      "İstediğin zaman silebilirsin.",
+      "Bu bilgisayarda senin hesabını kullanan herkes sohbetleri açıp okuyabilir.",
+    ],
+    turnOnConfirm: "Evet, aç",
+    empty: "Henüz sohbet yok.",
+    unnamed: "Adsız sohbet",
+    search: "Sohbet ara",
+    noMatch: "Eşleşen sohbet yok.",
+    unreadable: (count: number) => `${count} sohbet okunamadı.`,
+    opened: "Saklanan sohbet açıldı.",
+    otherFolder: (folder: string) =>
+      `Bu sohbet başka bir klasörde yapılmıştı: ${folder}. Çalışma klasörü kendiliğinden değişmez.`,
     hideList:
-      "Gizlenecekler listesi konuşmayla birlikte saklanmaz. Gizlenmesini istediğin adları Ayarlar ekranından yeniden ekle.",
+      "Gizlenecekler listesi bu sohbetle birlikte saklanmamış. Gizlenmesini istediğin adları Ayarlar ekranından yeniden ekle.",
+    replaceTitle: "Saklanan sohbet açılsın mı?",
+    replace: "Ekrandaki konuşma saklanmadı; yerine seçtiğin sohbet gelecek.",
+    replaceConfirm: "Sohbeti aç",
+    removeNamed: (title: string) => `Sohbeti sil: ${title}`,
+    removeTitle: "Bu sohbet silinsin mi?",
+    removeText: (title: string) => `“${title}” silinecek. Bu işlem geri alınamaz.`,
+    removeConfirm: "Sil",
+    removed: "Sohbet silindi.",
+    forgetAll: "Saklanan tüm sohbetleri sil",
+    forgetToo: "Saklanan sohbetleri de sil",
+    stillThere: "Geçmiş kapandı. Daha önce saklanan sohbetler duruyor.",
+    forgetTitle: "Saklanan tüm sohbetler silinsin mi?",
+    forgetText: "Bu bilgisayarda saklanan bütün sohbetler silinir. Bu işlem geri alınamaz.",
+    forgotten: "Saklanan sohbetler silindi.",
   },
 
   link: {

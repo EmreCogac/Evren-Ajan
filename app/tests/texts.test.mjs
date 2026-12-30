@@ -48,8 +48,8 @@ test("no visible text is written outside the text table", () => {
 });
 
 test("everything the screens show comes from the text table", async () => {
-  // Words the core sends are its own: the explanations, the terms and the version.
-  const fromCore = ["Maskeleme açık.", "Hafıza kapalı.", "Madde 1\nMadde 2"];
+  // Words the core sends are its own: the explanations, the terms, the version and the models.
+  const fromCore = ["Maskeleme açık.", "Hafıza kapalı.", "Madde 1\nMadde 2", "m"];
   const known = new Set([...texts(tr), ...fromCore, tr.start.ready("1.2.3"), tr.status.remaining(1234)]);
   for (let i = 1; i <= 6; i++) known.add(tr.wizard.progress(i, 6));
   const check = (app) => {

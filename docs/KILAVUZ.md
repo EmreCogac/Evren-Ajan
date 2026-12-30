@@ -80,7 +80,7 @@ Sonraki açılışlarda anahtarın ve şart onayın duruyorsa program doğrudan 
 İlk denemede asıl dosyan üzerinde çalışma; bir kopyasını al. Örneğin dosyayı `Masaüstü\deneme` gibi ayrı bir klasöre kopyala ve programda o klasörü seç. Aşağıdaki sınıf, öğrenci ve not adları uydurmadır.
 
 1. Kopyaladığın Excel dosyasını (`7-A-puan-listesi.xlsx`) bu klasöre koy. Program `.xlsx` ve `.ods` dosyalarını açar. Eski `.xls` ya da `.csv` dosyaları için dosyayı Excel'de ya da LibreOffice'te `.xlsx` veya `.ods` olarak kaydet.
-2. Sohbet ekranında soldaki menüde “Çalışma klasörü” bölümündeki “Klasör seç” düğmesine (ya da mesaj kutusunun altındaki küçük “Klasör seç” düğmesine) bas ve deneme klasörünü seç. “Yeni sohbet”, “Ayarlar”, “Hakkında” ve “Anahtarı değiştir” de soldaki menüdedir; pencere darsa menü üstte bir çubuk olur ve “Menü” düğmesiyle açılır. Bundan sonra yardımcı yalnızca bu klasöre erişebilir; ekranda “Yardımcı yalnızca bu klasöre erişebilir.” yazar. Klasörü değiştirmek istersen düğme “Klasörü değiştir” olur.
+2. Sohbet ekranında soldaki menüdeki “Klasör seç” düğmesine (ya da mesaj kutusunun altındaki aynı adlı küçük düğmeye) bas ve deneme klasörünü seç. Bundan sonra yardımcı yalnızca bu klasöre erişebilir. Klasörün yanındaki “Değiştir” ile başka klasör seçersin; adına basınca tam yolunu görürsün. “Yeni sohbet”, “Sohbetler” listesi, “Ayarlar” ve “Hakkında” da soldaki menüdedir; anahtarı “Ayarlar” > “Anahtar” bölümünden değiştirirsin. Pencere darsa menü üstte bir çubuk olur ve “Menü” düğmesiyle açılır. Klasör düğmesinin yanındaki küçük “Otomatik” düğmesi yanıtı hangi yapay zekâ modelinin yazacağını gösterir; basıp listeden başka bir model seçebilirsin, seçimin saklanır ve bir sonraki mesajından itibaren geçerli olur. “Otomatik” önceden belirlenmiş bir sıradan ilk uygun modeli kullanır; bu sıra gerçek EVREN hizmetiyle henüz ölçülmedi. Bilmiyorsan olduğu gibi bırak.
 3. “Mesajın” kutusuna şunu yaz:
 
    > Klasördeki puan listesinden sınıf ortalamasını hesapla ve her öğrencinin ortalamasını yeni bir sütuna ekle.
@@ -110,7 +110,7 @@ Yardımcı doğrudan yalnızca düz metin dosyaları yazar (txt, md, csv, json g
 
 - **Gizlenenler:** TC kimlik numarası, IBAN, telefon ve e-posta. Ayarın kendi anlatımı şöyle: “Maskeleme kalıbı belli olan bilgileri tanır: TC kimlik numarası, IBAN, telefon, e-posta. Adları, adresleri ve sağlık bilgisini tanımaz.”
 - **Gizlenmeyenler:** Adlar, adresler ve sağlık bilgisi (tanı, hastalık, ilaç gibi). Bunlar için kendi listene ekleme yapmalısın.
-- **Gizleme listesi:** “Ayarlar” > “Gizlilik” bölümünde “Gizleme listesi” vardır. “Gizlenecek ad veya sözcük” kutusuna adı yazıp “Listeye ekle” düğmesine bas. Çıkarmak için “Çıkar” düğmesine bas. Liste yalnızca program açıkken tutulur: “Bu liste yalnızca program kapanana kadar tutulur; hiçbir yere kaydedilmez.” Saklanan bir konuşmayı açsan bile liste onunla gelmez; adları yeniden eklemen gerekir.
+- **Gizleme listesi:** “Ayarlar” > “Gizlilik” bölümünde “Gizleme listesi” vardır. “Gizlenecek ad veya sözcük” kutusuna adı yazıp “Listeye ekle” düğmesine bas. Çıkarmak için “Çıkar” düğmesine bas. Liste program kapanınca silinir. Sohbet geçmişi açıksa, o sohbette listede olan adlar sohbetle birlikte şifreli saklanır ve sohbeti açtığında listeye yeniden eklenir. Daha eski bir sürümle saklanmış sohbetlerde adlar yoktur; onları yeniden eklemen gerekir.
 - **Taranmış PDF'ler:** İçindeki yazı resim olan (taranmış) PDF sayfalarındaki bilgiler maskelenemez. Sayfa resim olarak EVREN'e gönderilir; onay sorusunda bunun uyarısı çıkar. Böyle bir sayfayı göndermeden önce gizlilik gerektirip gerektirmediğini düşün.
 - **Çıktıyı bir insan kontrol eder:** Program taslak üretir ve hata yapabilir. Göndereceğin ya da imzalayacağın her belgeyi kendin okuyup kontrol et.
 - “Gizlilik” bölümünde “Maskeleme neyi tanımaz?” başlığı ve “Bunları gizlemek için aşağıdaki listeye ekle.” notu da vardır. Maskeyi kapatırsan program önce sorar: “Maskeleme kapatılsın mı?” Kapatmak istemiyorsan “Vazgeç”; yine de kapatmak istiyorsan “Yine de kapat” düğmesine bas.
@@ -130,7 +130,17 @@ Hafıza başta kapalıdır. Açmak zorunda değilsin.
 - **Kapatmak:** “Hafıza” anahtarını “Kapalı” yap. Kapatmak kayıtları silmez; silmek için ayrıca silmen gerekir.
 - **Uyarı:** “Buraya öğrencilerin veya başkalarının sağlık bilgisini, adını ya da başka özel bilgisini yazma. Maskeleme ad ve sağlık bilgisini tanımaz.” Hafızaya TC kimlik numarası, IBAN ve anahtar kaydedilmez.
 - Yönetici bir ayarı sabitlediyse değiştiremezsin: “Bu ayarı yönetici belirlemiş; buradan değiştirilemez.”
-- Sohbeti saklamak hafızadan ayrıdır: sohbet ekranının en altındaki “Konuşmayı saklama” bölümünde “Bu konuşmayı bu bilgisayarda şifreli sakla” kutusu vardır. Kapalıyken konuşma program kapanınca kaybolur.
+- Sohbet geçmişi hafızadan ayrıdır; aşağıya bak.
+
+### Sohbet geçmişi
+
+Sohbet geçmişi başta kapalıdır. Kapalıyken konuşma program kapanınca kaybolur.
+
+- **Açmak:** Sohbet ekranında “Sohbetler” başlığının altındaki “Geçmişi aç” düğmesine bas, ya da “Ayarlar” > “Gizlilik” bölümündeki “Sohbet geçmişi” kutusunu işaretle. Açıkken her konuşma ilk mesajından itibaren kendiliğinden saklanır.
+- **Nerede durur:** Yalnızca bu bilgisayarda, şifreli. Bu bilgisayarda senin hesabını kullanan herkes sohbetleri açabilir.
+- **Açmak ve silmek:** “Sohbetler” listesinden bir sohbeti seçip devam edebilirsin. Çalışma klasörü kendiliğinden değişmez. Her satırdaki silme düğmesi o sohbeti, “Saklanan tüm sohbetleri sil” düğmesi hepsini siler. Silme geri alınamaz.
+- **Kapatmak:** Kapatınca yeni konuşmalar saklanmaz; eski kayıtlar silene kadar durur.
+- Yalnızca EVREN ile yapılan konuşmalar saklanır. Yöneticin sohbet geçmişini kapatmış olabilir.
 
 ## 8. Hazır işler
 
@@ -200,5 +210,5 @@ tıklamasını ya da yazmasını sağlar. Kapalı olarak gelir. Linux ve Pardus'
 
 1. “Ayarlar” > “Anahtar” > “Anahtarı sil” ile anahtarı sil; onay sorusunda “Sil” düğmesine bas. Anahtar işletim sisteminin güvenli kasasından silinir.
 2. “Ayarlar” > “Hafıza” bölümünde “Tüm kayıtları sil” ve onayda “Hepsini sil” ile hafızayı sil.
-3. Sohbet ekranının en altındaki “Konuşmayı saklama” bölümünde “Saklanan konuşmayı sil” ile saklanan konuşmayı sil.
-4. Kayıt klasörünü (`%LOCALAPPDATA%\evren-ajan` ya da `~/.local/share/evren-ajan`) silersen ayarlar, denetim kaydı ve kalan kayıtlar da silinir. Gizleme listesi zaten kaydedilmez; program kapanınca kaybolur.
+3. “Ayarlar” > “Gizlilik” bölümünde “Saklanan tüm sohbetleri sil” ile saklanan sohbetleri sil.
+4. Kayıt klasörünü (`%LOCALAPPDATA%\evren-ajan` ya da `~/.local/share/evren-ajan`) silersen ayarlar, denetim kaydı ve kalan kayıtlar da silinir. Gizleme listesi ayrıca kaydedilmez; program kapanınca kaybolur.

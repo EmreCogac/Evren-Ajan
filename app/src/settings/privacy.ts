@@ -5,7 +5,7 @@ import { el } from "../components/dom.ts";
 import { textField } from "../components/field.ts";
 import { notice } from "../components/notice.ts";
 import { tr } from "../i18n/tr.ts";
-import { actions, confirm, heading, live, load, problem, switchField, type Section } from "./shared.ts";
+import { actions, alert, confirm, heading, live, load, problem, switchField, type Section } from "./shared.ts";
 
 /** What the user hides lives in the core's memory only; nothing is stored here. */
 export function privacySection({ doc, bridge, status, setStatus }: Section): [string, Node[]] {
@@ -107,6 +107,33 @@ export function privacySection({ doc, bridge, status, setStatus }: Section): [st
   });
   void refresh();
 
+  const saved = tr.history;
+  const savedDone = live(doc);
+  const savedError = alert(doc);
+  const forget: HTMLButtonElement = button(doc, saved.forgetAll, async () => {
+    if (!(await confirm(doc, saved.forgetTitle, [saved.forgetText], saved.removeConfirm))) return;
+    savedDone.textContent = savedError.textContent = "";
+    await bridge.chatForget().then(
+      () => (savedDone.textContent = saved.forgotten),
+      (failure) => (savedError.textContent = problem(failure)),
+    );
+  });
+  /** Switching off keeps what was saved, so deleting it is offered right then. */
+  const offer = () => {
+    savedDone.textContent = status().history.enabled ? "" : saved.stillThere;
+    forget.textContent = status().history.enabled ? saved.forgetAll : saved.forgetToo;
+  };
+  const history = switchField(doc, {
+    label: tr.switches.history,
+    current: status().history,
+    change: async (enabled) => {
+      const next = await bridge.settingsSet({ history: enabled });
+      setStatus(next);
+      return next.history;
+    },
+    after: offer,
+  });
+
   return [
     tr.settings.sections.privacy[0],
     [
@@ -122,6 +149,12 @@ export function privacySection({ doc, bridge, status, setStatus }: Section): [st
       progress,
       suggestions,
       list,
+      el(doc, "h2", {}, saved.title),
+      history,
+      el(doc, "p", {}, saved.turnOnText.join(" ")),
+      savedDone,
+      savedError,
+      actions(doc, forget),
     ],
   ];
 }

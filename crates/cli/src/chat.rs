@@ -12,7 +12,11 @@ use std::{
 };
 
 use anyhow::{Context, anyhow, bail};
-use evren_client::{client::EvrenClient, keystore::KeyStore, models::Model};
+use evren_client::{
+    client::EvrenClient,
+    keystore::KeyStore,
+    models::{Model, automatic_model},
+};
 use evren_core::{
     agent::AgentEvent,
     masked::HiddenWords,
@@ -74,13 +78,16 @@ async fn choose_model(
     for (index, model) in usable.iter().enumerate() {
         console.say(&format!("  {}. {}", index + 1, printable(&model.id)));
     }
-    console.show("Numara yaz (Enter: 1): ");
+    let default = automatic_model(models)
+        .and_then(|id| usable.iter().position(|model| model.id == id))
+        .unwrap_or(0);
+    console.show(&format!("Numara yaz (Enter: {}): ", default + 1));
     let answer = input.line().await.unwrap_or_default();
     let chosen = answer
         .parse::<usize>()
         .ok()
         .and_then(|number| usable.get(number.checked_sub(1)?))
-        .unwrap_or(first);
+        .unwrap_or(&usable[default]);
     Ok(chosen.id.clone())
 }
 

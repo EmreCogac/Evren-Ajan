@@ -399,7 +399,7 @@ test("a newer drop replaces the question; drops wait during an answer", async ()
   await settle();
   assert.equal(ui.all("dialog").length, 0);
   assert.equal(ui.note(), tr.folder.busy);
-  await ui.press(tr.folder.change);
+  await ui.press(tr.folder.changeShort);
   assert.equal(ui.called("folderPick").length, 0);
 
   await ui.say(approval(1));
@@ -425,61 +425,12 @@ test("undo names the file, runs once and reports what was undone", async () => {
 
 test("undo is not offered while an answer is written, and is after a stop", async () => {
   const ui = await setup({ undoable: "a.txt" });
-  await ui.press(tr.folder.change);
+  await ui.press(tr.folder.changeShort);
   assert.equal(ui.buttons(tr.chat.undo).length, 1);
   await ui.enter("soru");
   assert.equal(ui.byClass("undo")[0].getAttribute("hidden"), "");
   await ui.press(tr.chat.stop);
   assert.equal(ui.byClass("undo")[0].getAttribute("hidden"), null);
-});
-
-const keepBox = (ui) => ui.all("input").find((i) => i.getAttribute("type") === "checkbox");
-async function toggle(ui, checked) {
-  keepBox(ui).checked = checked;
-  keepBox(ui).dispatch("change");
-  await settle();
-}
-
-test("saving is off until asked for, and turning it off deletes after a question", async () => {
-  const ui = await setup();
-  assert.equal(keepBox(ui).checked, false);
-  assert.equal(ui.called("chatKeep").length, 0);
-  assert.match(ui.text(), /şifrele/);
-  await toggle(ui, true);
-  assert.equal(ui.called("chatKeep").length, 1);
-  await toggle(ui, false);
-  await ui.press(tr.cancel);
-  assert.equal(keepBox(ui).checked, true);
-  assert.equal(ui.called("chatForget").length, 0);
-  await toggle(ui, false);
-  await ui.press(tr.keep.remove);
-  assert.equal(ui.called("chatForget").length, 1);
-  assert.equal(keepBox(ui).checked, false);
-});
-
-test("continuing shows the saved turns as text and reminds of the hide list", async () => {
-  const saved = [{ role: "user", text: EVIL }, { role: "assistant", text: "tamam" }];
-  const ui = await setup({ saved });
-  await ui.press(tr.keep.resume);
-  assert.ok(ui.text().includes(EVIL));
-  assert.ok(ui.text().includes("tamam"));
-  assert.ok(ui.text().includes(tr.keep.hideList));
-  assert.equal(keepBox(ui).checked, true);
-  assert.equal(ui.called("chatKeep").length, 0);
-  assert.equal(ui.all("img").length + ui.all("script").length, 0);
-});
-
-test("no question can be sent while a saved conversation is being opened", async () => {
-  const ui = await setup();
-  let finish;
-  ui.bridge.chatContinue = () => new Promise((resolve) => (finish = resolve));
-  await ui.press(tr.keep.resume);
-  await ui.enter("soru");
-  assert.equal(ui.sends.length, 0);
-  finish([]);
-  await settle();
-  await ui.enter(null);
-  assert.equal(ui.sends.length, 1);
 });
 
 test("markup from any source stays text", async () => {
@@ -531,4 +482,87 @@ test("a new chat empties the page and asks the core", async () => {
   await ui.press(tr.chat.newChat);
   assert.equal(ui.called("chatNew").length, 1);
   assert.ok(!ui.log.textContent.includes("Listeyi düzenle"));
+});
+
+const chip = (ui) => ({
+  list: ui.all("select")[0],
+  name: () => ui.byClass("model-name")[0].textContent,
+  async pick(id) {
+    const [list] = ui.all("select");
+    list.value = id;
+    list.dispatch("change");
+    await settle();
+  },
+});
+
+test("the model chip shows the choice and saves a new one", async () => {
+  const long = `uzun-${"x".repeat(200)}`;
+  const ui = await setup({ models: [{ id: "a" }, { id: long }, { id: EVIL }] });
+  const model = chip(ui);
+  assert.equal(model.name(), tr.model.automatic);
+  assert.equal(model.list.getAttribute("aria-label"), tr.model.label);
+  const options = () => model.list.childNodes;
+  assert.deepEqual(
+    options().map((o) => o.getAttribute("value")),
+    ["", "a", long, EVIL],
+  );
+  assert.equal(options()[0].textContent, tr.model.recommended);
+  assert.ok(options()[2].textContent.endsWith("…") && options()[2].textContent.length < 70);
+  assert.equal(options()[2].getAttribute("title"), long);
+  assert.equal(ui.all("img").length + ui.all("script").length, 0);
+
+  await model.pick("a");
+  assert.equal(model.name(), "a");
+  assert.equal(ui.note(), "");
+  // Also while an answer is being written; it counts from the next message.
+  await ui.enter("merhaba");
+  await model.pick("");
+  assert.equal(ui.note(), tr.model.fromNext);
+  assert.deepEqual(ui.called("modelSet"), [["modelSet", "a"], ["modelSet", null]]);
+});
+
+test("a saved model that left the list is given up with one sentence", async () => {
+  const ui = await setup({ chosen: "eski", models: [{ id: "a" }] });
+  assert.equal(chip(ui).name(), tr.model.automatic);
+  assert.equal(ui.note(), tr.model.gone);
+  assert.deepEqual(ui.called("modelSet"), [["modelSet", null]]);
+});
+
+test("without the list the saved model is shown with a retry and sending works", async () => {
+  const ui = await setup({ chosen: "a", models: [] });
+  assert.equal(chip(ui).name(), "a");
+  assert.equal(ui.called("modelSet").length, 0);
+  const [retry] = ui.buttons(tr.model.retry);
+  assert.equal(retry.getAttribute("hidden"), null);
+  await ui.enter("merhaba");
+  assert.equal(ui.sends.length, 1);
+  ui.fake.models = [{ id: "a" }];
+  await ui.press(tr.model.retry);
+  assert.equal(retry.getAttribute("hidden"), "");
+});
+
+test("a model that is refused updates the chip and nothing is sent again", async () => {
+  const ui = await setup({ chosen: "a", models: [{ id: "a" }, { id: "b" }] });
+  await ui.enter("merhaba");
+  ui.fake.chosen = null;
+  await ui.say({ type: "modelReset", text: tr.model.gone });
+  assert.ok(ui.text().includes(tr.model.gone));
+  assert.equal(chip(ui).name(), tr.model.automatic);
+
+  ui.fake.chosen = "b";
+  ui.sends[0].reject({ code: "model_gone", message: "x" });
+  await settle();
+  assert.ok(ui.text().includes(tr.connection.messages.model_gone));
+  assert.equal(chip(ui).name(), "b");
+  assert.equal(ui.sends.length, 1);
+});
+
+test("another provider's model is shown and cannot be changed here", async () => {
+  const ui = await setup({
+    openMode: { available: true, locked: false, provider: true },
+    provider: { model: "model-bir" },
+  });
+  assert.equal(chip(ui).name(), "model-bir");
+  assert.equal(ui.all("select").length, 0);
+  assert.equal(ui.called("modelChoice").length, 0);
 });

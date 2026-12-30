@@ -1,6 +1,6 @@
 /** The chat on the main screen: folder, conversation, question field, approvals and undo. */
 import { createApprovals } from "../approval/approval.ts";
-import type { ChatBridge, ChatMessage, SavedTurn } from "../bridge.ts";
+import type { Bridge, ChatBridge, ChatMessage, SavedTurn, Status } from "../bridge.ts";
 import type { ScreenIndicator } from "../components/screen-indicator.ts";
 import { button } from "../components/button.ts";
 import { connectionError } from "../components/connection-error.ts";
@@ -10,7 +10,8 @@ import { notice } from "../components/notice.ts";
 import { tr } from "../i18n/tr.ts";
 import { createFolderBar } from "./folder.ts";
 import { spell } from "./hidden.ts";
-import { createKeepPanel } from "./keep.ts";
+import { createHistory } from "./history.ts";
+import { createModelChip } from "./model.ts";
 import { createTurn, type Turn } from "./turn.ts";
 
 /** How far from the end still counts as being at the end. */
@@ -20,8 +21,10 @@ const ANNOUNCE_CHARS = 1500;
 
 export type Chat = {
   element: HTMLElement;
-  /** Goes in the sidebar: starting over, then the working folder. */
+  /** Goes in the sidebar: starting over, the working folder, then the saved conversations. */
   sidebar: HTMLElement[];
+  /** Reads the saved conversations and the model again, for example after a visit to the settings. */
+  refresh(): Promise<void>;
   /** Empties the page: the core has ended the conversation. */
   reset(): void;
 };
@@ -31,7 +34,7 @@ type Run = { turn: Turn; question: HTMLElement; text: string; stopped: boolean; 
 export function createChat(
   doc: Document,
   options: {
-    bridge: ChatBridge;
+    bridge: Bridge & ChatBridge;
     /** After every answer, for example to update the quota. */
     onAnswered: () => void;
     onChangeKey: () => void;
@@ -40,6 +43,11 @@ export function createChat(
     enterProxy?: () => Promise<boolean>;
     /** Told when a screen tool starts and ends. */
     screen?: ScreenIndicator;
+    /** Gets what the core said when the saved conversations were read. */
+    onStatus?: (status: Status) => void;
+    /** A saved conversation is on the screen now. */
+    onOpened?: () => void;
+    now?: () => number;
     frame?: (run: () => void) => void;
   },
 ): Chat {
@@ -48,7 +56,9 @@ export function createChat(
   let current: Run | null = null; // the answer being written
   let latest: Run | null = null; // the only run whose messages still count
   let follow = true;
-  let holding = false; // a saved conversation is being opened
+  let talked = false; // there is a conversation on the page
+  let holding = false; // a saved conversation is being opened or deleted
+  let epoch = 0; // counts the conversations that ended on this page
   let peek = 0;
   let shownFolder: string | null = null;
 
@@ -165,7 +175,7 @@ export function createChat(
     changed: () => {
       // Another folder is another conversation in the core.
       const folder = folderBar.folder?.display ?? null;
-      if (shownFolder !== null && folder !== shownFolder && latest) {
+      if (shownFolder !== null && folder !== shownFolder && talked) {
         clear();
         say(tr.chat.newChatStarted);
       }
@@ -174,6 +184,9 @@ export function createChat(
       void peekUndo();
     },
   });
+
+  const model = createModelChip(doc, { bridge, busy: () => current !== null, note: say, failed });
+  void model.refresh();
 
   function enable() {
     if (folderBar?.folder) sendButton.removeAttribute("aria-disabled");
@@ -220,6 +233,8 @@ export function createChat(
       ended: false,
     };
     current = latest = run;
+    talked = true;
+    reminder.replaceChildren();
     begun();
     problems.replaceChildren();
     log.appendChild(run.question);
@@ -268,6 +283,10 @@ export function createChat(
       case "notice":
         run.turn.note(message.text);
         break;
+      case "modelReset":
+        run.turn.note(message.text);
+        void model.refresh();
+        break;
       default:
         return;
     }
@@ -305,6 +324,7 @@ export function createChat(
     // A heading with nothing under it says nothing.
     if (run.turn.empty) run.turn.element.remove();
     announcer.textContent = "";
+    if ((error as { code?: unknown } | null)?.code === "model_gone") void model.refresh();
     // The text goes back into the field, unless something new was typed.
     if (!field.value) fill(run.text);
     problems.replaceChildren(
@@ -363,13 +383,16 @@ export function createChat(
     log.replaceChildren(greeting);
     empty(true);
     problems.replaceChildren();
+    reminder.replaceChildren();
     latest = null;
-    keep.reset();
+    talked = false;
+    epoch++;
   }
 
   const newChat = button(doc, tr.chat.newChat, async () => {
     if (current || holding) return say(tr.chat.busy);
     holding = true;
+    reminder.replaceChildren();
     try {
       await bridge.chatNew();
       clear();
@@ -380,7 +403,7 @@ export function createChat(
     } finally {
       holding = false;
     }
-    await peekUndo();
+    await Promise.all([peekUndo(), history.refresh()]);
   });
 
   // Undo.
@@ -417,35 +440,53 @@ export function createChat(
 
   function afterRun() {
     options.onAnswered();
+    void history.refresh();
     if (!current) void peekUndo();
   }
 
-  const keep = createKeepPanel(doc, {
-    bridge,
-    busy: () => current !== null,
-    hold: (on) => (holding = on),
-    hasTurns: () => latest !== null,
-    restore: (turns: SavedTurn[]) => {
-      begun();
-      log.replaceChildren();
-      problems.replaceChildren();
-      latest = null;
-      for (const turn of turns) {
-        if (turn.role === "user") {
-          log.appendChild(userTurn(turn.text));
-        } else {
-          const answer = createTurn(doc, { frame, openLink });
-          answer.text(turn.text);
-          answer.end(false);
-          log.appendChild(answer.element);
-        }
+  /** What the user should keep in mind about an opened conversation. */
+  const reminder = el(doc, "div", { role: "status" });
+  function restore(turns: SavedTurn[], reminders: string[]) {
+    begun();
+    log.replaceChildren();
+    problems.replaceChildren();
+    reminder.replaceChildren(...reminders.map((text) => notice(doc, text, "warning")));
+    latest = null;
+    talked = true;
+    for (const turn of turns) {
+      if (turn.role === "user") {
+        log.appendChild(userTurn(turn.text));
+      } else {
+        const answer = createTurn(doc, { frame, openLink });
+        answer.text(turn.text);
+        answer.end(false);
+        log.appendChild(answer.element);
       }
-      follow = true;
-      stick();
+    }
+    follow = true;
+    stick();
+    field.focus();
+    void peekUndo();
+  }
+
+  const history = createHistory(doc, {
+    bridge,
+    busy: () => current !== null || holding,
+    hold: (on) => (holding = on),
+    hasTurns: () => talked,
+    epoch: () => epoch,
+    restore,
+    cleared: () => {
+      clear();
+      void peekUndo();
     },
     note: say,
     failed,
+    onStatus: options.onStatus,
+    onOpened: options.onOpened,
+    now: options.now,
   });
+  void history.refresh();
 
   /** Before the first question the field sits in the middle, under the greeting. */
   function empty(on: boolean) {
@@ -467,6 +508,7 @@ export function createChat(
     "section",
     { id: "chat", "aria-label": tr.start.chat },
     log,
+    reminder,
     problems,
     undoLine,
     note,
@@ -476,10 +518,17 @@ export function createChat(
       { class: "composer" },
       el(doc, "label", { for: id, class: "icon-label" }, tr.chat.label),
       field,
-      el(doc, "div", { class: "composer-row" }, folderBar.chip, hint, sendButton, stopButton),
+      el(
+        doc,
+        "div",
+        { class: "composer-row" },
+        el(doc, "div", { class: "chips" }, folderBar.chip, model.element),
+        hint,
+        sendButton,
+        stopButton,
+      ),
     ),
     examples,
-    keep.element,
     announcer,
   );
   empty(true);
@@ -487,6 +536,9 @@ export function createChat(
     clear();
     say(tr.chat.newChatStarted);
     void peekUndo();
+    void history.refresh();
+    void model.refresh();
   };
-  return { element, sidebar: [newChat, folderBar.element], reset };
+  const refresh = async () => void (await Promise.all([history.refresh(), model.refresh()]));
+  return { element, sidebar: [newChat, folderBar.element, history.element], refresh, reset };
 }

@@ -37,8 +37,8 @@ export function startApp(doc: Document, root: HTMLElement, bridge: Bridge & Chat
   let home: Node[] | null = null;
   // The settings can change what the status says.
   let current: Status;
-  let resetChat: (() => void) | null = null;
-  mode.onSide = () => resetChat?.();
+  let chat: { reset: () => void; refresh: () => void } | null = null;
+  mode.onSide = () => chat?.reset();
   const main = (status: Status) => {
     current = status;
     const showMain = () => frame(home!);
@@ -46,7 +46,8 @@ export function startApp(doc: Document, root: HTMLElement, bridge: Bridge & Chat
       bridge,
       status,
       modeSlot: mode.slot,
-      register: (reset) => (resetChat = reset),
+      register: (made) => (chat = made),
+      onStatus: (next) => (current = next),
       screen,
       onSettings: () =>
         openSettings(doc, {
@@ -58,6 +59,7 @@ export function startApp(doc: Document, root: HTMLElement, bridge: Bridge & Chat
           onBack: (left) => {
             current = left;
             showMain();
+            chat?.refresh();
           },
           onChangeKey: () => wizard(current).go("paste"),
           onSignedOut: () => {
@@ -67,7 +69,7 @@ export function startApp(doc: Document, root: HTMLElement, bridge: Bridge & Chat
             void boot();
           },
         }),
-      onAbout: () => show(aboutScreen(doc, { onBack: showMain })),
+      onAbout: () => show(aboutScreen(doc, { bridge, onBack: showMain })),
       onChangeKey: () => wizard(current).go("paste"),
       onReadTerms: () => wizard(current).go("terms"),
     });

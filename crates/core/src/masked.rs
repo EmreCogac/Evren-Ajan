@@ -10,7 +10,9 @@
 //!
 //! The user's own list ([`MaskedModel::hide`]) belongs to the program run, not
 //! to one conversation: [`MaskedModel::reset`] keeps it, so a new chat does not
-//! silently send the names again. It is never saved. Every request masks the
+//! silently send the names again. The list itself is never saved; only the chat
+//! history keeps the names inside an encrypted conversation, to hide them again
+//! when it is opened. Every request masks the
 //! whole history again, so a new entry also hides earlier messages from then on
 //! (what was already sent cannot be taken back), and a removed one is sent
 //! readable again, earlier messages included. Either change alters the bytes
@@ -54,7 +56,7 @@ pub enum HideStatus {
 }
 
 /// The user's own words to hide. Clones share one list, so it can outlive a
-/// model and be filled before there is one. It is never saved.
+/// model and be filled before there is one.
 #[derive(Clone, Default)]
 pub struct HiddenWords(Arc<Mutex<HideList>>);
 
@@ -70,6 +72,25 @@ impl HiddenWords {
 
     pub fn clear(&self) {
         lock(&self.0).clear();
+    }
+
+    /// Adds every entry, or none if one does not fit.
+    pub(crate) fn add_all(&self, entries: &[String]) -> Result<(), HideError> {
+        let mut list = lock(&self.0);
+        let mut added = Vec::new();
+        for entry in entries {
+            match list.add(entry) {
+                Ok(result) if result.new => added.push(entry),
+                Ok(_) => {}
+                Err(error) => {
+                    for entry in added {
+                        list.remove(entry);
+                    }
+                    return Err(error);
+                }
+            }
+        }
+        Ok(())
     }
 
     /// The list, only for showing it to the user.
