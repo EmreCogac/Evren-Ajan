@@ -558,7 +558,6 @@ const GRADE_CELLS: &[(&str, &str)] = &[
     ("B3", "Deneme Çağlar"),
     ("E3", "85.00"),
     ("F3", "14.09.2026"),
-    ("G3", "95%"),
     ("H3", "Geçti"),
     // C4 and C6 changed, so these results must be new ones.
     ("C4", "95"),
@@ -660,6 +659,7 @@ fn a_changed_xlsx_shows_what_was_meant() {
     sheets.expect(
         RENAMED,
         &[
+            ("G3", "95%"),
             ("A3", "001"),
             ("A7", "005"),
             ("I3", "85.00"),
@@ -678,7 +678,7 @@ fn a_changed_xlsx_shows_what_was_meant() {
         SUMMARY,
         &[
             ("A1", TURKISH),
-            ("A2", "77.5"),
+            ("A2", "77.50"),
             ("A3", "00123"),
             ("A4", "TRUE"),
             ("A5", "31.12.2026"),
@@ -763,6 +763,8 @@ fn a_changed_ods_shows_what_was_meant() {
     sheets.expect(
         RENAMED,
         &[
+            // The fixture puts the sign first, as Turkish does.
+            ("G3", "%95"),
             ("I3", "85"),
             ("I4", "82.5"),
             ("I5", "55"),
@@ -779,7 +781,7 @@ fn a_changed_ods_shows_what_was_meant() {
         SUMMARY,
         &[
             ("A1", TURKISH),
-            ("A2", "77.5"),
+            ("A2", "77.50"),
             ("A3", "00123"),
             ("A4", "TRUE"),
             ("A5", "31.12.2026"),
@@ -907,7 +909,8 @@ fn a_new_workbook_shows_what_was_meant() {
                 ("A5", "  iki\nsatır \"tırnak\", virgül"),
             ],
         );
-        shown.expect(OTHER, &[("A1", "Başlık İğ"), ("A2", "60")]);
+        // A reference takes over the number format of the cell it points at.
+        shown.expect(OTHER, &[("A1", "Başlık İğ"), ("A2", "60.00")]);
 
         let document = office.xml(&bytes, input, "fods");
         assert!(cell_is_bold(&document, MAIN, 0, 0), "header of {MAIN}");
@@ -951,6 +954,12 @@ fn headings(document: &Element) -> Vec<(String, String)> {
             )
         })
         .collect()
+}
+
+/// The paragraphs only: the file is indented between elements.
+fn cell_text(cell: &Element) -> String {
+    let paragraphs: Vec<String> = cell.all("text:p").into_iter().map(Element::text).collect();
+    paragraphs.join("\n")
 }
 
 fn tables(document: &Element) -> Vec<Vec<Vec<String>>> {
