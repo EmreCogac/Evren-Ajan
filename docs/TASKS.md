@@ -799,7 +799,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Not: **Ö10 yanıtlanmadan başlanmaz:** GitHub'a istek, Güvenli Mod ilkesiyle çelişiyor.
   - Bitti sayılır: İmzasız veya eski sürüm reddediliyor; kullanıcı onayı olmadan kurulmuyor; yönetici kapatabiliyor; testli.
 
-- [~] **T6.13** — Belge ayrıştırıcılarını ayrı süreçte çalıştırma — Ajan: claude-code/sonnet-5.6 · 2026-12-30
+- [x] **T6.13** — Belge ayrıştırıcılarını ayrı süreçte çalıştırma — Ajan: claude-code/sonnet-5.6 · 2026-12-30 · cd1316e
   - Yer: `crates/mcp-office/`, `crates/core/src/mcp.rs`
   - Bağımlı: T2.20, T3.19
   - Not: T2.12 ve T2.17'de bulundu; takılan ya da belleği tüketen bir ayrıştırıcı bugün aynı süreçte kalıyor.
