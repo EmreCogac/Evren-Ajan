@@ -14,6 +14,7 @@ use evren_policy::http::{HttpError, open::ProviderAddress};
 use serde_json::Value;
 use zeroize::Zeroizing;
 
+pub mod anthropic;
 #[cfg(any(test, feature = "test-util"))]
 pub mod mock;
 mod net;
