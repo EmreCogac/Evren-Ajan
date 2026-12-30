@@ -28,6 +28,7 @@ use evren_policy::{
     approval::Approver,
     audit::{AuditError, AuditLog, Outcome},
     config::{AdminPolicyError, PolicyConfig, SwitchState},
+    screen::ScreenControl,
     settings::{SettingsError, UserSettings},
 };
 use thiserror::Error;
@@ -51,6 +52,7 @@ use crate::{
         self, FileContext,
         ocr::OcrTool,
         read::{ListFiles, ReadFile},
+        screen::{self, ScreenRead},
         write::{EditFile, WriteContext, WriteFile},
     },
 };
@@ -190,6 +192,8 @@ pub struct AgentSession<A> {
     memory: Option<Arc<MemoryStore>>,
     /// Whether this conversation has the memory tools.
     memory_in_use: bool,
+    /// Whether this conversation has `screen_read`.
+    screen_in_use: bool,
     saving: Option<Saving>,
     notices: Vec<String>,
 }
@@ -215,6 +219,7 @@ pub fn tool_title(tool: &str) -> &str {
         "word_create" => "Word belgesi oluşturma",
         "word_edit" => "Word belgesi düzenleme",
         "pdf_read" => "PDF okuma",
+        "screen_read" => "Pencere okuma",
         "read_memory" => "Hafıza okuma",
         "search_memory" => "Hafızada arama",
         "save_memory" => "Hafızaya kaydetme",
@@ -322,6 +327,7 @@ impl<A: Approver + Sync> AgentSession<A> {
             skills,
             memory: None,
             memory_in_use: false,
+            screen_in_use: false,
             saving: None,
             notices: Vec::new(),
         };
@@ -344,10 +350,19 @@ impl<A: Approver + Sync> AgentSession<A> {
         } else {
             None
         };
+        // `None` when the switch is off or this system cannot read windows.
+        let screen = ScreenRead::system(
+            ScreenControl::new(self.policy.clone(), self.data_dir.clone()),
+            Arc::clone(&self.audit),
+        );
+        self.screen_in_use = screen.is_some();
         // The other tools are set up once, so their definitions never change.
         let audit = Arc::clone(&self.audit);
         self.agent.change_tools(|registry| {
-            registry.retain(|name| !name.ends_with(MEMORY_TOOL_SUFFIX));
+            registry.retain(|name| !name.ends_with(MEMORY_TOOL_SUFFIX) && name != screen::NAME);
+            if let Some(screen) = screen {
+                registry.register(Box::new(screen))?;
+            }
             match &memory {
                 Some(store) => tools::memory::register(registry, Arc::clone(store), audit),
                 None => Ok(()),
@@ -429,8 +444,16 @@ impl<A: Approver + Sync> AgentSession<A> {
         if !self.memory().enabled {
             self.drop_memory();
         }
+        let screen_wanted =
+            evren_screen::AVAILABLE && self.policy.screen(self.settings.screen).enabled;
+        if !screen_wanted && self.screen_in_use {
+            self.agent
+                .change_tools(|registry| registry.retain(|name| name != screen::NAME));
+            self.screen_in_use = false;
+        }
         let differs = self.masking_active() != self.masking().enabled
-            || self.memory_active() != self.memory().enabled;
+            || self.memory_active() != self.memory().enabled
+            || self.screen_in_use != screen_wanted;
         if differs && self.agent.history().is_empty() {
             self.begin(Vec::new()).await?;
         }

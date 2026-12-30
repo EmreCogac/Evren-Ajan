@@ -372,6 +372,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "cap"
+version = "0.1.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6f125eb85b84a24c36b02ed1d22c9dd8632f53b3cde6e4d23512f94021030003"
+
+[[package]]
 name = "cap-fs-ext"
 version = "4.0.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1155,6 +1161,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "evren-child"
+version = "0.1.0"
+dependencies = [
+ "cap",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "evren-cli"
 version = "0.1.0"
 dependencies = [
@@ -1163,7 +1177,6 @@ dependencies = [
  "evren-core",
  "evren-mcp-office",
  "evren-policy",
- "evren-screen",
  "rpassword",
  "serde_json",
  "tokio",
@@ -1200,6 +1213,7 @@ dependencies = [
  "cap-std",
  "chacha20poly1305",
  "encoding_rs",
+ "evren-child",
  "evren-client",
  "evren-masking",
  "evren-mcp-office",
@@ -1262,6 +1276,7 @@ dependencies = [
 name = "evren-screen"
 version = "0.1.0"
 dependencies = [
+ "evren-child",
  "evren-policy",
  "serde",
  "serde_json",
