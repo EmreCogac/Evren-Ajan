@@ -187,6 +187,8 @@ export const tr = {
     leave: "Güvenli Mod'a dön",
     noProvider:
       "Henüz bir sağlayıcı eklenmedi. Sağlayıcı ekleyene kadar hiçbir şey değişmez: yazdıkların yalnızca EVREN'e gider.",
+    afterwards:
+      "Sağlayıcı eklemedikçe yazdıkların yine yalnızca EVREN'e gider. Kayıtlı bir sağlayıcın varsa yeni konuşmalar ona gider.",
     title: "Açık Mod'a geçmeden önce bunları oku",
     body: [
       "Açık Mod'da yazdıkların ve dosyalarından okunan bölümler, seçtiğin sağlayıcıya gider; EVREN'e gitmez.",
@@ -203,6 +205,42 @@ export const tr = {
     badge: "Açık Mod",
     badgeLine: "Veriler seçtiğin sağlayıcıya gider; EVREN'e gitmez.",
     returned: "Güvenli Mod'a döndün. Bundan sonra veriler yalnızca EVREN'e gider.",
+  },
+
+  provider: {
+    title: "Sağlayıcın",
+    current: (host: string, model: string) => `Kayıtlı sağlayıcı: ${host} · model: ${model}`,
+    unused: "Güvenli Modda bu sağlayıcı kullanılmaz.",
+    intro: "Tek bir sağlayıcı ekleyebilirsin. Adresi ve anahtarı sağlayıcından alırsın.",
+    kind: "Sağlayıcının konuşma biçimi (hangisi olduğunu sağlayıcından öğren)",
+    kinds: {
+      openai: "Sohbet tamamlama biçimi (chat/completions)",
+      anthropic: "Mesaj biçimi (messages)",
+    },
+    address: "Sunucu adresi",
+    addressHint: "https ile başlayan adresin tamamı; sürüm bölümü de içinde olsun (çoğunlukla /v1).",
+    key: "Sağlayıcı anahtarı",
+    keyHint: "Yalnızca bu bilgisayarın güvenli kasasında saklanır ve yalnızca yazdığın adrese gönderilir.",
+    keyKept: "Boş bırakırsan bu adres için kayıtlı anahtar kullanılır.",
+    model: "Model adı",
+    modelHint: "Bağlantıyı sınayınca çıkan listeden seç ya da adını elle yaz.",
+    found: "Sağlayıcıdaki modeller",
+    pick: "Bir model seç",
+    test: "Bağlantıyı sına",
+    testing: "Sınanıyor…",
+    tested: (count: number) => `Bağlantı kuruldu. ${count} model bulundu. Sınama sırasında yazdıkların gönderilmedi.`,
+    save: "Sağlayıcıyı kaydet",
+    saved: "Sağlayıcı kaydedildi. Yeni konuşman ona gidecek.",
+    confirmTitle: "Bu sunucuya bağlanılsın mı?",
+    confirmBody: "Anahtarın gönderilecek; kaydedersen yazdıkların ve dosyalarından okunan bölümler de buraya gidecek:",
+    lookalike:
+      "Dikkat: bu adda başka harflere benzeyen özel harfler var. Sahte bir adres olabilir; adı harf harf kontrol et.",
+    confirm: "Evet, doğru sunucu",
+    empty: "Bu alanı boş bırakma.",
+    remove: "Sağlayıcıyı sil",
+    removeTitle: "Sağlayıcı silinsin mi?",
+    removeBody: "Adres, model ve kayıtlı anahtar bu bilgisayardan silinir.",
+    removed: "Sağlayıcı silindi.",
   },
 
   switches: {

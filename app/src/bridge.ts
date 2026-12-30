@@ -24,6 +24,24 @@ export type OpenModeStatus = {
   /** Another provider is set up; until then everything goes to EVREN. */
   provider: boolean;
 };
+export type ProviderKind = "openai" | "anthropic";
+/** What the core tells of the saved provider; never its key. */
+export type ProviderInfo = {
+  kind: ProviderKind;
+  address: string;
+  host: string;
+  lookalike: boolean;
+  model: string;
+  hasKey: boolean;
+};
+/** What the user typed. An empty key means the one saved for this address. */
+export type ProviderForm = {
+  kind: ProviderKind;
+  address: string;
+  key: string;
+  /** The server name the user confirmed. */
+  host: string;
+};
 export type Terms = { accepted: boolean; version: number; text: string | null };
 export type Quota = { remainingTokens: number | null };
 export type AppInfo = { version: string };
@@ -69,6 +87,13 @@ export type Bridge = {
   openModeOn(version: number): Promise<void>;
   /** Resolves with something the user still has to be told, if anything. */
   openModeOff(): Promise<string | null>;
+  /** `null` while no provider is saved. */
+  providerGet(): Promise<ProviderInfo | null>;
+  providerPreview(address: string): Promise<{ host: string; lookalike: boolean }>;
+  /** Resolves with the provider's model names. Sends nothing the user wrote. */
+  providerTest(form: ProviderForm): Promise<string[]>;
+  providerSave(form: ProviderForm, model: string): Promise<void>;
+  providerDelete(): Promise<void>;
   portalOpen(): Promise<void>;
   /** Both read the clipboard inside the core; the key never comes to the page. */
   clipboardKeyFind(): Promise<{ found: boolean }>;
@@ -104,6 +129,11 @@ export const tauriBridge: Bridge = {
   settingsSet: (changes) => invoke("settings_set", changes),
   openModeOn: (version) => invoke("open_mode_on", { version }),
   openModeOff: () => invoke("open_mode_off"),
+  providerGet: () => invoke("provider_get"),
+  providerPreview: (address) => invoke("provider_preview", { address }),
+  providerTest: (form) => invoke("provider_test", { ...form }),
+  providerSave: (form, model) => invoke("provider_save", { ...form, model }),
+  providerDelete: () => invoke("provider_delete"),
   portalOpen: () => invoke("portal_open"),
   clipboardKeyFind: () => invoke("clipboard_key_find"),
   clipboardKeySave: () => invoke("clipboard_key_save"),

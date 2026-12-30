@@ -33,12 +33,18 @@ export type ModeControl = {
   leave(): Promise<void>;
   /** The open screen that depends on the mode. */
   onChange: (() => void) | null;
+  /** Who answers has changed: the conversation on the page is over. */
+  onSide: (() => void) | null;
+  /** The saved provider was replaced. */
+  providerChanged(): void;
 };
 
 /** The one place that knows which mode is shown, so the two badges never both are. */
 export function createModeControl(doc: Document, bridge: Bridge): ModeControl {
   let mode: Status["mode"] = "secure";
   let provider = false;
+  /** Whether another provider answers. */
+  let elsewhere = false;
   const info = el(doc, "div", { role: "status" });
   const way = el(doc, "div");
   const note = el(doc, "p", { class: "hint", role: "status", tabindex: "-1" });
@@ -62,12 +68,20 @@ export function createModeControl(doc: Document, bridge: Bridge): ModeControl {
     way.replaceChildren(...(open ? [back] : []));
     const secure = modeBadge(doc, mode);
     slot.replaceChildren(...(secure ? [secure] : []));
+    if (elsewhere !== (open && provider)) {
+      elsewhere = !elsewhere;
+      control.onSide?.();
+    }
   };
 
   const control: ModeControl = {
     banner,
     slot,
     onChange: null,
+    onSide: null,
+    providerChanged() {
+      if (elsewhere) control.onSide?.();
+    },
     current: () => mode,
     show(status) {
       if (status.mode !== mode) note.textContent = "";
@@ -76,6 +90,11 @@ export function createModeControl(doc: Document, bridge: Bridge): ModeControl {
     },
     async enter() {
       await bridge.openModeOn(tr.openMode.version);
+      // A provider saved earlier answers again.
+      provider = await bridge.status().then(
+        (status) => status.openMode.provider,
+        () => false,
+      );
       note.textContent = "";
       paint("open");
       control.onChange?.();
@@ -84,6 +103,7 @@ export function createModeControl(doc: Document, bridge: Bridge): ModeControl {
       note.textContent = "";
       try {
         const warning = await bridge.openModeOff();
+        provider = false;
         paint("secure");
         control.onChange?.();
         note.textContent = warning ?? tr.openMode.returned;
