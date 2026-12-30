@@ -158,10 +158,10 @@ Bu dosya projenin faz faz yol haritasıdır. Her faz bitmeden bir sonrakine geç
 
 **Amaç:** Dosyası olmayan kurum programlarında, kullanıcının gözü önünde ve onayıyla yardım etmek.
 
-- [ ] Ekran görüntüsü göndermeden, erişilebilirlik bilgisini maskeli metin olarak okuma (önce Windows)
-- [ ] Varsayılan kapalı; yalnızca seçilen uygulama; e-Devlet, banka ve şifre alanları yasak; yönetici kilidi
-- [ ] Her tıklama ve yazma onaylı; fare hareketi veya Esc durdurur
-- [ ] Açıkken sürekli görünen gösterge
+- [x] Ekran görüntüsü göndermeden, erişilebilirlik bilgisini maskeli metin olarak okuma (önce Windows)
+- [x] Varsayılan kapalı; yalnızca seçilen uygulama; e-Devlet, banka ve şifre alanları yasak; yönetici kilidi
+- [x] Her tıklama ve yazma onaylı; fare hareketi veya Esc durdurur
+- [x] Açıkken sürekli görünen gösterge
 - [x] Pardus için araştırma
 
 **Bitti sayılır:** Dosyası olmayan örnek bir programda onaylı bir iş uçtan uca yapılıyor; modele hiçbir ekran görüntüsü gitmiyor.

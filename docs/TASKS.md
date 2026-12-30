@@ -823,7 +823,7 @@ Kullanıcı isteği (2026-12-25). Ekran görüntüsü modele **gönderilmez**; y
   - Bağımlı: T7.1
   - Bitti sayılır: X11 ve Wayland'da neyin mümkün olduğu denenerek yazılmış; önerilen yol ve riskler belli; kod `main`'e girmemiş.
 
-- [~] **T7.6** — Arayüzde ekran yardımcısı göstergesi ve durdurma — Ajan: claude-code/sonnet-5.6 · 2026-12-30
+- [x] **T7.6** — Arayüzde ekran yardımcısı göstergesi ve durdurma — Ajan: claude-code/sonnet-5.6 · 2026-12-30 · c99a77a
   - Yer: `app/src/`
   - Bağımlı: T3.15, T7.4
   - Bitti sayılır: Açıkken hangi uygulamada çalıştığı hep görünüyor; tek tıkla ve kısayolla duruyor; ilk açılışta ne okunduğu ve neyin maskelenemediği (ad, sağlık bilgisi) anlatılıyor; testli.
