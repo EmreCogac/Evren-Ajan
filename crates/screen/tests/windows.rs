@@ -111,6 +111,12 @@ $timer.Start()
         assert!(Instant::now() < deadline, "the test window did not appear");
         thread::sleep(Duration::from_millis(200));
     };
+    // The helper refuses elevated windows, so this cannot run as administrator,
+    // which is why CI does not run it.
+    assert!(
+        window.elevation == evren_policy::screen::Elevation::Normal,
+        "run this test without administrator rights"
+    );
     thread::sleep(Duration::from_secs(1));
 
     let reader = ChildReader::system();
