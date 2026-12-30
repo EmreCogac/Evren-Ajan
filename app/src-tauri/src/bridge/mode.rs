@@ -23,7 +23,7 @@ pub(super) struct ModeSwitch {
     /// The user went back: holds even if that could not be saved.
     left: AtomicBool,
     /// One change at a time, so a slow "on" cannot undo a later "off".
-    changing: tokio::sync::Mutex<()>,
+    pub(super) changing: tokio::sync::Mutex<()>,
 }
 
 #[derive(Debug, Serialize)]
@@ -36,11 +36,15 @@ pub struct OpenModeStatus {
     pub provider: bool,
 }
 
-fn available() -> Result<(), CommandError> {
+pub(super) fn no_open_mode() -> CommandError {
+    CommandError::new("refused", "Bu sürümde Açık Mod yoktur.")
+}
+
+pub(super) fn available() -> Result<(), CommandError> {
     if cfg!(feature = "open-providers") {
         Ok(())
     } else {
-        Err(CommandError::new("refused", "Bu sürümde Açık Mod yoktur."))
+        Err(no_open_mode())
     }
 }
 
@@ -86,7 +90,8 @@ impl Bridge {
                 "Uyarı metni değişmiş. Programı kapatıp açtıktan sonra yeni metni oku.",
             ));
         }
-        let _slot = self.quiet().await?;
+        #[cfg_attr(not(feature = "open-providers"), allow(unused_mut, unused_variables))]
+        let mut slot = self.quiet().await?;
         let audit = self.change_audit().await?;
         let data_dir = self.data_dir.clone().ok_or_else(CommandError::unexpected)?;
         let saved = blocking(move || {
@@ -108,6 +113,12 @@ impl Bridge {
         .await??;
         *lock(&self.choices) = saved;
         self.mode.left.store(false, Ordering::SeqCst);
+        // With a provider set up the next message goes there, so the EVREN
+        // conversation ends here.
+        #[cfg(feature = "open-providers")]
+        if !matches!(self.chosen_provider().await, Ok(None)) {
+            slot.end();
+        }
         Ok(())
     }
 

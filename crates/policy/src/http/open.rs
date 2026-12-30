@@ -3,9 +3,20 @@
 //!
 //! The EVREN client and its allowlist are not touched by anything here.
 
-use std::fmt;
+use std::{
+    fmt,
+    future::Future,
+    io,
+    net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr},
+    pin::Pin,
+    sync::Arc,
+};
 
-use reqwest::{Client, Url, redirect};
+use reqwest::{
+    Client, Url,
+    dns::{Addrs, Name, Resolve, Resolving},
+    redirect,
+};
 
 use super::{
     HeaderMap, HttpError, HttpResponse, Method, add_stored_credentials, client_builder, dispatch,
@@ -55,6 +66,27 @@ impl ProviderAddress {
         }
     }
 
+    /// The whole address, without a trailing slash.
+    pub fn as_str(&self) -> &str {
+        self.base.as_str().trim_end_matches('/')
+    }
+
+    /// The host name the user has to recognise, with a port that was typed. A
+    /// name with letters outside ASCII is shown in its `xn--` form.
+    pub fn host(&self) -> String {
+        let name = self.base.host_str().unwrap_or_default();
+        match self.base.port() {
+            Some(port) => format!("{name}:{port}"),
+            None => name.to_owned(),
+        }
+    }
+
+    /// The name holds letters that may look like other letters.
+    pub fn is_lookalike(&self) -> bool {
+        let name = self.base.host_str().unwrap_or_default();
+        name.split('.').any(|label| label.starts_with("xn--"))
+    }
+
     /// The full address of `path` below this one.
     pub fn join(&self, path: &str) -> String {
         format!(
@@ -80,6 +112,84 @@ impl fmt::Debug for ProviderAddress {
     }
 }
 
+type Found = Pin<Box<dyn Future<Output = io::Result<Vec<SocketAddr>>> + Send>>;
+type Lookup = Arc<dyn Fn(String) -> Found + Send + Sync>;
+
+fn system_lookup() -> Lookup {
+    Arc::new(|name| {
+        Box::pin(async move { Ok(tokio::net::lookup_host((name, 0)).await?.collect()) })
+    })
+}
+
+/// Refuses the provider's name when it leads to this computer or a local
+/// network. The connection is made to the very addresses checked here.
+///
+/// Behind a proxy the proxy looks the provider's name up, so nothing of this
+/// reaches it: only the proxy's own name comes through here, and passes.
+struct PublicOnly {
+    host: String,
+    lookup: Lookup,
+}
+
+impl Resolve for PublicOnly {
+    fn resolve(&self, name: Name) -> Resolving {
+        let guarded = name.as_str().eq_ignore_ascii_case(&self.host);
+        let found = (self.lookup)(name.as_str().to_owned());
+        Box::pin(async move {
+            let found = found.await?;
+            // One local address among them refuses them all.
+            if guarded && !found.iter().all(|address| is_public(address.ip())) {
+                return Err(HttpError::DestinationDenied.into());
+            }
+            Ok(Box::new(found.into_iter()) as Addrs)
+        })
+    }
+}
+
+fn is_public(address: IpAddr) -> bool {
+    match address {
+        IpAddr::V4(address) => is_public_v4(address),
+        IpAddr::V6(address) => is_public_v6(address),
+    }
+}
+
+fn is_public_v4(address: Ipv4Addr) -> bool {
+    let [a, b, c, _] = address.octets();
+    !(a == 0
+        || a >= 224
+        || address.is_private()
+        || address.is_loopback()
+        || address.is_link_local()
+        || address.is_documentation()
+        // Shared by carriers, protocol assignments, old relays, benchmarks.
+        || (a == 100 && (64..128).contains(&b))
+        || (a == 192 && b == 0 && c == 0)
+        || (a == 192 && b == 88 && c == 99)
+        || (a == 198 && (18..20).contains(&b)))
+}
+
+fn is_public_v6(address: Ipv6Addr) -> bool {
+    let segments = address.segments();
+    let embedded = |high: u16, low: u16| {
+        let ([a, b], [c, d]) = (high.to_be_bytes(), low.to_be_bytes());
+        is_public_v4(Ipv4Addr::new(a, b, c, d))
+    };
+    match segments {
+        // An IPv4 address in IPv6 form, also as an IPv6-only network maps it.
+        [0, 0, 0, 0, 0, 0xffff, high, low] | [0x64, 0xff9b, 0, 0, 0, 0, high, low] => {
+            embedded(high, low)
+        }
+        // Only global unicast, without the ranges for protocols, tunnels and
+        // documentation.
+        [first, second, ..] => {
+            (first & 0xe000) == 0x2000
+                && !(first == 0x2001 && (second < 0x0200 || second == 0x0db8))
+                && first != 0x2002
+                && !(first == 0x3fff && second < 0x1000)
+        }
+    }
+}
+
 /// A client that can reach one [`ProviderAddress`] and nothing else. It
 /// follows no redirect and applies the machine's proxy and certificate
 /// settings as the EVREN client does.
@@ -102,7 +212,20 @@ impl OpenHttpClient {
     }
 
     fn from_network(network: &NetworkConfig, address: ProviderAddress) -> Result<Self, HttpError> {
+        Self::with_lookup(network, address, system_lookup())
+    }
+
+    fn with_lookup(
+        network: &NetworkConfig,
+        address: ProviderAddress,
+        lookup: Lookup,
+    ) -> Result<Self, HttpError> {
+        let resolver = PublicOnly {
+            host: address.base.host_str().unwrap_or_default().to_owned(),
+            lookup,
+        };
         let client = client_builder(network)?
+            .dns_resolver(Arc::new(resolver))
             .redirect(no_redirects())
             .build()
             .map_err(|_| HttpError::ClientSetup)?;
@@ -204,6 +327,113 @@ mod tests {
     async fn untouched(listener: &TcpListener) {
         let contacted = tokio::time::timeout(Duration::from_millis(200), listener.accept()).await;
         assert!(contacted.is_err(), "something was sent");
+    }
+
+    #[test]
+    fn only_addresses_of_the_internet_are_public() {
+        for address in [
+            "8.8.8.8",
+            "93.184.216.34",
+            "100.128.0.1",
+            "172.32.0.1",
+            "2606:4700::1111",
+            "::ffff:8.8.8.8",
+            "64:ff9b::808:808",
+        ] {
+            assert!(is_public(address.parse().unwrap()), "{address}");
+        }
+        for address in [
+            "0.0.0.0",
+            "127.0.0.1",
+            "127.255.0.9",
+            "10.1.2.3",
+            "172.16.0.1",
+            "172.31.255.255",
+            "192.168.1.1",
+            "169.254.169.254",
+            "100.64.0.1",
+            "192.0.0.8",
+            "192.0.2.1",
+            "192.88.99.1",
+            "198.18.0.1",
+            "203.0.113.7",
+            "224.0.0.1",
+            "255.255.255.255",
+            "::",
+            "::1",
+            "::ffff:127.0.0.1",
+            "::ffff:192.168.0.1",
+            "64:ff9b::a00:1",
+            "64:ff9b:1::1",
+            "fe80::1",
+            "fc00::1",
+            "fd12:3456::1",
+            "ff02::1",
+            "100::1",
+            "2001::1",
+            "2001:db8::1",
+            "2002:a00:1::1",
+            "3fff::1",
+        ] {
+            assert!(!is_public(address.parse().unwrap()), "{address}");
+        }
+    }
+
+    #[test]
+    fn the_host_is_shown_whole_and_look_alikes_are_marked() {
+        let plain = address("https://api.provider.example/v1/");
+        assert_eq!(plain.host(), "api.provider.example");
+        assert_eq!(plain.as_str(), "https://api.provider.example/v1");
+        assert!(!plain.is_lookalike());
+        // A Cyrillic letter in place of the Latin one.
+        let odd = address("https://\u{430}pi.provider.example:8443/v1");
+        assert!(odd.is_lookalike());
+        assert!(odd.host().starts_with("xn--") && odd.host().ends_with(":8443"));
+    }
+
+    #[tokio::test]
+    async fn a_name_that_resolves_to_this_computer_or_a_local_network_is_never_contacted() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let local = listener.local_addr().unwrap();
+        let public: SocketAddr = "8.8.8.8:0".parse().unwrap();
+        for found in [vec![local], vec![public, "10.0.0.5:0".parse().unwrap()]] {
+            let lookup: Lookup = Arc::new(move |name| {
+                assert_eq!(name, "provider.example");
+                let found = found.clone();
+                Box::pin(async move { Ok(found) })
+            });
+            let client = OpenHttpClient::with_lookup(
+                &NetworkConfig::default(),
+                address(&format!("https://provider.example:{}/v1", local.port())),
+                lookup,
+            )
+            .unwrap();
+            assert_eq!(
+                get(&client, &client.address().join("models")).await,
+                Some(HttpError::DestinationDenied)
+            );
+        }
+        untouched(&listener).await;
+    }
+
+    #[tokio::test]
+    async fn the_proxy_may_have_a_local_address() {
+        let resolver = PublicOnly {
+            host: "provider.example".to_owned(),
+            lookup: Arc::new(|_| Box::pin(async { Ok(vec!["10.0.0.1:0".parse().unwrap()]) })),
+        };
+        assert!(
+            resolver
+                .resolve("proxy.example".parse().unwrap())
+                .await
+                .is_ok()
+        );
+        for name in ["provider.example", "Provider.Example"] {
+            assert!(
+                resolver.resolve(name.parse().unwrap()).await.is_err(),
+                "{name}"
+            );
+        }
     }
 
     #[test]

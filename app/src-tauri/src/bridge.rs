@@ -10,6 +10,7 @@ mod host;
 mod links;
 mod memory;
 mod mode;
+mod provider;
 mod proxy;
 mod settings;
 mod skills;
@@ -34,6 +35,7 @@ pub use folder::{Dropped, Folder};
 use host::Host;
 pub use host::Keys;
 pub use memory::Record;
+pub use provider::{ProviderForm, ProviderHost, ProviderInfo};
 pub use proxy::ProxyStatus;
 use serde::Serialize;
 pub use settings::Status;
@@ -389,6 +391,13 @@ impl Bridge {
     }
 
     pub async fn quota(&self) -> Result<QuotaInfo, CommandError> {
+        // The quota is EVREN's and says nothing about another provider.
+        #[cfg(feature = "open-providers")]
+        if matches!(self.chosen_provider().await, Ok(Some(_))) {
+            return Ok(QuotaInfo {
+                remaining_tokens: None,
+            });
+        }
         let quota = self.client().await?.get_quota().await?;
         Ok(QuotaInfo {
             remaining_tokens: quota.remaining_tokens,

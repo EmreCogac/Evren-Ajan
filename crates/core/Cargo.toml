@@ -30,7 +30,11 @@ harness = false
 # Lets another crate's tests run the parser child from their own test program.
 test-util = ["evren-providers?/test-util"]
 # Other model providers ("Açık Mod"). Never in a public build.
-open-providers = ["dep:evren-providers", "evren-policy/open-providers"]
+open-providers = [
+    "dep:evren-providers",
+    "evren-client/open-providers",
+    "evren-policy/open-providers",
+]
 
 [dev-dependencies]
 evren-client = { path = "../evren-client", features = ["test-support"] }

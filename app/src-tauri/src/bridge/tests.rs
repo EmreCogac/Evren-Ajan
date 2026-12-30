@@ -155,12 +155,41 @@ pub(super) struct App {
     pub clipboard_reads: Arc<AtomicU32>,
 }
 
+/// The provider's key item, with the address it belongs to.
+#[cfg(feature = "open-providers")]
+#[derive(Default)]
+pub(super) struct FakeProviderKeys(pub Mutex<Option<(String, String)>>);
+
+#[cfg(feature = "open-providers")]
+impl host::ProviderKeys for FakeProviderKeys {
+    fn load(&self, address: &str) -> Result<Option<Zeroizing<String>>, KeyStoreError> {
+        Ok(lock(&self.0)
+            .as_ref()
+            .filter(|(saved, _)| saved == address)
+            .map(|(_, key)| Zeroizing::new(key.clone())))
+    }
+
+    fn save(&self, address: &str, key: &str) -> Result<(), KeyStoreError> {
+        *lock(&self.0) = Some((address.to_owned(), key.to_owned()));
+        Ok(())
+    }
+
+    fn delete(&self) -> Result<(), KeyStoreError> {
+        *lock(&self.0) = None;
+        Ok(())
+    }
+}
+
 fn host(opened: &Arc<Mutex<Vec<String>>>) -> Host {
     let opened = Arc::clone(opened);
     Host {
         proxy: Arc::new(FakeProxy::default()),
         clipboard: Arc::new(|| None),
         home: None,
+        #[cfg(feature = "open-providers")]
+        provider_keys: Arc::new(FakeProviderKeys::default()),
+        #[cfg(feature = "open-providers")]
+        open_connect: Arc::new(|_, _| Err(evren_policy::http::HttpError::ClientSetup)),
         vault: Arc::new(|| Err(KeyStoreError::Failed)),
         open: Arc::new(move |address| {
             lock(&opened).push(address.to_owned());

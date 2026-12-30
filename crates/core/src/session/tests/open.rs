@@ -120,3 +120,53 @@ async fn leaving_open_mode_ends_only_a_conversation_with_another_provider() {
     assert!(session.apply_mode(open));
     assert!(!session.apply_mode(secure));
 }
+
+#[tokio::test]
+async fn a_provider_gets_no_screen_tool_no_memory_and_nothing_is_saved() {
+    let (folders, server) = (Folders::new(), gateway().await);
+    let data = folders.0.join("data");
+    UserSettings::update(&data, |settings| {
+        settings.memory = Some(true);
+        settings.screen = Some(true);
+    })
+    .unwrap();
+    let policy = PolicyConfig::open_for_tests(false);
+    let mut session = AgentSession::start(folders.config(&server, policy))
+        .await
+        .unwrap();
+    assert!(has_memory_tools(&session));
+    assert_eq!(has_screen_tool(&session), evren_screen::AVAILABLE);
+    session.start_saving().unwrap();
+
+    let model = ScriptedModel::new([says("x")]);
+    session.use_provider(Box::new(model)).await.unwrap();
+    assert!(session.with_provider() && !session.is_saving());
+    assert!(
+        session
+            .take_notices()
+            .contains(&strings::NO_MEMORY_HERE.to_owned())
+    );
+    let bare = |session: &AgentSession<Refuse>| {
+        assert!(!has_screen_tool(session));
+        assert!(!has_memory_tools(session) && !session.memory_active());
+        assert!(!session.tool_names().contains(&"ocr".to_owned()));
+    };
+    bare(&session);
+    // Neither saved switches nor a new conversation bring them back.
+    session
+        .apply_settings(UserSettings::load(&data))
+        .await
+        .unwrap();
+    bare(&session);
+    session.new_chat().await.unwrap();
+    bare(&session);
+
+    for refused in [
+        session.start_saving(),
+        session.resume_latest().await.map(drop),
+    ] {
+        assert!(
+            matches!(refused, Err(SessionError::Locked(text)) if text == strings::NOT_SAVED_HERE)
+        );
+    }
+}

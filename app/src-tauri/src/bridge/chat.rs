@@ -18,6 +18,8 @@ use evren_policy::approval::{
     ApprovalLevel, ApprovalRequest, ApprovalUnavailable, Approver, UserDecision,
 };
 use evren_policy::audit::Outcome;
+#[cfg(feature = "open-providers")]
+use evren_policy::provider::ProviderSettings;
 use evren_policy::settings::UserSettings;
 use serde::Serialize;
 use tokio::sync::{MutexGuard, oneshot, watch};
@@ -296,6 +298,28 @@ pub(super) struct Slot {
     epoch: u64,
     /// What `chat_stop` still has to tell the user.
     stop_notice: Option<String>,
+    /// The provider the session is with; `None` for EVREN.
+    #[cfg(feature = "open-providers")]
+    provider: Option<ProviderSettings>,
+    /// Who answers, to be said with the first answer.
+    #[cfg(feature = "open-providers")]
+    answers: Option<String>,
+}
+
+#[cfg(feature = "open-providers")]
+impl Slot {
+    /// The conversation is over; the next one is made anew.
+    pub(super) fn end(&mut self) {
+        self.session = None;
+        self.provider = None;
+    }
+
+    /// Ends the conversation only if it is with another provider.
+    pub(super) fn end_provider(&mut self) {
+        if self.provider.is_some() {
+            self.end();
+        }
+    }
 }
 
 #[derive(Default)]
@@ -348,7 +372,7 @@ fn save_failed(error: HistoryError) -> String {
     format!("Sohbet kaydedilemedi: {error}")
 }
 
-fn session_error(error: SessionError) -> CommandError {
+pub(super) fn session_error(error: SessionError) -> CommandError {
     match error {
         SessionError::Policy(problem) => EvrenError::Policy(problem).into(),
         SessionError::Folder(problem) => path_error(problem),
@@ -427,6 +451,10 @@ impl Bridge {
             () = halted(&mut stop) => return Ok(STOPPED),
             ready = self.open_session(&mut slot) => ready?,
         }
+        #[cfg(feature = "open-providers")]
+        if let Some(text) = slot.answers.take() {
+            sink(ChatEvent::Notice { text });
+        }
         let session = self.prepare(&mut slot).await?;
         for text in session.take_notices() {
             sink(ChatEvent::Notice { text });
@@ -495,20 +523,23 @@ impl Bridge {
     async fn open_session(&self, slot: &mut Slot) -> Result<(), CommandError> {
         let epoch = self.chat.epoch.load(Ordering::SeqCst);
         self.chat.current(slot);
-        // Another window may have gone back to Secure Mode meanwhile.
         #[cfg(feature = "open-providers")]
-        if slot.session.is_some() {
-            let data_dir = self.data_dir.clone().ok_or_else(CommandError::unexpected)?;
-            self.saved_settings(data_dir).await?;
-            self.follow_mode(slot);
-        }
+        self.same_side(slot).await?;
         if slot.session.is_some() {
             return Ok(());
         }
         let folder = self.work_root().ok_or_else(no_folder)?;
         let client = self.client().await?;
+        #[cfg(feature = "open-providers")]
+        let provider = self.chosen_provider().await?;
+        #[cfg(feature = "open-providers")]
+        let elsewhere = provider.is_some();
+        #[cfg(not(feature = "open-providers"))]
+        let elsewhere = false;
         let chosen = lock(&self.chat.model).clone();
         let model = match chosen {
+            // Another provider replaces it at once: EVREN is not asked.
+            _ if elsewhere => String::new(),
             Some(model) => model,
             None => client
                 .list_models()
@@ -520,7 +551,8 @@ impl Bridge {
         };
         let data_dir = self.data_dir.clone().ok_or_else(CommandError::unexpected)?;
         let settings = self.saved_settings(data_dir.clone()).await?;
-        let session = AgentSession::start(SessionConfig {
+        #[cfg_attr(not(feature = "open-providers"), allow(unused_mut))]
+        let mut session = AgentSession::start(SessionConfig {
             policy: self.policy_now(),
             settings,
             data_dir,
@@ -533,8 +565,49 @@ impl Bridge {
         })
         .await
         .map_err(session_error)?;
+        #[cfg(feature = "open-providers")]
+        {
+            slot.answers = match &provider {
+                Some(chosen) => Some(self.hand_over(&mut session, chosen).await?),
+                None => self
+                    .policy_now()
+                    .open_mode()
+                    .map(|_| evren_providers::strings::ANSWERED_BY_EVREN.to_owned()),
+            };
+            slot.provider = provider.map(|chosen| chosen.settings);
+        }
         slot.session = Some(session);
         slot.epoch = epoch;
+        Ok(())
+    }
+
+    /// Ends an open conversation whose side is no longer the one a new one would
+    /// take, for example because another window left Open Mode. The message is
+    /// not sent anywhere then: the user is told and sends it again.
+    #[cfg(feature = "open-providers")]
+    async fn same_side(&self, slot: &mut Slot) -> Result<(), CommandError> {
+        if slot.session.is_none() {
+            return Ok(());
+        }
+        let data_dir = self.data_dir.clone().ok_or_else(CommandError::unexpected)?;
+        self.saved_settings(data_dir).await?;
+        self.follow_mode(slot);
+        let now = self.chosen_provider().await?.map(|chosen| chosen.settings);
+        if slot.provider != now {
+            slot.end();
+            return Err(refused(evren_providers::strings::SIDE_CHANGED));
+        }
+        Ok(())
+    }
+
+    /// Saved conversations are kept and opened with EVREN only.
+    fn evren_only(session: &Session) -> Result<(), CommandError> {
+        #[cfg(feature = "open-providers")]
+        if session.with_provider() {
+            return Err(refused(evren_providers::strings::NOT_SAVED_HERE));
+        }
+        #[cfg(not(feature = "open-providers"))]
+        let _ = session;
         Ok(())
     }
 
@@ -571,7 +644,7 @@ impl Bridge {
     fn note_pending(&self, session: &Session) {
         *lock(&self.chat.pending) = (
             session.masking_active() != session.masking().enabled,
-            session.memory_active() != session.memory().enabled,
+            session.memory_active() != session.memory_wanted(),
         );
     }
 
@@ -598,6 +671,9 @@ impl Bridge {
             return;
         }
         let client = self.client().await;
+        // A provider's client holds the old proxy password too.
+        #[cfg(feature = "open-providers")]
+        slot.end_provider();
         let replaced = match (client, &mut slot.session) {
             (Ok(client), Some(session)) => session.set_client(Arc::new(client)).is_ok(),
             _ => false,
@@ -699,6 +775,7 @@ impl Bridge {
         let mut slot = self.quiet().await?;
         self.open_session(&mut slot).await?;
         let session = self.prepare(&mut slot).await?;
+        Self::evren_only(session)?;
         session.start_saving().map_err(session_error)
     }
 
@@ -706,6 +783,7 @@ impl Bridge {
         let mut slot = self.quiet().await?;
         self.open_session(&mut slot).await?;
         let session = self.prepare(&mut slot).await?;
+        Self::evren_only(session)?;
         session.resume_latest().await.map_err(session_error)?;
         self.note_pending(session);
         Ok(lines(session.history()))

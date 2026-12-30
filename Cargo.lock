@@ -1149,6 +1149,7 @@ dependencies = [
  "evren-client",
  "evren-core",
  "evren-policy",
+ "evren-providers",
  "open",
  "rfd",
  "serde",

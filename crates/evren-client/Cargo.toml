@@ -8,6 +8,8 @@ publish = false
 [features]
 # Mock-server client for tests in dependent crates. Loopback addresses only.
 test-support = ["dep:reqwest"]
+# The key of the provider a user added ("Açık Mod"). Never in a public build.
+open-providers = []
 
 [dependencies]
 evren-policy = { path = "../policy" }

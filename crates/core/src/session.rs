@@ -349,7 +349,7 @@ impl<A: Approver + Sync> AgentSession<A> {
     /// Starts a conversation with `history`: forgets the placeholders, applies
     /// the switches as they are now and puts the memory notes in place.
     async fn begin(&mut self, history: Vec<Message>) -> Result<(), SessionError> {
-        let memory = if self.memory().enabled {
+        let memory = if self.memory_wanted() {
             match self.open_memory() {
                 Ok(store) => Some(store),
                 Err(error) => {
@@ -361,11 +361,16 @@ impl<A: Approver + Sync> AgentSession<A> {
         } else {
             None
         };
-        // `None` when the switch is off or this system cannot read windows.
-        let screen = ScreenRead::system(
-            ScreenControl::new(self.policy.clone(), self.data_dir.clone()),
-            Arc::clone(&self.audit),
-        );
+        // `None` when the switch is off, this system cannot read windows, or the
+        // conversation is not with EVREN: window text goes nowhere else.
+        let screen = if self.with_provider() {
+            None
+        } else {
+            ScreenRead::system(
+                ScreenControl::new(self.policy.clone(), self.data_dir.clone()),
+                Arc::clone(&self.audit),
+            )
+        };
         self.screen_in_use = screen.is_some();
         // The other tools are set up once, so their definitions never change.
         let audit = Arc::clone(&self.audit);
@@ -413,6 +418,29 @@ impl<A: Approver + Sync> AgentSession<A> {
 
     fn evren(&self) -> Option<&EvrenModel> {
         self.agent.model().inner().evren()
+    }
+
+    /// Whether this conversation is with another provider than EVREN.
+    pub fn with_provider(&self) -> bool {
+        self.evren().is_none()
+    }
+
+    /// Whether the memory tools belong to a conversation like this one: the
+    /// switch is on and it is with EVREN.
+    pub fn memory_wanted(&self) -> bool {
+        self.memory().enabled && !self.with_provider()
+    }
+
+    /// Saved conversations stay with EVREN: none of the other provider's is
+    /// saved, and none of the saved ones is opened to it.
+    fn keep_saved_with_evren(&self) -> Result<(), SessionError> {
+        #[cfg(feature = "open-providers")]
+        if self.with_provider() {
+            return Err(SessionError::Locked(
+                evren_providers::strings::NOT_SAVED_HERE,
+            ));
+        }
+        Ok(())
     }
 
     /// Asks another model from the next request on. The conversation, its
@@ -469,15 +497,16 @@ impl<A: Approver + Sync> AgentSession<A> {
         if !self.memory().enabled {
             self.drop_memory();
         }
-        let screen_wanted =
-            evren_screen::AVAILABLE && self.policy.screen(self.settings.screen).enabled;
+        let screen_wanted = !self.with_provider()
+            && evren_screen::AVAILABLE
+            && self.policy.screen(self.settings.screen).enabled;
         if !screen_wanted && self.screen_in_use {
             self.agent
                 .change_tools(|registry| registry.retain(|name| !is_screen_tool(name)));
             self.screen_in_use = false;
         }
         let differs = self.masking_active() != self.masking().enabled
-            || self.memory_active() != self.memory().enabled
+            || self.memory_active() != self.memory_wanted()
             || self.screen_in_use != screen_wanted;
         if differs && self.agent.history().is_empty() {
             self.begin(Vec::new()).await?;
@@ -554,6 +583,7 @@ impl<A: Approver + Sync> AgentSession<A> {
     /// Starts saving this conversation, encrypted, on this computer. Does
     /// nothing when it is saved already.
     pub fn start_saving(&mut self) -> Result<(), SessionError> {
+        self.keep_saved_with_evren()?;
         if self.saving.is_some() {
             return Ok(());
         }
@@ -572,6 +602,7 @@ impl<A: Approver + Sync> AgentSession<A> {
     /// Continues the newest saved conversation and returns how many messages it
     /// has. Saving goes on.
     pub async fn resume_latest(&mut self) -> Result<usize, SessionError> {
+        self.keep_saved_with_evren()?;
         let (store, id, history) = audited(&self.audit, || {
             let store = self.history_store()?;
             for id in self.newest_first(&store)? {
@@ -667,7 +698,8 @@ impl<A: Approver + Sync> AgentSession<A> {
             self.drop_memory();
             return Ok(Applied::Now);
         }
-        self.apply_if_empty(!self.memory_active()).await
+        self.apply_if_empty(!self.memory_active() && !self.with_provider())
+            .await
     }
 
     async fn apply_if_empty(&mut self, differs: bool) -> Result<Applied, SessionError> {
