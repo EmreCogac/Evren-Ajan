@@ -122,10 +122,18 @@ fn esc_or_a_moved_pointer_takes_over() {
 
 /// Looks every 50 ms until the wait is over.
 fn waited(look: impl Fn(u64) -> (Option<(i32, i32)>, bool)) -> (Rest, u64) {
+    waited_with_keys(look, |_| false)
+}
+
+fn waited_with_keys(
+    look: impl Fn(u64) -> (Option<(i32, i32)>, bool),
+    held: impl Fn(u64) -> bool,
+) -> (Rest, u64) {
     let mut still = None;
     for ms in (0..=10_000).step_by(50) {
         let (now, escape) = look(ms);
-        let said = rest(&mut still, now, escape, Duration::from_millis(ms));
+        let elapsed = Duration::from_millis(ms);
+        let said = rest(&mut still, now, escape, held(ms), elapsed);
         if said != Rest::Moving {
             return (said, ms);
         }
@@ -168,4 +176,25 @@ fn escape_or_an_unreadable_pointer_stops_the_wait_at_once() {
         (Rest::Stop, 150)
     );
     assert_eq!(waited(|_| (None, false)), (Rest::Stop, 0));
+}
+
+#[test]
+fn a_held_key_delays_the_rest_until_it_is_released() {
+    let resting = |_| (Some((10, 10)), false);
+    let released = waited_with_keys(resting, |ms| ms < 500);
+    assert_eq!(released, (Rest::At((10, 10)), 800));
+    // Pressed again before the rest is over: it begins anew.
+    let again = waited_with_keys(resting, |ms| ms == 200);
+    assert_eq!(again, (Rest::At((10, 10)), 550));
+}
+
+#[test]
+fn a_key_held_too_long_stops_the_action() {
+    let resting = |_| (Some((10, 10)), false);
+    assert_eq!(waited_with_keys(resting, |_| true), (Rest::Stop, 2000));
+    // Released too late to rest within the limit.
+    assert_eq!(
+        waited_with_keys(resting, |ms| ms < 1900),
+        (Rest::Stop, 2000)
+    );
 }

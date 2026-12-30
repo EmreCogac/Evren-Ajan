@@ -123,6 +123,7 @@ tıklamasını ya da yazmasını sağlar. Kapalı olarak gelir. Linux ve Pardus'
 - **Onay:** Her okuma, tıklama ve yazma için sana sorulur; tıklama ve yazma geri alınamaz.
   Onayladıktan sonra fareyi bırak: işlem, fare kısa bir süre durunca başlar. Başladıktan sonra fare
   oynarsa yapılmaz; fare iki saniye içinde hiç durmazsa da yapılmaz.
+  Boşluk ve Enter tuşlarını da bırak: iki saniye içinde bırakılmazsa işlem yapılmaz.
 - **Durdurmak:** Alttaki çubuktaki "Durdur" düğmesine ya da bu pencerede Esc tuşuna bas. Programda
   işlem yapılırken fareyi oynatmak ya da Esc'e basmak da durdurur. Başka bir pencere öndeyken çubuğu
   göremeyebilirsin.
