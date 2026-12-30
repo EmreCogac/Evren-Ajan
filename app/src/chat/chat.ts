@@ -17,7 +17,11 @@ const END_SLACK_PX = 40;
 /** A screen reader reads no more than this of a finished answer by itself. */
 const ANNOUNCE_CHARS = 1500;
 
-export type Chat = { element: HTMLElement };
+export type Chat = {
+  element: HTMLElement;
+  /** Empties the page: the core has ended the conversation. */
+  reset(): void;
+};
 
 type Run = { turn: Turn; question: HTMLElement; text: string; stopped: boolean; ended: boolean };
 
@@ -446,5 +450,10 @@ export function createChat(
     keep.element,
     announcer,
   );
-  return { element };
+  const reset = () => {
+    clear();
+    say(tr.chat.newChatStarted);
+    void peekUndo();
+  };
+  return { element, reset };
 }

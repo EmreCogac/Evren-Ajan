@@ -5,11 +5,21 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use evren_client::auth::ApiKey;
+#[cfg(feature = "open-providers")]
+use evren_client::keystore::ProviderKeyStore;
 use evren_client::keystore::{
     HistoryKey, HistoryKeyStore, KeyStore, KeyStoreError, ProxyCredentialStore, ProxyStoreError,
     needs_proxy_credentials,
 };
 use evren_core::history::KeyVault;
+#[cfg(feature = "open-providers")]
+use evren_policy::{
+    config::OpenMode,
+    http::{
+        HttpError,
+        open::{OpenHttpClient, ProviderAddress},
+    },
+};
 use evren_screen::Desktop;
 use zeroize::Zeroizing;
 
@@ -66,6 +76,37 @@ impl Proxy for NativeProxy {
     }
 }
 
+/// The stored key of the other provider, or a fake in tests.
+#[cfg(feature = "open-providers")]
+pub trait ProviderKeys: Send + Sync {
+    fn load(&self, address: &str) -> Result<Option<Zeroizing<String>>, KeyStoreError>;
+    fn save(&self, address: &str, key: &str) -> Result<(), KeyStoreError>;
+    fn delete(&self) -> Result<(), KeyStoreError>;
+}
+
+#[cfg(feature = "open-providers")]
+struct NativeProviderKeys;
+
+#[cfg(feature = "open-providers")]
+impl ProviderKeys for NativeProviderKeys {
+    fn load(&self, address: &str) -> Result<Option<Zeroizing<String>>, KeyStoreError> {
+        ProviderKeyStore::native()?.load(address)
+    }
+
+    fn save(&self, address: &str, key: &str) -> Result<(), KeyStoreError> {
+        ProviderKeyStore::native()?.save(address, key)
+    }
+
+    fn delete(&self) -> Result<(), KeyStoreError> {
+        ProviderKeyStore::native()?.delete()
+    }
+}
+
+/// Builds the client that can reach one provider address.
+#[cfg(feature = "open-providers")]
+pub(super) type OpenConnect =
+    dyn Fn(OpenMode, ProviderAddress) -> Result<OpenHttpClient, HttpError> + Send + Sync;
+
 /// Opens an address in the user's browser.
 pub(super) type OpenAddress = dyn Fn(&str) -> io::Result<()> + Send + Sync;
 
@@ -99,6 +140,10 @@ pub(super) struct Host {
     pub clipboard: Arc<ReadClipboard>,
     /// The user's profile folder, which is too wide to work in.
     pub home: Option<PathBuf>,
+    #[cfg(feature = "open-providers")]
+    pub provider_keys: Arc<dyn ProviderKeys>,
+    #[cfg(feature = "open-providers")]
+    pub open_connect: Arc<OpenConnect>,
     /// The windows that are open, for choosing programs.
     pub desktop: Arc<dyn Desktop>,
     /// Whether windows can be read on this system.
@@ -117,6 +162,14 @@ impl Host {
             clipboard: Arc::new(|| {
                 let text = arboard::Clipboard::new().ok()?.get_text().ok()?;
                 Some(Zeroizing::new(text))
+            }),
+            #[cfg(feature = "open-providers")]
+            provider_keys: Arc::new(NativeProviderKeys),
+            #[cfg(feature = "open-providers")]
+            open_connect: Arc::new(|proof, address| {
+                OpenHttpClient::new(proof, address, || {
+                    ProxyCredentialStore::native().ok()?.load().ok()?
+                })
             }),
         }
     }

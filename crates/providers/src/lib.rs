@@ -22,6 +22,9 @@ pub mod openai;
 mod sse;
 pub mod strings;
 
+pub use connect::{connect, list_models, valid_model};
+mod connect;
+
 /// See [`strings`].
 pub const BUILD_STRINGS: &[&str] = &[
     strings::MARKER,
@@ -41,6 +44,15 @@ pub const BUILD_STRINGS: &[&str] = &[
     strings::TOO_LONG,
     strings::SERVER_TROUBLE,
     strings::INTERRUPTED,
+    strings::NOT_SAVED_HERE,
+    strings::NO_MEMORY_HERE,
+    strings::KEY_NEEDED,
+    strings::HOST_UNCONFIRMED,
+    strings::BAD_MODEL,
+    strings::NEEDS_OPEN,
+    strings::SIDE_CHANGED,
+    strings::ANSWERED_BY,
+    strings::ANSWERED_BY_EVREN,
 ];
 
 const MAX_KEY_BYTES: usize = 1024;

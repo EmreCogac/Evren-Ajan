@@ -219,6 +219,8 @@ async fn dispatch(
         .map_err(|error| {
             if error.is_redirect() {
                 HttpError::RedirectDenied
+            } else if refused_address(&error) {
+                HttpError::DestinationDenied
             } else if proxy_wants_credentials(&error) {
                 HttpError::ProxyAuthRequired
             } else {
@@ -259,6 +261,12 @@ fn proxy_wants_credentials(error: &reqwest::Error) -> bool {
     error.is_connect()
         && std::iter::successors(std::error::Error::source(error), |cause| cause.source())
             .any(|cause| cause.to_string() == "tunnel error: proxy authorization required")
+}
+
+/// Whether a resolver of ours refused the addresses of the destination.
+fn refused_address(error: &reqwest::Error) -> bool {
+    std::iter::successors(std::error::Error::source(error), |cause| cause.source())
+        .any(|cause| cause.downcast_ref::<HttpError>() == Some(&HttpError::DestinationDenied))
 }
 
 /// Read a bounded PEM bundle from the administrator-owned file. Failures never carry

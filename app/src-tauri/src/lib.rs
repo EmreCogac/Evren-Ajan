@@ -7,8 +7,8 @@ use std::sync::Arc;
 
 use bridge::{
     Bridge, ChatEnd, ChatEvent, ChatLine, CommandError, Dropped, Folder, HideAdded, HideList,
-    KeyFound, ModelInfo, ProxyStatus, QuotaInfo, Record, ScreenStatus, ScreenWindow, Sink,
-    SkillList, SkillPreview, Status, Target, Terms,
+    KeyFound, ModelInfo, ProviderForm, ProviderHost, ProviderInfo, ProxyStatus, QuotaInfo, Record,
+    ScreenStatus, ScreenWindow, Sink, SkillList, SkillPreview, Status, Target, Terms,
 };
 use tauri::ipc::Channel;
 use tauri::webview::{DownloadEvent, NewWindowResponse, PageLoadEvent};
@@ -50,6 +50,62 @@ async fn open_mode_on(bridge: State<'_, Bridge>, version: u64) -> Result<(), Com
 #[tauri::command]
 async fn open_mode_off(bridge: State<'_, Bridge>) -> Result<Option<String>, CommandError> {
     bridge.open_mode_off().await
+}
+
+#[tauri::command]
+async fn provider_get(bridge: State<'_, Bridge>) -> Result<Option<ProviderInfo>, CommandError> {
+    bridge.provider_get().await
+}
+
+#[tauri::command]
+async fn provider_preview(
+    bridge: State<'_, Bridge>,
+    address: String,
+) -> Result<ProviderHost, CommandError> {
+    bridge.provider_preview(&address)
+}
+
+#[tauri::command]
+async fn provider_test(
+    bridge: State<'_, Bridge>,
+    kind: String,
+    address: String,
+    key: Option<String>,
+    host: String,
+) -> Result<Vec<String>, CommandError> {
+    let key = key.map(Zeroizing::new);
+    bridge
+        .provider_test(ProviderForm {
+            kind,
+            address,
+            key,
+            host,
+        })
+        .await
+}
+
+#[tauri::command]
+async fn provider_save(
+    bridge: State<'_, Bridge>,
+    kind: String,
+    address: String,
+    key: Option<String>,
+    host: String,
+    model: String,
+) -> Result<(), CommandError> {
+    let key = key.map(Zeroizing::new);
+    let form = ProviderForm {
+        kind,
+        address,
+        key,
+        host,
+    };
+    bridge.provider_save(form, model).await
+}
+
+#[tauri::command]
+async fn provider_delete(bridge: State<'_, Bridge>) -> Result<(), CommandError> {
+    bridge.provider_delete().await
 }
 
 #[tauri::command]
@@ -373,6 +429,11 @@ pub fn run() {
             settings_set,
             open_mode_on,
             open_mode_off,
+            provider_get,
+            provider_preview,
+            provider_test,
+            provider_save,
+            provider_delete,
             link_open,
             portal_open,
             clipboard_key_find,

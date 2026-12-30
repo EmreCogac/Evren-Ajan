@@ -77,6 +77,12 @@ impl Bridge {
             Err(error) => return Err(error.into()),
         };
         let (masking_waits, memory_waits) = self.chat.pending();
+        #[cfg_attr(not(feature = "open-providers"), allow(unused_mut))]
+        let mut open_mode = self.open_mode_status();
+        #[cfg(feature = "open-providers")]
+        {
+            open_mode.provider = matches!(self.chosen_provider().await, Ok(Some(_)));
+        }
         Ok(Status {
             signed_in,
             mode: self.mode_name(),
@@ -89,7 +95,7 @@ impl Bridge {
                 ..self.memory_state().into()
             },
             policy_problem: self.policy_problem.map(|problem| problem.to_string()),
-            open_mode: self.open_mode_status(),
+            open_mode,
         })
     }
 
