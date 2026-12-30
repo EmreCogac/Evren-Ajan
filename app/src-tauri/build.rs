@@ -34,6 +34,7 @@ fn main() {
             "terms_accept",
             "models",
             "quota",
+            "model_choice",
             "model_set",
             "chat_new",
             "chat_send",

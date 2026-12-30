@@ -7,9 +7,9 @@ use std::sync::Arc;
 
 use bridge::{
     Bridge, ChatEnd, ChatEvent, Chats, CommandError, DeletedChat, Dropped, Folder, HideAdded,
-    HideList, KeyFound, ModelInfo, OpenedChat, ProviderForm, ProviderHost, ProviderInfo,
-    ProxyStatus, QuotaInfo, Record, ScreenStatus, ScreenWindow, Sink, SkillList, SkillPreview,
-    Status, Target, Terms,
+    HideList, KeyFound, ModelChoice, ModelInfo, OpenedChat, ProviderForm, ProviderHost,
+    ProviderInfo, ProxyStatus, QuotaInfo, Record, ScreenStatus, ScreenWindow, Sink, SkillList,
+    SkillPreview, Status, Target, Terms,
 };
 use tauri::ipc::Channel;
 use tauri::webview::{DownloadEvent, NewWindowResponse, PageLoadEvent};
@@ -251,8 +251,13 @@ async fn quota(bridge: State<'_, Bridge>) -> Result<QuotaInfo, CommandError> {
 }
 
 #[tauri::command]
-async fn model_set(bridge: State<'_, Bridge>, id: String) -> Result<(), CommandError> {
-    bridge.model_set(id)
+async fn model_choice(bridge: State<'_, Bridge>) -> Result<ModelChoice, CommandError> {
+    bridge.model_choice().await
+}
+
+#[tauri::command]
+async fn model_set(bridge: State<'_, Bridge>, id: Option<String>) -> Result<(), CommandError> {
+    bridge.model_set(id).await
 }
 
 #[tauri::command]
@@ -463,6 +468,7 @@ pub fn run() {
             terms_accept,
             models,
             quota,
+            model_choice,
             model_set,
             chat_new,
             chat_send,
