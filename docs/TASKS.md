@@ -828,7 +828,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Not: T2.12 ve T2.17'de bulundu; takılan ya da belleği tüketen bir ayrıştırıcı bugün aynı süreçte kalıyor.
   - Bitti sayılır: Kötü niyetli dosya programı kapatamıyor; bellek ve süre sınırı aşılınca süreç durduruluyor. Alt süreç yalnızca programın kendisi, ağa ve dosyalara erişmeden, baytlarla çalışıyor; Windows ve Linux'ta testli.
 
-- [~] **T6.14** — Aynı sürümü ve yeni sürümü kaldırmadan üstüne kurma sınaması (MSI) — Ajan: claude-code/sonnet-5.6 · 2026-12-30
+- [x] **T6.14** — Aynı sürümü ve yeni sürümü kaldırmadan üstüne kurma sınaması (MSI) — Ajan: claude-code/sonnet-5.6 · 2026-12-30 · e543c18
   - Yer: `app/src-tauri/packaging/test-msi.ps1`, `docs/KILAVUZ.md`, `docs/BT_KILAVUZU.md`
   - Bağımlı: T6.4
   - Bitti sayılır: Aynı sürüm numaralı farklı bir MSI üstüne kurulunca dosyalar yenileniyor, tek kayıt kalıyor, kurum ayarı korunuyor; kılavuz sonuca göre düzeltilmiş.
