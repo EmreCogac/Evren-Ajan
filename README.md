@@ -37,6 +37,8 @@ Bir yapay zekâ ajanının yaptığı güvenlik incelemesi [`docs/GUVENLIK_INCEL
 - **Ücret, reklam, abonelik ve telemetri yoktur.** Kullanıcıdan hiçbir şey satın alınmaz.
 - **Açık kaynak.** Her davranış kaynak kodundan okunabilir olmalıdır.
 
+Verilerin nereye gittiği, nerede saklandığı ve nasıl silineceği [`docs/GIZLILIK.md`](docs/GIZLILIK.md) dosyasında anlatılır.
+
 ## Lisans ve referanslar
 
 - Proje MIT lisansı altındadır. Etkin lisans, depodaki kök [`LICENSE`](LICENSE) dosyasıdır.
