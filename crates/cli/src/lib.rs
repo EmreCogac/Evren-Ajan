@@ -2,6 +2,7 @@ pub mod chat;
 pub mod console;
 pub mod eval;
 pub mod login;
+pub mod proxy;
 
 use std::{ffi::OsStr, fmt, path::PathBuf};
 
@@ -13,6 +14,10 @@ pub enum Action {
     Help,
     Version,
     Login,
+    /// Keep the proxy user name and password, or with `remove` delete them.
+    Proxy {
+        remove: bool,
+    },
     /// With the folder to work in, or `None` to be asked.
     Chat(Option<PathBuf>),
     Eval(eval::EvalCommand),
@@ -55,6 +60,7 @@ Kullanım
 
 Komutlar
   login    EVREN anahtarını doğrular, kullanım şartlarını gösterir ve anahtarı saklar
+  proxy    Kurum proxy'sinin kullanıcı adı ve parolasını saklar; silmek için: proxy sil
   chat     Seçtiğin klasörde ajanla sohbet eder: chat [klasör]
   eval     Modellerin araç çağrısı başarısını ölçer; ayrıntı için: eval
   help     Bu yardım metnini gösterir
@@ -89,6 +95,18 @@ where
         };
     }
 
+    if first == "proxy" {
+        let remove = match args.next() {
+            None => false,
+            Some(word) if word.as_ref() == "sil" => true,
+            Some(_) => return Err(CliError::UnexpectedArgument),
+        };
+        return match args.next() {
+            Some(_) => Err(CliError::UnexpectedArgument),
+            None => Ok(Action::Proxy { remove }),
+        };
+    }
+
     if first == "eval" {
         return eval::parse(args).map(Action::Eval).map_err(CliError::Eval);
     }
@@ -111,6 +129,7 @@ where
 fn dispatch(action: Action) -> anyhow::Result<()> {
     match action {
         Action::Login => login::run_native(),
+        Action::Proxy { remove } => proxy::run_native(remove),
         Action::Chat(folder) => chat::run_native(folder.as_deref()),
         Action::Eval(command) => eval::run(command),
         Action::Help | Action::Version => Ok(()),
@@ -190,6 +209,17 @@ mod tests {
             Action::Chat(Some("Belgeler".into()))
         );
         assert_eq!(parse(["chat", "a", "b"]), Err(CliError::UnexpectedArgument));
+    }
+
+    #[test]
+    fn proxy_takes_only_the_word_for_delete() {
+        assert_eq!(parse(["proxy"]).unwrap(), Action::Proxy { remove: false });
+        assert_eq!(
+            parse(["proxy", "sil"]).unwrap(),
+            Action::Proxy { remove: true }
+        );
+        // A password typed on the command line would stay in the history.
+        assert_eq!(parse(["proxy", "gizli"]), Err(CliError::UnexpectedArgument));
     }
 
     #[test]

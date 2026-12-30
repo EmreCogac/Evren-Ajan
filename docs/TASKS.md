@@ -544,7 +544,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T3.9, T3.15
   - Bitti sayılır: Son değişiklik hangi dosya olduğu gösterilerek tek tıkla geri alınıyor; testli.
 
-- [~] **T3.22** — Kurum proxy'si için kullanıcı adı ve parola girişi — Ajan: claude-code/sonnet-5.6 · 2026-12-29
+- [x] **T3.22** — Kurum proxy'si için kullanıcı adı ve parola girişi — Ajan: claude-code/sonnet-5.6 · 2026-12-30 · 1f0a7ed
   - Yer: `app/src/`, `crates/policy/src/http.rs`, `crates/evren-client/src/client.rs`
   - Bağımlı: T3.13
   - Bitti sayılır: Kimlik doğrulama isteyen proxy'de bilgiler gizli alandan alınıyor, yalnızca anahtar zincirinde duruyor ve yalnızca `https` proxy'ye gidiyor; hata ayrı ve anlaşılır; testli.
@@ -708,7 +708,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
 
 ### Orta
 
-- [ ] **T5.5** — Sağlayıcı soyutlaması ve `open-providers` Cargo feature'ı
+- [~] **T5.5** — Sağlayıcı soyutlaması ve `open-providers` Cargo feature'ı — Ajan: claude-code/sonnet-5.6 · 2026-12-30
   - Yer: `crates/core`, `crates/evren-client`, `crates/providers/`
   - Bağımlı: T4.12
   - Bitti sayılır: Varsayılan derlemede feature kapalı; EVREN davranışı değişmiyor; mevcut testler geçiyor.
@@ -723,7 +723,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T5.3, T5.4, T5.6
   - Bitti sayılır: Anahtarlar `keyring`'de; yalnızca kullanıcının eklediği sağlayıcının adresine izin; güvenli moda dönünce kapanıyor; testli.
 
-- [ ] **T5.8** — Kamu derlemesinin feature'sız olduğunu CI'da doğrulama
+- [~] **T5.8** — Kamu derlemesinin feature'sız olduğunu CI'da doğrulama — Ajan: claude-code/sonnet-5.6 · 2026-12-30
   - Yer: `.github/workflows/`
   - Bağımlı: T5.5
   - Bitti sayılır: Her iki derleme CI'da; kamu derlemesine sağlayıcı kodu veya adresi girerse CI kırılıyor.

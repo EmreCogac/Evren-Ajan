@@ -11,7 +11,7 @@ use std::{
 };
 
 use evren_client::{client::EvrenClient, ocr::OcrImage, retry::RetryPolicy};
-use evren_mcp_office::{limits, pdf};
+use evren_mcp_office::limits;
 use evren_policy::{
     approval::{ApprovalLevel, ApprovalRequest, ApprovalUnavailable, Approver, UserDecision},
     audit::AuditLog,
@@ -21,6 +21,7 @@ use serde_json::{Value, json};
 use super::{FileContext, count_argument, text_argument};
 use crate::{
     message::ToolOutput,
+    parser::Parser,
     paths::{Existence, FileAccess, ResolvedPath},
     tool::{Rejection, Tool, ToolError, ToolFuture},
 };
@@ -51,6 +52,7 @@ struct Page {
 pub struct OcrTool {
     files: FileContext,
     client: Arc<EvrenClient>,
+    parser: Parser,
     /// The page the latest approval question was about.
     pending: Mutex<Option<Page>>,
 }
@@ -60,6 +62,7 @@ impl OcrTool {
         Self {
             files,
             client,
+            parser: Parser::system(),
             pending: Mutex::default(),
         }
     }
@@ -98,9 +101,9 @@ impl OcrTool {
         let page = Self::page(arguments)?;
         let explain = |error: &dyn std::fmt::Display| Rejection::Explain(error.to_string());
         let image = if bytes.starts_with(b"%PDF") {
-            pdf::page_image(&bytes, page)
-                .map_err(|error| explain(&error))?
-                .bytes
+            self.parser
+                .page_image(&bytes, page)
+                .map_err(Rejection::Explain)?
         } else if page == 1 {
             bytes
         } else {

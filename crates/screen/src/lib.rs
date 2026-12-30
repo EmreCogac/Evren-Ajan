@@ -2,7 +2,7 @@
 //!
 //! Nothing here simulates the mouse or keyboard or takes pictures; [`act`]
 //! uses accessibility patterns only. The window is read in a child
-//! process ([`runner`]) that is killed when it hangs; the parent asks
+//! process ([`runner`](evren_child::runner)) that is killed when it hangs; the parent asks
 //! [`ScreenControl::check`] before and after, and takes from the child only
 //! what [`Snapshot::is_within_limits`] accepts.
 //!
@@ -13,7 +13,6 @@
 
 pub mod act;
 mod helper;
-pub mod runner;
 pub mod tree;
 #[cfg(windows)]
 mod uia;
@@ -26,6 +25,7 @@ use evren_policy::screen::{Elevation, ProgramFacts, ScreenControl};
 use thiserror::Error;
 
 pub use act::{ActError, ActRequest, Action, Described, Done};
+pub use evren_child::runner;
 pub use helper::{ACT_ARGUMENT, ChildReader, HELPER_ARGUMENT, ReadRequest, Reader, helper_main};
 pub use tree::{Element, Role, Snapshot, States};
 

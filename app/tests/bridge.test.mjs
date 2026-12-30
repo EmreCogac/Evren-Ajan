@@ -29,6 +29,9 @@ test("each call names the command and arguments that app/src-tauri has", async (
     await tauriBridge.hideList();
     await tauriBridge.hideAdd("e");
     await tauriBridge.hideRemove("e");
+    await tauriBridge.proxyStatus();
+    await tauriBridge.proxySave("u", "p");
+    await tauriBridge.proxyDelete();
   } finally {
     delete globalThis.window;
   }
@@ -58,6 +61,9 @@ test("each call names the command and arguments that app/src-tauri has", async (
       ["hide_list"],
       ["hide_add", { entry: "e" }],
       ["hide_remove", { entry: "e" }],
+      ["proxy_status"],
+      ["proxy_save", { username: "u", password: "p" }],
+      ["proxy_delete"],
     ].map(([command, args]) => [command, args]),
   );
 });

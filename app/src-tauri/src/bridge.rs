@@ -9,6 +9,7 @@ mod folder;
 mod host;
 mod links;
 mod memory;
+mod proxy;
 mod settings;
 mod skills;
 
@@ -32,6 +33,7 @@ pub use folder::{Dropped, Folder};
 use host::Host;
 pub use host::Keys;
 pub use memory::Record;
+pub use proxy::ProxyStatus;
 use serde::Serialize;
 pub use settings::Status;
 pub use skills::{SkillList, SkillPreview};

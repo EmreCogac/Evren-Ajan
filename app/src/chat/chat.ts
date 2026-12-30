@@ -28,6 +28,8 @@ export function createChat(
     onAnswered: () => void;
     onChangeKey: () => void;
     onReadTerms: () => void;
+    /** Resolves to whether the proxy's password was saved. */
+    enterProxy?: () => Promise<boolean>;
     frame?: (run: () => void) => void;
   },
 ): Chat {
@@ -269,6 +271,10 @@ export function createChat(
         inline: { title: tr.chat.failed },
         onChangeKey: options.onChangeKey,
         onReadTerms: options.onReadTerms,
+        // Not sent again by itself: the first try may already have changed files.
+        onProxy:
+          options.enterProxy &&
+          (() => void options.enterProxy!().then((saved) => saved && say(tr.proxy.savedRetry))),
         retry: () => {
           if (current) return Promise.reject({ code: "busy_chat" });
           if (!folderBar.folder) return Promise.reject({ code: "no_folder" });

@@ -279,13 +279,47 @@ async fn switches_apply_at_once_only_when_that_is_safe() {
 #[tokio::test]
 async fn every_tool_has_a_turkish_title() {
     let (folders, server) = (Folders::new(), gateway().await);
+    screen_switch(&folders, true);
     let mut session = folders.start(&server).await;
     session.set_memory(true).await.unwrap();
     let names = session.tool_names();
     assert!(names.len() >= 22, "{names:?}");
+    assert_eq!(has_screen_tool(&session), evren_screen::AVAILABLE);
+    assert_eq!(tool_title("screen_read"), "Pencere okuma");
+    assert_eq!(tool_title("screen_act"), "Pencerede tıklama ve yazma");
     for name in names {
         assert_ne!(tool_title(&name), name, "{name}");
     }
+}
+
+fn screen_switch(folders: &Folders, on: bool) -> UserSettings {
+    let data_dir = folders.0.join("data");
+    UserSettings::update(&data_dir, |settings| settings.screen = Some(on)).unwrap();
+    UserSettings::load(&data_dir)
+}
+
+/// Reading and acting come and go together.
+fn has_screen_tool(session: &AgentSession<Refuse>) -> bool {
+    let names = session.tool_names();
+    let has = |wanted: &str| names.iter().any(|name| name == wanted);
+    assert_eq!(has("screen_read"), has("screen_act"));
+    has("screen_read")
+}
+
+#[tokio::test]
+async fn the_screen_tool_exists_only_while_the_switch_is_on() {
+    let (folders, server) = (Folders::new(), gateway().await);
+    let mut session = folders.start(&server).await;
+    assert!(!has_screen_tool(&session));
+
+    let on = screen_switch(&folders, true);
+    session.apply_settings(on).await.unwrap();
+    assert_eq!(has_screen_tool(&session), evren_screen::AVAILABLE);
+
+    say(&mut session, "Merhaba").await;
+    let off = screen_switch(&folders, false);
+    session.apply_settings(off).await.unwrap();
+    assert!(!has_screen_tool(&session));
 }
 
 /// The list outlives a session, can be filled before there is one, and a

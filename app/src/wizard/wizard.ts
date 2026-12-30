@@ -10,6 +10,7 @@ import { textField } from "../components/field.ts";
 import { openDialog } from "../components/dialog.ts";
 import { notice } from "../components/notice.ts";
 import { portalBlock } from "../components/portal.ts";
+import { openProxyDialog } from "../components/proxy-dialog.ts";
 import { spell } from "../chat/hidden.ts";
 import { tr } from "../i18n/tr.ts";
 import { picture, type PictureName } from "./pictures.ts";
@@ -64,6 +65,8 @@ export function createWizard(
       connectionError(doc, error, {
         onChangeKey: () => go("paste"),
         onReadTerms: () => go("terms"),
+        // A save runs the failed test again.
+        onProxy: (retry) => void openProxyDialog(doc, bridge).then((saved) => saved && retry()),
         ...more,
       }),
     );

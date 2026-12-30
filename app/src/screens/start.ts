@@ -4,6 +4,7 @@ import { createChat } from "../chat/chat.ts";
 import { button } from "../components/button.ts";
 import { el } from "../components/dom.ts";
 import { notice } from "../components/notice.ts";
+import { openProxyDialog } from "../components/proxy-dialog.ts";
 import { tr } from "../i18n/tr.ts";
 import { createStatusBar } from "../status/status-bar.ts";
 
@@ -31,6 +32,7 @@ export function startScreen(
     onAnswered: () => void bar.refresh(),
     onChangeKey: options.onChangeKey,
     onReadTerms: options.onReadTerms,
+    enterProxy: () => openProxyDialog(doc, bridge),
   });
   return [
     el(doc, "h1", {}, tr.appName),

@@ -16,7 +16,7 @@ use evren_screen::{
 
 use super::{super::ScreenRead, *};
 use crate::{
-    agent::{Agent, AgentEvent, testing::*},
+    agent::{Agent, AgentEvent, ChatModel, Delta, ModelError, ModelTurn, testing::*},
     masked::MaskedModel,
     message::Message,
     registry::ToolRegistry,
@@ -147,6 +147,35 @@ pub(super) fn write(role: &str, name: &str, text: &str) -> Value {
     json!({"window": 7, "action": "write", "role": role, "name": name, "text": text})
 }
 
+/// A model that writes `[[TCKN_1]]` as the placeholder it was really sent,
+/// which carries a part that differs from one conversation to the next.
+struct Copying(FakeModel);
+
+impl ChatModel for Copying {
+    async fn complete<'a>(
+        &'a self,
+        messages: &'a [Message],
+        tools_json: &'a [u8],
+        on_delta: &'a mut (dyn FnMut(Delta<'_>) + Send),
+    ) -> Result<ModelTurn, ModelError> {
+        let mut turn = self.0.complete(messages, tools_json, on_delta).await?;
+        let placeholder = messages.iter().find_map(|message| match message {
+            Message::User { content } => content
+                .split_whitespace()
+                .find(|word| word.starts_with("[[TCKN_")),
+            _ => None,
+        });
+        if let Some(placeholder) = placeholder {
+            for call in &mut turn.tool_calls {
+                let text = call.arguments.to_string();
+                call.arguments =
+                    serde_json::from_str(&text.replace("[[TCKN_1]]", placeholder)).unwrap();
+            }
+        }
+        Ok(turn)
+    }
+}
+
 pub(super) struct Run {
     /// The results of the `screen_act` calls.
     pub(super) results: Vec<String>,
@@ -213,7 +242,7 @@ impl Setup {
             seen: Arc::clone(&seen),
             fake: self.fake.clone(),
         };
-        let model = MaskedModel::new(FakeModel::new(turns), true);
+        let model = MaskedModel::new(Copying(FakeModel::new(turns)), true);
         let mut agent = Agent::new(model, approver, registry);
         tokio::time::timeout(
             Duration::from_secs(30),
@@ -234,7 +263,7 @@ impl Setup {
             })
             .skip(1)
             .collect();
-        let sent = agent.model().inner().seen.lock().unwrap();
+        let sent = agent.model().inner().0.seen.lock().unwrap();
         let sent = sent
             .last()
             .unwrap()

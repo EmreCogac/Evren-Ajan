@@ -54,6 +54,11 @@ impl EvrenModel {
         ModelError(message)
     }
 
+    /// Sends every request from now on through `client`.
+    pub fn set_client(&mut self, client: Arc<EvrenClient>) {
+        self.client = client;
+    }
+
     /// Asks another model from the next request on.
     pub fn set_model_id(&mut self, model: impl Into<String>) {
         self.model = model.into();

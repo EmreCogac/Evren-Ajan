@@ -27,6 +27,7 @@ use tokio::sync::oneshot;
 
 use crate::{
     message::ToolOutput,
+    parser::Parser,
     paths::{FileAccess, PathError},
     registry::MAX_TARGET_CHARS,
     tool::{Rejection, Tool, ToolError, ToolFuture},
@@ -34,7 +35,7 @@ use crate::{
 };
 
 /// The approval level of every office tool. A tool not listed here is refused.
-const LEVELS: &[(&str, ApprovalLevel)] = &[
+pub(crate) const LEVELS: &[(&str, ApprovalLevel)] = &[
     ("table_read", ApprovalLevel::Read),
     ("table_write_cells", ApprovalLevel::Write),
     ("table_add_column", ApprovalLevel::Write),
@@ -50,12 +51,12 @@ const LEVELS: &[(&str, ApprovalLevel)] = &[
 ];
 
 /// Longer than the parsers' own limits, so that their message gets through.
-const CALL_TIMEOUT: Duration = Duration::from_secs(90);
+pub(crate) const CALL_TIMEOUT: Duration = Duration::from_secs(90);
 /// The caller waits for a summary, so it has a short limit.
 const SUMMARY_TIMEOUT: Duration = Duration::from_secs(2);
 /// A summary that parses the document first; a slow computer needs seconds for a
 /// long one.
-const DOCUMENT_SUMMARY_TIMEOUT: Duration = Duration::from_secs(15);
+pub(crate) const DOCUMENT_SUMMARY_TIMEOUT: Duration = Duration::from_secs(15);
 /// Tools whose approval summary must read the document it would change. Their
 /// summary goes through the document parsers; the others do not.
 const SUMMARY_READS_FILE: &[&str] = &["word_edit"];
@@ -96,7 +97,7 @@ pub enum McpError {
 }
 
 /// Carries one message to the server and returns its reply.
-type Transport = dyn Fn(&[u8], &mut dyn OfficeFiles) -> Option<Vec<u8>> + Send + Sync;
+pub(crate) type Transport = dyn Fn(&[u8], &mut dyn OfficeFiles) -> Option<Vec<u8>> + Send + Sync;
 
 /// The office tools of this program, ready to register. They share the undo
 /// history of `writes`.
@@ -104,16 +105,42 @@ pub fn builtin_tools(writes: WriteContext) -> Result<Vec<Box<dyn Tool>>, McpErro
     // The handshake has few slots: sessions that start together take turns.
     static STARTING: Mutex<()> = Mutex::new(());
     let _turn = STARTING.lock().unwrap_or_else(PoisonError::into_inner);
-    let server = Server::builtin();
     connect(
-        Arc::new(move |message, files| server.handle(message, files)),
+        office_transport(Parser::system()),
         writes,
         LEVELS,
         CALL_TIMEOUT,
     )
 }
 
-fn connect(
+/// Messages that work on a file go to the parser child. The rest (handshake,
+/// listing, summaries made from the arguments alone) reads no file and is
+/// answered here.
+pub(crate) fn office_transport(parser: Parser) -> Arc<Transport> {
+    let server = Server::builtin();
+    Arc::new(move |message, files| {
+        if works_on_a_file(message) {
+            parser.tool(message, files)
+        } else {
+            server.handle(message, &mut NoFiles)
+        }
+    })
+}
+
+fn works_on_a_file(message: &[u8]) -> bool {
+    let Ok(message) = serde_json::from_slice::<Value>(message) else {
+        return false;
+    };
+    match message["method"].as_str() {
+        Some("tools/call") => true,
+        Some("evren/summary") => message["params"]["name"]
+            .as_str()
+            .is_some_and(|name| SUMMARY_READS_FILE.contains(&name)),
+        _ => false,
+    }
+}
+
+pub(crate) fn connect(
     transport: Arc<Transport>,
     writes: WriteContext,
     levels: &[(&str, ApprovalLevel)],
@@ -547,4 +574,4 @@ impl Tool for OfficeProxy {
 #[cfg(test)]
 mod office_tests;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
