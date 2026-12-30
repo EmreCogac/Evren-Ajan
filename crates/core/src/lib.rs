@@ -1,3 +1,5 @@
+#![forbid(unsafe_code)]
+
 pub mod agent;
 pub mod canonical;
 pub mod context;

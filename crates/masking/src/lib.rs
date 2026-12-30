@@ -3,6 +3,8 @@
 //! Each finder returns the byte ranges of its matches in ascending order,
 //! without overlaps and always on `char` boundaries. Finders never log.
 
+#![forbid(unsafe_code)]
+
 use std::ops::Range;
 
 pub mod cut;
