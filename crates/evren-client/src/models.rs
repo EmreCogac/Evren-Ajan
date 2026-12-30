@@ -63,6 +63,21 @@ pub fn tool_capable_models(models: &[Model]) -> Vec<&Model> {
         .collect()
 }
 
+/// What "automatic" tries, in this order. These are the candidates that
+/// docs/PLAN.md names; none has been measured with the real service yet.
+const AUTOMATIC_MODELS: [&str; 3] = ["glm-5.3", "deepseek-v4.1-flash", "qwen3.8-flash-next"];
+
+/// The model used when the user has not picked one: the first candidate the
+/// list really has with tool calls, otherwise the first that can use tools.
+pub fn automatic_model(models: &[Model]) -> Option<&str> {
+    let usable = tool_capable_models(models);
+    AUTOMATIC_MODELS
+        .iter()
+        .find_map(|wanted| usable.iter().copied().find(|model| model.id == *wanted))
+        .or_else(|| usable.first().copied())
+        .map(|model| model.id.as_str())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -180,6 +195,26 @@ mod tests {
 
         assert_eq!(capable.len(), 1);
         assert_eq!(capable[0].id, "tools-yes");
+    }
+
+    #[test]
+    fn automatic_takes_the_first_candidate_that_can_use_tools() {
+        let model = |id: &str, tools: bool| Model {
+            id: id.into(),
+            capabilities: Some(Capabilities { tools: Some(tools) }),
+        };
+        let mut models = vec![
+            model("other", true),
+            model("glm-5.3", false),
+            model("qwen3.8-flash-next", true),
+            model("deepseek-v4.1-flash", true),
+        ];
+        assert_eq!(automatic_model(&models), Some("deepseek-v4.1-flash"));
+        models.push(model("glm-5.3", true));
+        assert_eq!(automatic_model(&models), Some("glm-5.3"));
+        assert_eq!(automatic_model(&models[..2]), Some("other"));
+        assert_eq!(automatic_model(&models[1..2]), None);
+        assert_eq!(automatic_model(&[]), None);
     }
 
     #[test]

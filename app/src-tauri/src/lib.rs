@@ -6,10 +6,10 @@ mod startup;
 use std::sync::Arc;
 
 use bridge::{
-    Bridge, ChatEnd, ChatEvent, ChatLine, Chats, CommandError, DeletedChat, Dropped, Folder,
-    HideAdded, HideList, KeyFound, ModelInfo, OpenedChat, ProviderForm, ProviderHost, ProviderInfo,
-    ProxyStatus, QuotaInfo, Record, ScreenStatus, ScreenWindow, Sink, SkillList, SkillPreview,
-    Status, Target, Terms,
+    Bridge, ChatEnd, ChatEvent, Chats, CommandError, DeletedChat, Dropped, Folder, HideAdded,
+    HideList, KeyFound, ModelChoice, ModelInfo, OpenedChat, ProviderForm, ProviderHost,
+    ProviderInfo, ProxyStatus, QuotaInfo, Record, ScreenStatus, ScreenWindow, Sink, SkillList,
+    SkillPreview, Status, Target, Terms,
 };
 use tauri::ipc::Channel;
 use tauri::webview::{DownloadEvent, NewWindowResponse, PageLoadEvent};
@@ -251,8 +251,13 @@ async fn quota(bridge: State<'_, Bridge>) -> Result<QuotaInfo, CommandError> {
 }
 
 #[tauri::command]
-async fn model_set(bridge: State<'_, Bridge>, id: String) -> Result<(), CommandError> {
-    bridge.model_set(id)
+async fn model_choice(bridge: State<'_, Bridge>) -> Result<ModelChoice, CommandError> {
+    bridge.model_choice().await
+}
+
+#[tauri::command]
+async fn model_set(bridge: State<'_, Bridge>, id: Option<String>) -> Result<(), CommandError> {
+    bridge.model_set(id).await
 }
 
 #[tauri::command]
@@ -292,17 +297,6 @@ async fn undo_peek(bridge: State<'_, Bridge>) -> Result<Option<Target>, CommandE
 #[tauri::command]
 async fn undo(bridge: State<'_, Bridge>) -> Result<Target, CommandError> {
     bridge.undo().await
-}
-
-// The page's two commands from before the history; removed with its new sidebar.
-#[tauri::command]
-async fn chat_keep(bridge: State<'_, Bridge>) -> Result<(), CommandError> {
-    bridge.chat_keep().await
-}
-
-#[tauri::command]
-async fn chat_continue(bridge: State<'_, Bridge>) -> Result<Vec<ChatLine>, CommandError> {
-    bridge.chat_continue().await
 }
 
 #[tauri::command]
@@ -474,6 +468,7 @@ pub fn run() {
             terms_accept,
             models,
             quota,
+            model_choice,
             model_set,
             chat_new,
             chat_send,
@@ -481,8 +476,6 @@ pub fn run() {
             approval_answer,
             undo_peek,
             undo,
-            chat_keep,
-            chat_continue,
             chat_list,
             chat_open,
             chat_delete,

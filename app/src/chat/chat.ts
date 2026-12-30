@@ -11,6 +11,7 @@ import { tr } from "../i18n/tr.ts";
 import { createFolderBar } from "./folder.ts";
 import { spell } from "./hidden.ts";
 import { createHistory } from "./history.ts";
+import { createModelChip } from "./model.ts";
 import { createTurn, type Turn } from "./turn.ts";
 
 /** How far from the end still counts as being at the end. */
@@ -22,7 +23,7 @@ export type Chat = {
   element: HTMLElement;
   /** Goes in the sidebar: starting over, the working folder, then the saved conversations. */
   sidebar: HTMLElement[];
-  /** Reads the saved conversations again, for example after a visit to the settings. */
+  /** Reads the saved conversations and the model again, for example after a visit to the settings. */
   refresh(): Promise<void>;
   /** Empties the page: the core has ended the conversation. */
   reset(): void;
@@ -184,6 +185,9 @@ export function createChat(
     },
   });
 
+  const model = createModelChip(doc, { bridge, busy: () => current !== null, note: say, failed });
+  void model.refresh();
+
   function enable() {
     if (folderBar?.folder) sendButton.removeAttribute("aria-disabled");
     else sendButton.setAttribute("aria-disabled", "true");
@@ -279,6 +283,10 @@ export function createChat(
       case "notice":
         run.turn.note(message.text);
         break;
+      case "modelReset":
+        run.turn.note(message.text);
+        void model.refresh();
+        break;
       default:
         return;
     }
@@ -316,6 +324,7 @@ export function createChat(
     // A heading with nothing under it says nothing.
     if (run.turn.empty) run.turn.element.remove();
     announcer.textContent = "";
+    if ((error as { code?: unknown } | null)?.code === "model_gone") void model.refresh();
     // The text goes back into the field, unless something new was typed.
     if (!field.value) fill(run.text);
     problems.replaceChildren(
@@ -509,7 +518,15 @@ export function createChat(
       { class: "composer" },
       el(doc, "label", { for: id, class: "icon-label" }, tr.chat.label),
       field,
-      el(doc, "div", { class: "composer-row" }, folderBar.chip, hint, sendButton, stopButton),
+      el(
+        doc,
+        "div",
+        { class: "composer-row" },
+        el(doc, "div", { class: "chips" }, folderBar.chip, model.element),
+        hint,
+        sendButton,
+        stopButton,
+      ),
     ),
     examples,
     announcer,
@@ -520,6 +537,8 @@ export function createChat(
     say(tr.chat.newChatStarted);
     void peekUndo();
     void history.refresh();
+    void model.refresh();
   };
-  return { element, sidebar: [newChat, folderBar.element, history.element], refresh: () => history.refresh(), reset };
+  const refresh = async () => void (await Promise.all([history.refresh(), model.refresh()]));
+  return { element, sidebar: [newChat, folderBar.element, history.element], refresh, reset };
 }

@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex};
 
 use evren_client::chat::ChatError;
 use evren_client::error::EvrenError;
+use evren_client::models::Model;
 use evren_core::agent::{AgentError, AgentEvent};
 use evren_core::history::{HistoryError, HistoryStore, SessionId};
 use evren_core::masked::HiddenWords;
@@ -28,11 +29,11 @@ use zeroize::Zeroizing;
 
 use super::folder::path_error;
 use super::host::LazyVault;
+use super::model;
 use super::{Bridge, CommandError, blocking, lock};
 
 /// Longer than anyone types; a longer text belongs in a file.
 const MAX_TEXT_BYTES: usize = 100_000;
-const MAX_MODEL_BYTES: usize = 200;
 
 /// Set on the steps of a screen tool, for the indicator.
 #[derive(Clone, Serialize)]
@@ -90,6 +91,10 @@ pub enum ChatEvent {
         remaining_tokens: u64,
     },
     Notice {
+        text: String,
+    },
+    /// The saved model cannot be used any more; the choice is automatic again.
+    ModelReset {
         text: String,
     },
 }
@@ -408,8 +413,10 @@ pub(super) struct Chat {
     pub(super) gate: Gate,
     slot: tokio::sync::Mutex<Slot>,
     hidden: HiddenWords,
-    /// The model the user picked; otherwise the first that can use tools.
-    model: Mutex<Option<String>>,
+    /// The tool-capable models EVREN listed last.
+    pub(super) known: Mutex<Vec<Model>>,
+    /// A new session found the saved model gone; the next message says so.
+    pub(super) model_gone: AtomicBool,
     /// Raised when the folder or the key changes: an older session is dropped.
     epoch: AtomicU64,
     /// The page was loaded again, so the next use starts an empty conversation.
@@ -441,7 +448,7 @@ async fn halted(stop: &mut watch::Receiver<bool>) {
     let _ = stop.wait_for(|stopped| *stopped).await;
 }
 
-fn refused(message: impl Into<String>) -> CommandError {
+pub(super) fn refused(message: impl Into<String>) -> CommandError {
     CommandError::new("refused", message)
 }
 
@@ -534,6 +541,11 @@ impl Bridge {
             () = halted(&mut stop) => return Ok(STOPPED),
             ready = self.open_session(&mut slot) => ready?,
         }
+        if self.chat.model_gone.swap(false, Ordering::SeqCst) {
+            sink(ChatEvent::ModelReset {
+                text: model::GONE.into(),
+            });
+        }
         #[cfg(feature = "open-providers")]
         if let Some(text) = slot.answers.take() {
             sink(ChatEvent::Notice { text });
@@ -606,7 +618,17 @@ impl Bridge {
         }
         match result {
             Ok(()) => Ok(DONE),
-            Err(error) => Err(run_error(&error, session.take_model_failure())),
+            Err(error) => {
+                let failure = session.take_model_failure();
+                // Never sent again by itself; the user decides.
+                if let Some(ChatError::Api(EvrenError::Unexpected { status })) = &failure
+                    && !session.with_provider()
+                    && self.model_refused(session.model_id(), *status).await
+                {
+                    return Err(CommandError::new("model_gone", model::GONE_AFTER_SEND));
+                }
+                Err(run_error(&error, failure))
+            }
         }
     }
 
@@ -627,21 +649,14 @@ impl Bridge {
         let elsewhere = provider.is_some();
         #[cfg(not(feature = "open-providers"))]
         let elsewhere = false;
-        let chosen = lock(&self.chat.model).clone();
-        let model = match chosen {
-            // Another provider replaces it at once: EVREN is not asked.
-            _ if elsewhere => String::new(),
-            Some(model) => model,
-            None => client
-                .list_models()
-                .await?
-                .into_iter()
-                .find(|model| model.supports_tools())
-                .map(|model| model.id)
-                .ok_or_else(|| refused("Araç kullanabilen bir model bulunamadı."))?,
-        };
         let data_dir = self.data_dir.clone().ok_or_else(CommandError::unexpected)?;
         let settings = self.saved_settings(data_dir.clone()).await?;
+        // Another provider replaces it at once: EVREN is not asked.
+        let model = if elsewhere {
+            String::new()
+        } else {
+            self.model_for_new_session(&client, settings.model).await?
+        };
         #[cfg_attr(not(feature = "open-providers"), allow(unused_mut))]
         let mut session = AgentSession::start(SessionConfig {
             policy: self.policy_now(),
@@ -724,8 +739,14 @@ impl Bridge {
         if self.chat.fresh.swap(false, Ordering::SeqCst) {
             session.new_chat().await.map_err(session_error)?;
         }
-        if let Some(model) = lock(&self.chat.model).clone() {
-            session.set_model(model);
+        if !session.with_provider() {
+            let model = match settings.model {
+                Some(chosen) => Some(chosen.as_str().to_owned()),
+                None => self.automatic_now().await,
+            };
+            if let Some(model) = model {
+                session.set_model(model);
+            }
         }
         session.refresh_memory_notes();
         self.note_pending(session);
@@ -844,19 +865,13 @@ impl Bridge {
         self.chat.gate.stop();
         let mut slot = self.chat.slot.lock().await;
         self.chat.current(&mut slot);
+        // Another key may see other models.
+        lock(&self.chat.known).clear();
+        self.chat.model_gone.store(false, Ordering::SeqCst);
     }
 
     pub fn approval_answer(&self, id: u64, allow: bool) -> Result<(), CommandError> {
         self.chat.gate.answer(id, allow)
-    }
-
-    pub fn model_set(&self, id: String) -> Result<(), CommandError> {
-        if id.is_empty() || id.len() > MAX_MODEL_BYTES || id.chars().any(char::is_control) {
-            return Err(refused("Bu model seçilemiyor."));
-        }
-        self.chat
-            .gate
-            .while_idle(|| *lock(&self.chat.model) = Some(id))
     }
 
     pub async fn chat_new(&self) -> Result<(), CommandError> {
@@ -888,24 +903,6 @@ impl Bridge {
         {
             slot.session = None;
         }
-    }
-
-    pub async fn chat_keep(&self) -> Result<(), CommandError> {
-        let mut slot = self.quiet().await?;
-        self.open_session(&mut slot).await?;
-        let session = self.prepare(&mut slot).await?;
-        Self::evren_only(session)?;
-        session.start_saving().map_err(session_error)
-    }
-
-    pub async fn chat_continue(&self) -> Result<Vec<ChatLine>, CommandError> {
-        let mut slot = self.quiet().await?;
-        self.open_session(&mut slot).await?;
-        let session = self.prepare(&mut slot).await?;
-        Self::evren_only(session)?;
-        session.resume_latest().await.map_err(session_error)?;
-        self.note_pending(session);
-        Ok(lines(session.history()))
     }
 
     fn session_keys(&self) -> session::Keys {
