@@ -10,7 +10,10 @@ incelemesinin yerini tutmaz.** Ajan bu kodu yazmadı; yine de atladığı açık
 
 ## Sonuç
 
-**Sonraki durum (2026-12-30):** Bulgu 1, 2 ve 3 bu incelemeden sonra düzeltildi, 4 BT kılavuzuna
+**Sonraki durum (2026-12-30):** Aşağıdaki "İkinci inceleme" bölümü bu bölümü düzeltir: formül
+açığı ilk düzeltmeyle tam kapanmamıştı.
+
+Bulgu 1, 2 ve 3 bu incelemeden sonra düzeltildi, 4 BT kılavuzuna
 yazıldı. Düzeltmeler testlidir, ama bağımsız olarak yeniden incelenmedi. Aşağıdaki metin ve satır
 numaraları incelenen sürüme aittir.
 
@@ -141,3 +144,29 @@ Dosya, pencere, iş kalıbı veya hafıza içeriğine gizlenmiş bir talimat en 
 - Kurulumun gerçek Windows ve Pardus'ta davranışı; anahtar zinciri.
 - Yazılan dosyaların Excel ve LibreOffice'te davranışı. `npm audit` (ağ gerektirir).
 - İncelenen sürümün CI sonucu inceleme sırasında henüz tamamlanmamıştı.
+
+## İkinci inceleme (2026-12-30)
+
+İkinci bir yapay zekâ ajanı kodu yalnızca **okuyarak** inceledi; hiçbir şey çalıştırılmadı. Bulgular
+aşağıda düzeltildi (T6.15). Düzeltmeler testlidir, ama yeniden incelenmedi. Bu da bir insan
+incelemesinin yerini tutmaz.
+
+| Bulgu | Düzey | Yapılan |
+|---|---|---|
+| `edit_file` var olan bir CSV/TSV formülünü uzatabiliyordu | Orta | İlk formülden satır sonuna kadar her değişiklik reddediliyor. Virgülde kesilen `-5,5+…(` de formül sayılıyor |
+| Eski sohbet yalnızca açılınca "adları yeniden ekle" uyarısını yitiriyordu | Orta | Kullanıcı ad ekleyene kadar dosya eski biçimde kalır; yalnızca açmak dosyayı yazmaz |
+| Gizlenen ad, tireli iş kalıbı adından görünüyordu | Düşük | Ad listede sunulmuyor; iki harf ya da rakam arasındaki tire boşluk gibi eşleşiyor |
+| Maskeli sohbet, maskeleme kapalıyken açılınca açık gidiyordu | Düşük | Sohbet maskeli olduğunu saklar ve maskeli kalır; işareti olmayan dosya maskeli sayılır |
+| Sohbet açılırken "tekrar dene" ya da klasör değiştirme yanlış sohbete yol açıyordu | Düşük | Tekrar deneme bekletiliyor; klasör değişince bekleyen açma atılıyor |
+| Vekil ya da süzgeçten gelen 403/404, seçili modeli sildiriyordu | Düşük | Yalnızca model güncel listede yoksa bırakılıyor. Seçim kaydedilemese de kayıp model kullanılmıyor |
+| XML, denetimin okumadığı bir kodlama bildirebiliyordu | Düşük | UTF-8 ve windows-1254 dışındaki `encoding` reddediliyor |
+
+İlk incelemede "formül reddediliyor" (bulgu 2) denmesi eksikti: yeni içerik denetleniyordu, ama var
+olan formül uzatılabiliyordu. Formül denetimi bir tablo programının her ayırıcı ve dil ayarını
+bilemez; çözülmüş değil, daraltılmış sayılmalıdır.
+
+Açık kalanlar:
+
+- Ekran yardımcısı, kayıtta yalnızca tırnaksız, salt okunur bir yazı değiştiyse yine eylem yapar.
+- Gerçek pencereli testler (`screen_window.rs`, `tests/windows.rs`) derlenir ama CI çalıştırmaz.
+- Sohbet açmak, o sohbetin adlarını tüm sohbetlerin paylaştığı tek gizleme listesine ekler.

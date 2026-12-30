@@ -29,6 +29,7 @@ impl Bridge {
     async fn usable_models(&self, client: &EvrenClient) -> Result<Vec<Model>, EvrenError> {
         let mut models = client.list_models().await?;
         models.retain(|model| model.supports_tools() && ModelId::new(&model.id).is_some());
+        lock(&self.chat.gone).take_if(|gone| models.iter().any(|model| model.id == *gone));
         lock(&self.chat.known).clone_from(&models);
         Ok(models)
     }
@@ -108,14 +109,19 @@ impl Bridge {
         if !is_used(&lock(&self.choices)) {
             return false;
         }
-        let used = used.to_owned();
-        self.save_model(move |settings| {
-            if settings.model.is_some_and(|model| model.as_str() == used) {
-                settings.model = None;
-            }
-        })
-        .await
-        .is_ok()
+        let wanted = used.to_owned();
+        let saved = self
+            .save_model(move |settings| {
+                if settings.model.is_some_and(|model| model.as_str() == wanted) {
+                    settings.model = None;
+                }
+            })
+            .await
+            .is_ok();
+        if !saved {
+            *lock(&self.chat.gone) = Some(used.to_owned());
+        }
+        saved
     }
 
     pub(super) async fn model_for_new_session(
@@ -161,22 +167,20 @@ impl Bridge {
     }
 
     /// Whether a refused request was about the saved pick, which is then given
-    /// up. EVREN names no code for this, so the status decides; 400 also has
-    /// other causes, so there the model must be gone from the list.
+    /// up. EVREN names no code for this and a proxy or filter can answer the
+    /// same way, so the model must also be gone from a fresh list.
     pub(super) async fn model_refused(&self, used: &str, status: u16) -> bool {
         if !matches!(status, 400 | 403 | 404) {
             return false;
         }
         // What is remembered may be out of date.
         lock(&self.chat.known).clear();
-        if status == 400 {
-            let Ok(client) = self.client().await else {
-                return false;
-            };
-            match self.usable_models(&client).await {
-                Ok(usable) if !usable.iter().any(|model| model.id == used) => {}
-                _ => return false,
-            }
+        let Ok(client) = self.client().await else {
+            return false;
+        };
+        match self.usable_models(&client).await {
+            Ok(usable) if !usable.iter().any(|model| model.id == used) => {}
+            _ => return false,
         }
         self.forget_model(used).await
     }
