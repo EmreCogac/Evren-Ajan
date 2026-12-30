@@ -10,6 +10,10 @@ incelemesinin yerini tutmaz.** Ajan bu kodu yazmadı; yine de atladığı açık
 
 ## Sonuç
 
+**Sonraki durum (2026-12-30):** Bulgu 1, 2 ve 3 bu incelemeden sonra düzeltildi, 4 BT kılavuzuna
+yazıldı. Düzeltmeler testlidir, ama bağımsız olarak yeniden incelenmedi. Aşağıdaki metin ve satır
+numaraları incelenen sürüme aittir.
+
 Ciddi (yüksek veya kritik) bir açık bulunmadı. İki orta, iki düşük bulgu ve birkaç not var.
 Onaysız yazma, silme, komut veya ekran eylemi yolu bulunmadı. Güvenli Modda uygulamanın kendi
 kodundan EVREN dışında bir sunucuya bağlanan yol bulunmadı. `unsafe` kod yok.
@@ -66,6 +70,7 @@ Dosya, pencere, iş kalıbı veya hafıza içeriğine gizlenmiş bir talimat en 
   katmanından olduğu gibi geçer. Ad, her istekte açık olarak sağlayıcıya gider.
 - Öneri: Listenin değiştireceği açıklama ve adları `PRIVATE_DESCRIPTION` ile değiştirin veya
   dışarıda bırakın; sohbet boyunca katalog aynı baytlarda kalsın.
+- **Durum: düzeltildi.** Katalog her istekte gizleme listesinden geçiyor (`skills/tool.rs`).
 
 ### 2. Orta — write_file her uzantıyı kabul ediyor
 
@@ -77,6 +82,8 @@ Dosya, pencere, iş kalıbı veya hafıza içeriğine gizlenmiş bir talimat en 
   yoktur. Teknik olmayan kullanıcı içeriği değerlendiremeyebilir.
 - Öneri: Çalıştırılabilir ve betik uzantılarını reddedin; CSV'de `= + - @` ile başlayan hücreleri
   reddedin veya onay sorusunda açıkça uyarın.
+- **Durum: düzeltildi.** Yalnızca düz metin türleri yazılıyor; CSV/TSV'de formül reddediliyor
+  (`crates/core/src/tools/plain_text.rs`).
 
 ### 3. Düşük — Ekran eyleminde pencerenin geri kalanı karşılaştırılmıyor
 
@@ -84,12 +91,15 @@ Dosya, pencere, iş kalıbı veya hafıza içeriğine gizlenmiş bir talimat en 
 - Yol: Onay sorusu açıkken uygulama başlığı değiştirmeden başka bir kayda geçer. Pencere, süreç,
   başlık ve düğme aynı görünür; onaylanan tıklama yeni kayda uygulanır.
 - Öneri: Okuma ile eylem arasında penceredeki metinlerin özetini de karşılaştırın.
+- **Durum: düzeltildi.** Kutu, liste ve tablo içeriği değiştiyse eylem yapılmıyor. Düz yazı olarak
+  gösterilen bir farkı yakalamaz (`crates/screen/src/act.rs`, `record_digest`).
 
 ### 4. Düşük — WebView2 ve işletim sistemi davranışı programın elinde değil
 
 - WebView2'nin kendi güncelleme, tanılama ve çökme raporlama trafiği koddan denetlenmiyor ve
   doğrulanmadı. Windows çökme dökümleri sohbet metni içerebilir.
 - Öneri: BT kılavuzunda yazın; kurum ilkesiyle (GPO, güvenlik duvarı) kapatılıp ölçülsün.
+- **Durum: BT kılavuzu 1.1'e yazıldı.** Gerçek trafik ölçülmedi.
 
 ## Notlar (bilerek yapılmış veya sertleştirme)
 
@@ -99,7 +109,7 @@ Dosya, pencere, iş kalıbı veya hafıza içeriğine gizlenmiş bir talimat en 
    okutup modele gönderebilir.
 7. Maskeleme TC no, IBAN, telefon, e-posta ve kullanıcının listesini kapsar. Ad, adres, parola,
    dosyadaki API anahtarı ve resimler açık gider. Denetim kaydı düz metindir ve dosya adı içerir.
-8. `core`, `evren-client`, `masking`, `mcp-office`, `providers`, `cli` crate'lerinde
+8. (İlk iki eksik giderildi: `forbid(unsafe_code)` eklendi, `cargo-audit` sürümü sabitlendi.) `core`, `evren-client`, `masking`, `mcp-office`, `providers`, `cli` crate'lerinde
    `forbid(unsafe_code)` yok. CI'da `cargo-audit` sürümü sabit değil
    (`.github/workflows/ci.yml:77`, `:177`) ve `pull_request` tetikleyicisi yok. Kurulum dosyaları
    imzasız. Dosya ayrıştırıcı süreç bellek ve süre sınırlı, ama işletim sistemi kum havuzu yok.
