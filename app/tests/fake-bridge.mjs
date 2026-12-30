@@ -7,12 +7,16 @@ export function fakeBridge(state = {}) {
     text: "Madde 1\r\nMadde 2",
     memory: { enabled: false, locked: false, explanation: "Hafıza kapalı." },
     masking: { enabled: true, locked: false, explanation: "Maskeleme açık." },
+    history: { enabled: false, locked: false, explanation: "Geçmiş kapalı." },
+    chats: [],
+    current: null,
+    unreadable: 0,
+    opened: { turns: [], otherFolder: null, oldFormat: false },
     policyProblem: null,
     remaining: 1234,
     folder: null,
     picked: { name: "Belgeler", display: "Belgelerim/Belgeler" },
     undoable: null,
-    saved: [],
     models: [{ id: "m" }],
     records: [],
     skills: [],
@@ -53,6 +57,7 @@ export function fakeBridge(state = {}) {
         openMode: fake.openMode,
         masking: fake.masking,
         memory: fake.memory,
+        history: fake.history,
         policyProblem: fake.policyProblem,
       })),
     openModeOn: (version) => run("openModeOn", [version], () => void (fake.mode = "open")),
@@ -95,12 +100,14 @@ export function fakeBridge(state = {}) {
       run("settingsSet", [changes], () => {
         if (changes.masking !== undefined) fake.masking = { ...fake.masking, enabled: changes.masking };
         if (changes.memory !== undefined) fake.memory = { ...fake.memory, enabled: changes.memory };
+        if (changes.history !== undefined) fake.history = { ...fake.history, enabled: changes.history };
         return {
           signedIn: fake.signedIn,
           mode: fake.mode,
           openMode: fake.openMode,
           masking: fake.masking,
           memory: fake.memory,
+          history: fake.history,
           policyProblem: fake.policyProblem,
         };
       }),
@@ -167,9 +174,25 @@ export function fakeBridge(state = {}) {
         fake.undoable = null;
         return { target };
       }),
-    chatKeep: () => run("chatKeep", []),
-    chatContinue: () => run("chatContinue", [], () => fake.saved),
-    chatForget: () => run("chatForget", []),
+    chatList: () =>
+      run("chatList", [], () => ({ chats: [...fake.chats], current: fake.current, unreadable: fake.unreadable })),
+    chatOpen: (id) =>
+      run("chatOpen", [id], () => {
+        fake.current = id;
+        return fake.opened;
+      }),
+    chatDelete: (id) =>
+      run("chatDelete", [id], () => {
+        const wasCurrent = fake.current === id;
+        if (wasCurrent) fake.current = null;
+        fake.chats = fake.chats.filter((chat) => chat.id !== id);
+        return { wasCurrent };
+      }),
+    chatForget: () =>
+      run("chatForget", [], () => {
+        fake.chats = [];
+        fake.current = null;
+      }),
     linkOpen: (url) => run("linkOpen", [url]),
   });
 

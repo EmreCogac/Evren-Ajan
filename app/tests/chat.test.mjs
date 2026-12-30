@@ -399,7 +399,7 @@ test("a newer drop replaces the question; drops wait during an answer", async ()
   await settle();
   assert.equal(ui.all("dialog").length, 0);
   assert.equal(ui.note(), tr.folder.busy);
-  await ui.press(tr.folder.change);
+  await ui.press(tr.folder.changeShort);
   assert.equal(ui.called("folderPick").length, 0);
 
   await ui.say(approval(1));
@@ -425,61 +425,12 @@ test("undo names the file, runs once and reports what was undone", async () => {
 
 test("undo is not offered while an answer is written, and is after a stop", async () => {
   const ui = await setup({ undoable: "a.txt" });
-  await ui.press(tr.folder.change);
+  await ui.press(tr.folder.changeShort);
   assert.equal(ui.buttons(tr.chat.undo).length, 1);
   await ui.enter("soru");
   assert.equal(ui.byClass("undo")[0].getAttribute("hidden"), "");
   await ui.press(tr.chat.stop);
   assert.equal(ui.byClass("undo")[0].getAttribute("hidden"), null);
-});
-
-const keepBox = (ui) => ui.all("input").find((i) => i.getAttribute("type") === "checkbox");
-async function toggle(ui, checked) {
-  keepBox(ui).checked = checked;
-  keepBox(ui).dispatch("change");
-  await settle();
-}
-
-test("saving is off until asked for, and turning it off deletes after a question", async () => {
-  const ui = await setup();
-  assert.equal(keepBox(ui).checked, false);
-  assert.equal(ui.called("chatKeep").length, 0);
-  assert.match(ui.text(), /şifrele/);
-  await toggle(ui, true);
-  assert.equal(ui.called("chatKeep").length, 1);
-  await toggle(ui, false);
-  await ui.press(tr.cancel);
-  assert.equal(keepBox(ui).checked, true);
-  assert.equal(ui.called("chatForget").length, 0);
-  await toggle(ui, false);
-  await ui.press(tr.keep.remove);
-  assert.equal(ui.called("chatForget").length, 1);
-  assert.equal(keepBox(ui).checked, false);
-});
-
-test("continuing shows the saved turns as text and reminds of the hide list", async () => {
-  const saved = [{ role: "user", text: EVIL }, { role: "assistant", text: "tamam" }];
-  const ui = await setup({ saved });
-  await ui.press(tr.keep.resume);
-  assert.ok(ui.text().includes(EVIL));
-  assert.ok(ui.text().includes("tamam"));
-  assert.ok(ui.text().includes(tr.keep.hideList));
-  assert.equal(keepBox(ui).checked, true);
-  assert.equal(ui.called("chatKeep").length, 0);
-  assert.equal(ui.all("img").length + ui.all("script").length, 0);
-});
-
-test("no question can be sent while a saved conversation is being opened", async () => {
-  const ui = await setup();
-  let finish;
-  ui.bridge.chatContinue = () => new Promise((resolve) => (finish = resolve));
-  await ui.press(tr.keep.resume);
-  await ui.enter("soru");
-  assert.equal(ui.sends.length, 0);
-  finish([]);
-  await settle();
-  await ui.enter(null);
-  assert.equal(ui.sends.length, 1);
 });
 
 test("markup from any source stays text", async () => {

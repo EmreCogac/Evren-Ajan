@@ -13,6 +13,7 @@ export type Status = {
   mode: "secure" | "open";
   masking: Switch;
   memory: Switch;
+  history: Switch;
   policyProblem: string | null;
   openMode: OpenModeStatus;
 };
@@ -98,7 +99,7 @@ export type Bridge = {
   portalAddress: string | null;
 
   keyDelete(): Promise<void>;
-  settingsSet(changes: { masking?: boolean; memory?: boolean }): Promise<Status>;
+  settingsSet(changes: { masking?: boolean; memory?: boolean; history?: boolean }): Promise<Status>;
   /** `version` is that of the warning the user has just agreed to. */
   openModeOn(version: number): Promise<void>;
   /** Resolves with something the user still has to be told, if anything. */
@@ -202,6 +203,17 @@ export type ChatMessage =
   | { type: "quota"; remainingTokens: number | null }
   | { type: "notice"; text: string };
 export type SavedTurn = { role: "user" | "assistant"; text: string };
+/** `updated` is in milliseconds. `folder` is where the conversation was made. */
+export type ChatSummary = { id: string; title: string; folder: string | null; updated: number };
+/** Newest first. `current` is the open one, if it is saved. */
+export type ChatList = { chats: ChatSummary[]; current: string | null; unreadable: number };
+export type OpenedChat = {
+  turns: SavedTurn[];
+  /** Set when the conversation was made in another folder; the folder stays as it is. */
+  otherFolder: string | null;
+  /** Saved without the names of the hide list. */
+  oldFormat: boolean;
+};
 
 export type ChatBridge = {
   folder(): Promise<Folder | null>;
@@ -215,8 +227,10 @@ export type ChatBridge = {
   approvalAnswer(id: Id, allow: boolean): Promise<void>;
   undoPeek(): Promise<{ target: string } | null>;
   undo(): Promise<{ target: string }>;
-  chatKeep(): Promise<void>;
-  chatContinue(): Promise<SavedTurn[]>;
+  chatList(): Promise<ChatList>;
+  chatOpen(id: string): Promise<OpenedChat>;
+  chatDelete(id: string): Promise<{ wasCurrent: boolean }>;
+  /** Deletes every saved conversation. */
   chatForget(): Promise<void>;
   linkOpen(url: string): Promise<void>;
 };
@@ -238,8 +252,9 @@ export const tauriChatBridge: ChatBridge = {
   approvalAnswer: (id, allow) => invoke("approval_answer", { id, allow }),
   undoPeek: () => invoke("undo_peek"),
   undo: () => invoke("undo"),
-  chatKeep: () => invoke("chat_keep"),
-  chatContinue: () => invoke("chat_continue"),
+  chatList: () => invoke("chat_list"),
+  chatOpen: (id) => invoke("chat_open", { id }),
+  chatDelete: (id) => invoke("chat_delete", { id }),
   chatForget: () => invoke("chat_forget"),
   linkOpen: (url) => invoke("link_open", { url }),
 };

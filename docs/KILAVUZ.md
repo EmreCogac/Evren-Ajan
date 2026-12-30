@@ -80,7 +80,7 @@ Sonraki açılışlarda anahtarın ve şart onayın duruyorsa program doğrudan 
 İlk denemede asıl dosyan üzerinde çalışma; bir kopyasını al. Örneğin dosyayı `Masaüstü\deneme` gibi ayrı bir klasöre kopyala ve programda o klasörü seç. Aşağıdaki sınıf, öğrenci ve not adları uydurmadır.
 
 1. Kopyaladığın Excel dosyasını (`7-A-puan-listesi.xlsx`) bu klasöre koy. Program `.xlsx` ve `.ods` dosyalarını açar. Eski `.xls` ya da `.csv` dosyaları için dosyayı Excel'de ya da LibreOffice'te `.xlsx` veya `.ods` olarak kaydet.
-2. Sohbet ekranında soldaki menüde “Çalışma klasörü” bölümündeki “Klasör seç” düğmesine (ya da mesaj kutusunun altındaki küçük “Klasör seç” düğmesine) bas ve deneme klasörünü seç. “Yeni sohbet”, “Ayarlar”, “Hakkında” ve “Anahtarı değiştir” de soldaki menüdedir; pencere darsa menü üstte bir çubuk olur ve “Menü” düğmesiyle açılır. Bundan sonra yardımcı yalnızca bu klasöre erişebilir; ekranda “Yardımcı yalnızca bu klasöre erişebilir.” yazar. Klasörü değiştirmek istersen düğme “Klasörü değiştir” olur.
+2. Sohbet ekranında soldaki menüdeki “Klasör seç” düğmesine (ya da mesaj kutusunun altındaki aynı adlı küçük düğmeye) bas ve deneme klasörünü seç. Bundan sonra yardımcı yalnızca bu klasöre erişebilir. Klasörün yanındaki “Değiştir” ile başka klasör seçersin; adına basınca tam yolunu görürsün. “Yeni sohbet”, “Sohbetler” listesi, “Ayarlar” ve “Hakkında” da soldaki menüdedir; anahtarı “Ayarlar” > “Anahtar” bölümünden değiştirirsin. Pencere darsa menü üstte bir çubuk olur ve “Menü” düğmesiyle açılır.
 3. “Mesajın” kutusuna şunu yaz:
 
    > Klasördeki puan listesinden sınıf ortalamasını hesapla ve her öğrencinin ortalamasını yeni bir sütuna ekle.
@@ -136,8 +136,8 @@ Hafıza başta kapalıdır. Açmak zorunda değilsin.
 
 Sohbet geçmişi başta kapalıdır. Kapalıyken konuşma program kapanınca kaybolur.
 
-- **Açmak:** Sohbet ekranında “Sohbetler” başlığının altındaki “Geçmişi aç” düğmesine bas, ya da “Ayarlar” > “Gizlilik” bölümündeki “Sohbet geçmişi” anahtarını aç. Açıkken her konuşma ilk mesajından itibaren kendiliğinden saklanır.
-- **Nerede durur:** Yalnızca bu bilgisayarda, şifreli. Bu Windows hesabını kullanan herkes sohbetleri açabilir.
+- **Açmak:** Sohbet ekranında “Sohbetler” başlığının altındaki “Geçmişi aç” düğmesine bas, ya da “Ayarlar” > “Gizlilik” bölümündeki “Sohbet geçmişi” kutusunu işaretle. Açıkken her konuşma ilk mesajından itibaren kendiliğinden saklanır.
+- **Nerede durur:** Yalnızca bu bilgisayarda, şifreli. Bu bilgisayarda senin hesabını kullanan herkes sohbetleri açabilir.
 - **Açmak ve silmek:** “Sohbetler” listesinden bir sohbeti seçip devam edebilirsin. Çalışma klasörü kendiliğinden değişmez. Her satırdaki silme düğmesi o sohbeti, “Saklanan tüm sohbetleri sil” düğmesi hepsini siler. Silme geri alınamaz.
 - **Kapatmak:** Kapatınca yeni konuşmalar saklanmaz; eski kayıtlar silene kadar durur.
 - Yalnızca EVREN ile yapılan konuşmalar saklanır. Yöneticin sohbet geçmişini kapatmış olabilir.

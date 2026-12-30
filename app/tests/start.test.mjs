@@ -10,6 +10,8 @@ import { fakeDocument } from "./dom.mjs";
 
 test("says the project is unofficial and shows the version from the bridge", async () => {
   const app = await open({ signedIn: true, accepted: true });
+  assert.ok(app.text().includes(tr.unofficialShort));
+  await app.press(tr.about.open);
   assert.ok(app.text().includes(tr.unofficial));
   assert.ok(app.text().includes(tr.start.ready("1.2.3")));
 });
@@ -18,7 +20,7 @@ test("a failing bridge gives a calm message without the raw error", async () => 
   const app = await open({ signedIn: true, accepted: true }, (fake) => (fake.fail.appInfo = "unexpected"));
   assert.ok(app.text().includes(tr.start.failed));
   assert.ok(!app.text().includes("ham ayrıntı"));
-  assert.ok(app.text().includes(tr.unofficial));
+  assert.ok(app.text().includes(tr.unofficialShort));
 });
 
 test("a screen change moves focus to the new heading, the first screen does not", () => {
