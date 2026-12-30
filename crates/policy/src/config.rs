@@ -1,7 +1,8 @@
 //! Resolve the user's mode preference against the machine-wide policy.
 //!
 //! The administrator can permit Open Mode with `mode = "open"`. It still
-//! requires the user's explicit preference. `locked = true` enforces Secure
+//! requires the user's explicit preference: consent to the current warning
+//! text, in a build with `open-providers`. `locked = true` enforces Secure
 //! Mode regardless of either mode setting. Both fields are optional.
 //!
 //! `masking = "on"` or `"off"` fixes masking for every user of the machine.
@@ -49,6 +50,18 @@ use crate::{
 
 const MAX_POLICY_BYTES: u64 = 64 * 1024;
 
+/// The version of the warning shown before Open Mode. The interface keeps the
+/// same number next to the text; raise both when the text changes, so that
+/// everyone is asked again.
+pub const OPEN_WARNING_VERSION: u32 = 1;
+
+fn decide(permitted: bool, requested: Option<Mode>) -> Mode {
+    match requested {
+        Some(Mode::Open) if permitted => Mode::Open,
+        _ => Mode::Secure,
+    }
+}
+
 /// A configured or requested operating mode.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
 #[serde(try_from = "String")]
@@ -76,6 +89,7 @@ pub enum AdminPolicyError {
 pub struct PolicyConfig {
     mode: Mode,
     locked: bool,
+    open_permitted: bool,
     admin_error: Option<AdminPolicyError>,
     admin_masking: Option<AdminMasking>,
     admin_memory: AdminMemory,
@@ -113,6 +127,38 @@ impl PolicyConfig {
 
     pub fn mode(&self) -> Mode {
         self.mode
+    }
+
+    /// Whether the administrator permits Open Mode on this machine.
+    pub fn open_permitted(&self) -> bool {
+        self.open_permitted
+    }
+
+    /// This policy for a user whose saved consent is `accepted_warning`, the
+    /// version of the warning they agreed to. A build without `open-providers`
+    /// ignores it and stays in Secure Mode. A program built without that
+    /// feature passes `None` itself, as Cargo may still give it to this crate.
+    pub fn with_user_choice(&self, accepted_warning: Option<u32>) -> Self {
+        let asked =
+            cfg!(feature = "open-providers") && accepted_warning == Some(OPEN_WARNING_VERSION);
+        Self {
+            mode: decide(self.open_permitted, asked.then_some(Mode::Open)),
+            ..self.clone()
+        }
+    }
+
+    /// A policy that permits Open Mode, with a user who has not asked for it,
+    /// for tests of other crates.
+    #[cfg(any(test, feature = "test-util"))]
+    pub fn permitting_open_for_tests(locked: bool) -> Self {
+        Self::resolve(
+            None,
+            Ok(Some(AdminPolicy {
+                mode: Mode::Open,
+                locked,
+                ..AdminPolicy::default()
+            })),
+        )
     }
 
     /// `None` unless the administrator permits Open Mode and the user asked
@@ -302,6 +348,7 @@ impl PolicyConfig {
                 return Self {
                     mode: Mode::Secure,
                     locked: true,
+                    open_permitted: false,
                     admin_error: Some(error),
                     admin_masking: None,
                     admin_memory: AdminMemory::Off,
@@ -311,15 +358,12 @@ impl PolicyConfig {
             }
         };
 
-        let mode = if !admin.locked && admin.mode == Mode::Open {
-            requested_mode.unwrap_or_default()
-        } else {
-            Mode::Secure
-        };
+        let open_permitted = !admin.locked && admin.mode == Mode::Open;
 
         Self {
-            mode,
+            mode: decide(open_permitted, requested_mode),
             locked: admin.locked,
+            open_permitted,
             admin_error: None,
             admin_masking: admin.masking,
             admin_memory: admin.memory,
@@ -623,6 +667,32 @@ fn parse_admin_policy(contents: &str, trust: &Trust) -> Result<AdminPolicy, Admi
 
 #[cfg(test)]
 mod tests {
+    /// Consent counts only where the administrator permits it, only for the
+    /// current warning and only in a build made for it.
+    #[test]
+    fn consent_opens_only_a_permitted_open_build() {
+        let permitted = PolicyConfig::permitting_open_for_tests(false);
+        assert_eq!(permitted.mode(), Mode::Secure);
+        assert!(permitted.open_permitted());
+        let current = Some(OPEN_WARNING_VERSION);
+        let chosen = permitted.with_user_choice(current);
+        assert_eq!(
+            chosen.mode() == Mode::Open,
+            cfg!(feature = "open-providers")
+        );
+        for stale in [None, Some(0), Some(OPEN_WARNING_VERSION + 1)] {
+            assert_eq!(chosen.with_user_choice(stale).mode(), Mode::Secure);
+        }
+        for policy in [
+            PolicyConfig::permitting_open_for_tests(true),
+            PolicyConfig::for_tests(None, false),
+            PolicyConfig::unusable_for_tests(),
+        ] {
+            assert!(!policy.open_permitted(), "{policy:?}");
+            assert_eq!(policy.with_user_choice(current).mode(), Mode::Secure);
+        }
+    }
+
     use super::*;
     use crate::trusted_file::tests::Fixture;
 

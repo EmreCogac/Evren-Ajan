@@ -204,6 +204,7 @@ pub(super) fn app(server: &MockServer) -> App {
         shown: Mutex::new(None),
         policy: PolicyConfig::for_tests(None, false),
         chat: Default::default(),
+        mode: Default::default(),
     };
     App {
         bridge,
@@ -275,6 +276,11 @@ async fn status_has_the_contract_shape_and_no_key() {
             "masking": {"enabled": true, "locked": false, "explanation": "maske"},
             "memory": {"enabled": true, "locked": false, "explanation": "hafıza"},
             "policyProblem": null,
+            "openMode": {
+                "available": cfg!(feature = "open-providers"),
+                "locked": true,
+                "provider": false,
+            },
         })
     );
     app.bridge.key_delete().await.unwrap();

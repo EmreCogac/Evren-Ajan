@@ -2,10 +2,12 @@
 import type { Bridge, Status } from "../bridge.ts";
 import { button } from "../components/button.ts";
 import { el } from "../components/dom.ts";
+import type { ModeControl } from "../components/mode-badge.ts";
 import { tr } from "../i18n/tr.ts";
 import { aboutSection } from "./about.ts";
 import { keySection } from "./key.ts";
 import { memorySection } from "./memory.ts";
+import { modeSection } from "./mode.ts";
 import { privacySection } from "./privacy.ts";
 import { proxySection } from "./proxy.ts";
 import { actions, type Section } from "./shared.ts";
@@ -14,6 +16,7 @@ import { skillsSection } from "./skills.ts";
 export type SettingsOptions = {
   bridge: Bridge;
   status: Status;
+  mode: ModeControl;
   show: (content: Node[]) => void;
   /** Gets the status as the settings left it. */
   onBack: (status: Status) => void;
@@ -29,6 +32,7 @@ const SECTIONS = {
   key: keySection,
   about: aboutSection,
   proxy: proxySection,
+  mode: modeSection,
 };
 
 export function openSettings(doc: Document, options: SettingsOptions): void {
@@ -38,6 +42,7 @@ export function openSettings(doc: Document, options: SettingsOptions): void {
     doc,
     bridge: options.bridge,
     status: () => status,
+    mode: options.mode,
     setStatus: (next) => (status = next),
     onChangeKey: options.onChangeKey,
     onSignedOut: options.onSignedOut,
@@ -54,6 +59,8 @@ export function openSettings(doc: Document, options: SettingsOptions): void {
   const menu = () => {
     const names = Object.keys(tr.settings.sections) as (keyof typeof tr.settings.sections)[];
     const list = el(doc, "ul", { class: "menu" }, ...names.map((name) => item(name, tr.settings.sections[name])));
+    // A public build has no such thing as Open Mode.
+    if (status.openMode.available) list.appendChild(item("mode", tr.openMode.section));
     // Only where there is a proxy that takes a password, or one is still saved.
     const addProxy = () => list.appendChild(item("proxy", tr.proxy.section));
     options.bridge.proxyStatus().then(({ needed, saved }) => {

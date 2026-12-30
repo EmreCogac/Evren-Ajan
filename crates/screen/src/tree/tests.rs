@@ -256,3 +256,31 @@ fn what_a_walk_cannot_produce_is_not_within_limits() {
     };
     assert!(!many.is_within_limits());
 }
+
+#[test]
+fn a_walk_for_acting_reads_no_content_and_says_whether_it_saw_everything() {
+    let calls = Calls::default();
+    let long = "ş".repeat(MAX_VALUE_CHARS);
+    let boxes = (0..30)
+        .map(|i| Fake::new(&calls, Role::Edit, &format!("e{i}")).value_of(&long))
+        .collect();
+    let root = Fake::new(&calls, Role::Window, "p").with(boxes);
+    let later = || Instant::now() + Duration::from_secs(60);
+
+    assert!(!walk_with(&root, 1, later(), true, &mut |_| {}).1);
+
+    let mut kept = Vec::new();
+    let (snapshot, complete) = walk_with(&root, 1, later(), false, &mut |node: &Fake| {
+        kept.push(node.name.clone());
+    });
+    assert!(complete);
+    assert_eq!(snapshot.elements.len(), 31);
+    assert!(snapshot.elements.iter().all(|e| e.value.is_none()));
+    assert!(snapshot.elements.iter().map(|e| &e.name).eq(kept.iter()));
+
+    let many = (0..MAX_VISITED + 10)
+        .map(|i| Fake::new(&calls, Role::Text, &format!("t{i}")))
+        .collect();
+    let root = Fake::new(&calls, Role::Window, "p").with(many);
+    assert!(!walk_with(&root, 1, later(), false, &mut |_| {}).1);
+}

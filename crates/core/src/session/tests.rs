@@ -286,6 +286,7 @@ async fn every_tool_has_a_turkish_title() {
     assert!(names.len() >= 22, "{names:?}");
     assert_eq!(has_screen_tool(&session), evren_screen::AVAILABLE);
     assert_eq!(tool_title("screen_read"), "Pencere okuma");
+    assert_eq!(tool_title("screen_act"), "Pencerede tıklama ve yazma");
     for name in names {
         assert_ne!(tool_title(&name), name, "{name}");
     }
@@ -297,11 +298,12 @@ fn screen_switch(folders: &Folders, on: bool) -> UserSettings {
     UserSettings::load(&data_dir)
 }
 
+/// Reading and acting come and go together.
 fn has_screen_tool(session: &AgentSession<Refuse>) -> bool {
-    session
-        .tool_names()
-        .iter()
-        .any(|name| name == "screen_read")
+    let names = session.tool_names();
+    let has = |wanted: &str| names.iter().any(|name| name == wanted);
+    assert_eq!(has("screen_read"), has("screen_act"));
+    has("screen_read")
 }
 
 #[tokio::test]

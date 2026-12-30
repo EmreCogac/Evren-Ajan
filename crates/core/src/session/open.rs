@@ -1,6 +1,6 @@
 //! Using a model other than EVREN's, only in a build made for it.
 
-use evren_policy::approval::Approver;
+use evren_policy::{approval::Approver, config::PolicyConfig};
 use evren_providers::{ProviderModel, strings};
 
 use super::{AgentSession, SessionError};
@@ -13,6 +13,14 @@ pub(super) fn mark_build() {
 }
 
 impl<A: Approver + Sync> AgentSession<A> {
+    /// Takes over the mode as it is now. `false` means that this conversation
+    /// is with another provider and may not go on: drop the session.
+    #[must_use]
+    pub fn apply_mode(&mut self, policy: PolicyConfig) -> bool {
+        self.policy = policy;
+        self.policy.open_mode().is_some() || self.evren().is_some()
+    }
+
     /// Talks to `model` from a new, unsaved conversation on. Refused unless the
     /// resolved mode is Open. Nothing said to EVREN so far goes to `model`.
     /// Masking stays as it is. OCR and the quota belong to EVREN and are not

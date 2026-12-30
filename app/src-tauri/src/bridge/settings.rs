@@ -56,6 +56,7 @@ pub struct Status {
     pub masking: Switch,
     pub memory: Switch,
     pub policy_problem: Option<String>,
+    pub open_mode: super::mode::OpenModeStatus,
 }
 
 impl Bridge {
@@ -78,7 +79,7 @@ impl Bridge {
         let (masking_waits, memory_waits) = self.chat.pending();
         Ok(Status {
             signed_in,
-            mode: "secure",
+            mode: self.mode_name(),
             masking: Switch {
                 next_chat: masking_waits,
                 ..self.masking_state().into()
@@ -88,6 +89,7 @@ impl Bridge {
                 ..self.memory_state().into()
             },
             policy_problem: self.policy_problem.map(|problem| problem.to_string()),
+            open_mode: self.open_mode_status(),
         })
     }
 

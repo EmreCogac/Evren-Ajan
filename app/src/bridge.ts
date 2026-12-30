@@ -10,10 +10,19 @@ export type Switch = {
 };
 export type Status = {
   signedIn: boolean;
-  mode: "secure";
+  mode: "secure" | "open";
   masking: Switch;
   memory: Switch;
   policyProblem: string | null;
+  openMode: OpenModeStatus;
+};
+export type OpenModeStatus = {
+  /** `false` in a public build: there is nothing to switch. */
+  available: boolean;
+  /** The administrator does not permit it. */
+  locked: boolean;
+  /** Another provider is set up; until then everything goes to EVREN. */
+  provider: boolean;
 };
 export type Terms = { accepted: boolean; version: number; text: string | null };
 export type Quota = { remainingTokens: number | null };
@@ -56,6 +65,10 @@ export type Bridge = {
 
   keyDelete(): Promise<void>;
   settingsSet(changes: { masking?: boolean; memory?: boolean }): Promise<Status>;
+  /** `version` is that of the warning the user has just agreed to. */
+  openModeOn(version: number): Promise<void>;
+  /** Resolves with something the user still has to be told, if anything. */
+  openModeOff(): Promise<string | null>;
   portalOpen(): Promise<void>;
   /** Both read the clipboard inside the core; the key never comes to the page. */
   clipboardKeyFind(): Promise<{ found: boolean }>;
@@ -89,6 +102,8 @@ export const tauriBridge: Bridge = {
 
   keyDelete: () => invoke("key_delete"),
   settingsSet: (changes) => invoke("settings_set", changes),
+  openModeOn: (version) => invoke("open_mode_on", { version }),
+  openModeOff: () => invoke("open_mode_off"),
   portalOpen: () => invoke("portal_open"),
   clipboardKeyFind: () => invoke("clipboard_key_find"),
   clipboardKeySave: () => invoke("clipboard_key_save"),

@@ -1278,7 +1278,10 @@ name = "evren-providers"
 version = "0.1.0"
 dependencies = [
  "evren-policy",
+ "serde",
  "serde_json",
+ "tokio",
+ "wiremock",
  "zeroize",
 ]
 

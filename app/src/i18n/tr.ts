@@ -178,6 +178,15 @@ export const tr = {
   },
 
   openMode: {
+    // Raise it, together with OPEN_WARNING_VERSION in the core, when the warning changes.
+    version: 1,
+    section: ["Açık Mod", "Başka bir yapay zekâ sağlayıcısı kullanma"],
+    secureNow: "Şu anda Güvenli Mod açık.",
+    openNow: "Şu anda Açık Mod açık.",
+    enter: "Açık Mod'a geçmeyi incele",
+    leave: "Güvenli Mod'a dön",
+    noProvider:
+      "Henüz bir sağlayıcı eklenmedi. Sağlayıcı ekleyene kadar hiçbir şey değişmez: yazdıkların yalnızca EVREN'e gider.",
     title: "Açık Mod'a geçmeden önce bunları oku",
     body: [
       "Açık Mod'da yazdıkların ve dosyalarından okunan bölümler, seçtiğin sağlayıcıya gider; EVREN'e gitmez.",

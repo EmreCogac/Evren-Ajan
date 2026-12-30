@@ -15,6 +15,8 @@ test("each call names the command and arguments that app/src-tauri has", async (
     await tauriBridge.quota();
     await tauriBridge.keyDelete();
     await tauriBridge.settingsSet({ masking: false });
+    await tauriBridge.openModeOn(1);
+    await tauriBridge.openModeOff();
     await tauriBridge.portalOpen();
     await tauriBridge.clipboardKeyFind();
     await tauriBridge.clipboardKeySave();
@@ -47,6 +49,8 @@ test("each call names the command and arguments that app/src-tauri has", async (
       ["quota"],
       ["key_delete"],
       ["settings_set", { masking: false }],
+      ["open_mode_on", { version: 1 }],
+      ["open_mode_off"],
       ["portal_open"],
       ["clipboard_key_find"],
       ["clipboard_key_save"],
