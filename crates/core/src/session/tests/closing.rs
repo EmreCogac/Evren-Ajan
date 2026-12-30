@@ -14,10 +14,13 @@ use super::*;
 const NUMBER_AS_TEXT: &str = "12345678950";
 const IBAN: &str = "TR770000000000000000000042";
 
-/// Says yes and keeps what was asked, with the file as it was at that moment.
+/// Level and tool of each question, and the file as it was at that moment.
+type Asked = Arc<Mutex<Vec<(ApprovalLevel, String, Vec<u8>)>>>;
+
+/// Says yes and keeps what was asked.
 struct Yes {
     file: PathBuf,
-    asked: Arc<Mutex<Vec<(ApprovalLevel, String, Vec<u8>)>>>,
+    asked: Asked,
 }
 
 impl Approver for Yes {
@@ -150,7 +153,7 @@ async fn the_phase_2_example_job_keeps_personal_data_on_this_computer() {
     let original = class_list();
     fs::write(&file, &original).unwrap();
 
-    let asked = Arc::default();
+    let asked = Asked::default();
     let config = folders.config(&server, PolicyConfig::for_tests(None, false));
     let mut session = AgentSession::start(SessionConfig {
         approver: Yes {
