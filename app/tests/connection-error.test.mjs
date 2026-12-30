@@ -26,6 +26,7 @@ const nextSteps = {
   key_store: null,
   terms_required: connection.readTerms,
   no_credit: null,
+  model_gone: null,
   busy: null,
   proxy_auth: tr.proxy.open,
   policy: null,

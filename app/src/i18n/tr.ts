@@ -147,6 +147,8 @@ export const tr = {
       locked: "Bu ayarı yönetici belirlemiş; değiştirilemez.",
       not_found: "Aranan bilgi bulunamadı.",
       refused: "Bu işlem yapılamadı.",
+      model_gone:
+        "Seçtiğin model artık kullanılamıyor; Otomatik'e döndüm. Mesajını yeniden gönderebilirsin.",
       unexpected: "Beklenmeyen bir sorun oldu. Tekrar dene; sorun sürerse BT birimine bildir.",
     },
   },
@@ -291,6 +293,16 @@ export const tr = {
     use: "Bu klasörü kullan",
     keep: "Vazgeç",
     added: (name: string) => `${name} mesajına eklendi.`,
+  },
+
+  model: {
+    label: "Model",
+    automatic: "Otomatik",
+    recommended: "Otomatik (önerilen)",
+    retry: "Listeyi yenile",
+    listFailed: "Model listesi alınamadı. Mesajın yine gönderilir.",
+    gone: "Seçtiğin model artık kullanılamıyor; Otomatik'e döndüm.",
+    fromNext: "Model değişikliği bir sonraki mesajında geçerli olur.",
   },
 
   chat: {

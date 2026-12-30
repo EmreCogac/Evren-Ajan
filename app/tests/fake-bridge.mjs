@@ -18,6 +18,7 @@ export function fakeBridge(state = {}) {
     picked: { name: "Belgeler", display: "Belgelerim/Belgeler" },
     undoable: null,
     models: [{ id: "m" }],
+    chosen: null,
     records: [],
     skills: [],
     problems: [],
@@ -155,6 +156,13 @@ export function fakeBridge(state = {}) {
   const sends = [];
   let dropListener = () => {};
   Object.assign(bridge, {
+    modelChoice: () =>
+      run("modelChoice", [], () => ({
+        chosen: fake.chosen,
+        automatic: fake.models[0]?.id ?? null,
+        models: fake.models.map((model) => ({ ...model })),
+      })),
+    modelSet: (id) => run("modelSet", [id], () => void (fake.chosen = id)),
     folder: () => run("folder", [], () => fake.folder),
     folderPick: () => run("folderPick", [], () => (fake.folder = fake.picked)),
     drops: (listener) => run("drops", [], () => void (dropListener = listener)),

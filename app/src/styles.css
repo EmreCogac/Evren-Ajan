@@ -843,6 +843,82 @@ button[data-new] {
   text-overflow: ellipsis;
 }
 
+/* The folder and the model share the row and both give way to long names. */
+.chips {
+  display: flex;
+  flex: 0 1 auto;
+  gap: var(--space-2);
+  align-items: center;
+  min-width: 0;
+  /* Room for the send button beside them. */
+  max-width: calc(100% - 2.75rem - var(--space-2));
+}
+
+/* No percentages: they would upset the width the row works out for the pair. */
+.chips > .chip,
+.model,
+.model-chip {
+  min-width: 0;
+}
+
+.chips > .chip {
+  /* The folder is also named in the menu, so it gives way first. */
+  flex-shrink: 2;
+  max-width: 16rem;
+}
+
+.model {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.model [hidden] {
+  display: none;
+}
+
+.model-chip {
+  position: relative;
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  box-sizing: border-box;
+  min-height: 2.75rem;
+  max-width: 14rem;
+  padding-inline: var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: 2rem;
+  font-size: 0.95rem;
+}
+
+.model-name {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.model-chip .icon {
+  flex: none;
+  transform: rotate(90deg);
+}
+
+.model-chip select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.model-chip:has(select:hover) {
+  background: var(--hover);
+}
+
+.model-chip:has(select:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
 button[data-round] {
   display: grid;
   place-items: center;
@@ -1469,6 +1545,7 @@ dialog.approval[open] {
   .undo,
   .sidebar,
   #chat > .composer,
+  .model-chip,
   .examples button {
     border-color: CanvasText;
   }

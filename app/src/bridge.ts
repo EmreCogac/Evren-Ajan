@@ -201,7 +201,9 @@ export type ChatMessage =
   | { type: "tool"; id: Id; title: string; target: string; state: ToolState; screen?: ScreenUse }
   | ({ type: "approval" } & ApprovalRequest)
   | { type: "quota"; remainingTokens: number | null }
-  | { type: "notice"; text: string };
+  | { type: "notice"; text: string }
+  /** The saved model cannot be used; the choice is automatic again. */
+  | { type: "modelReset"; text: string };
 export type SavedTurn = { role: "user" | "assistant"; text: string };
 /** `updated` is in milliseconds. `folder` is where the conversation was made. */
 export type ChatSummary = { id: string; title: string; folder: string | null; updated: number };
@@ -215,7 +217,13 @@ export type OpenedChat = {
   oldFormat: boolean;
 };
 
+/** `models` is empty when EVREN's list could not be read. */
+export type ModelChoice = { chosen: string | null; automatic: string | null; models: { id: string }[] };
+
 export type ChatBridge = {
+  modelChoice(): Promise<ModelChoice>;
+  /** `null` is automatic. */
+  modelSet(id: string | null): Promise<void>;
   folder(): Promise<Folder | null>;
   folderPick(): Promise<Folder | null>;
   drops(listener: (drop: Drop) => void): Promise<void>;
@@ -242,6 +250,8 @@ function channel<T>(listener: (message: T) => void): Channel<T> {
 }
 
 export const tauriChatBridge: ChatBridge = {
+  modelChoice: () => invoke("model_choice"),
+  modelSet: (id) => invoke("model_set", { id }),
   folder: () => invoke("folder"),
   folderPick: () => invoke("folder_pick"),
   drops: (listener) => invoke("drops", { channel: channel(listener) }),
