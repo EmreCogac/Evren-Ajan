@@ -182,7 +182,14 @@ fn client(server: &MockServer) -> EvrenClient {
     .unwrap()
 }
 
+/// Not a test of its own: what the office tools start to parse a document.
+#[test]
+fn parser_child() {
+    evren_core::parser::testing::serve_if_child();
+}
+
 async fn talk_to(server: &MockServer, settings: Settings, typed: &[&str]) -> String {
+    evren_core::parser::testing::use_test_child("chat::e2e::parser_child");
     let script = Arc::new(Script::new(&[]));
     let input = Arc::new(Typed(Mutex::new(
         typed.iter().map(|&line| line.to_owned()).collect(),
