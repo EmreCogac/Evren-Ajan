@@ -267,8 +267,22 @@ fn no_command_takes_a_path_or_a_host() {
                 "channel: Channel<ChatEvent>",
             ];
             let link = parameter == "url: String" && signature.contains("fn link_open(");
+            // What the user types for Open Mode's one provider. These three alone
+            // take a server's address; the core accepts it only in Open Mode, and
+            // a public build refuses it.
+            let typed = [
+                "kind: String",
+                "address: String",
+                "key: Option<String>",
+                "host: String",
+                "model: String",
+            ];
+            let provider = ["provider_preview", "provider_test", "provider_save"]
+                .iter()
+                .any(|name| signature.contains(&format!("fn {name}(")))
+                && typed.contains(&parameter);
             assert!(
-                link || handles.contains(&parameter) || allowed.contains(&parameter),
+                link || provider || handles.contains(&parameter) || allowed.contains(&parameter),
                 "{parameter}"
             );
         }
@@ -310,6 +324,8 @@ fn rust_dependencies_are_the_expected_ones() {
             "evren-client",
             "evren-core",
             "evren-policy",
+            // Optional: only an open build has it.
+            "evren-providers",
             "open",
             "rfd",
             "serde",
