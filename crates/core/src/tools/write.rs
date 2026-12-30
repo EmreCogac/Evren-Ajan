@@ -535,7 +535,7 @@ mod tests {
         }
         let sandbox = Sandbox::new();
         sandbox.write("a.bat", b"eski");
-        sandbox.write("a.csv", b"=1;x\r\n");
+        sandbox.write("a.csv", b"x;=1\r\n");
         let context = WriteContext::new(sandbox.context.clone());
         let registry = registry(&context);
         for (tool, arguments) in [
@@ -562,7 +562,7 @@ mod tests {
         EditFile(context)
             .run(&json!({"path": "a.csv", "old_text": "x", "new_text": "-5"}))
             .unwrap();
-        assert_eq!(fs::read(sandbox.path("a.csv")).unwrap(), b"=1;-5\r\n");
+        assert_eq!(fs::read(sandbox.path("a.csv")).unwrap(), b"-5;=1\r\n");
     }
 
     #[test]

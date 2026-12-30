@@ -254,6 +254,8 @@ pub(crate) struct SavedChat {
     pub messages: Vec<Message>,
     /// The names that were hidden; `None` in a file made before they were kept.
     pub hidden: Option<Vec<String>>,
+    /// Whether it was masked; a file without the mark counts as masked.
+    pub masked: bool,
     /// The folder the conversation was made in.
     pub folder: Option<String>,
     pub stamp: Stamp,
@@ -315,7 +317,7 @@ impl HistoryStore {
     /// already exists but the key is gone, it fails with
     /// [`HistoryError::KeyMissing`] rather than start over with a new key.
     pub fn save(&self, id: &SessionId, messages: &[Message]) -> Result<(), HistoryError> {
-        let mut buffer = encode(messages, None, None)?;
+        let mut buffer = encode(messages, None, true, None)?;
         let _lock = self.dir.lock()?;
         self.write_session(id, &mut buffer)?;
         Ok(())
@@ -328,10 +330,11 @@ impl HistoryStore {
         id: &SessionId,
         messages: &[Message],
         hidden: Option<&[String]>,
+        masked: bool,
         folder: Option<&str>,
         expected: Option<Stamp>,
     ) -> Result<Stamp, HistoryError> {
-        let mut buffer = encode(messages, hidden, folder)?;
+        let mut buffer = encode(messages, hidden, masked, folder)?;
         let _lock = self.dir.lock()?;
         match (expected, stamp_of(&self.session_path(id))?) {
             (None, None) => {}
@@ -657,6 +660,7 @@ impl fmt::Debug for HistoryStore {
 fn encode(
     messages: &[Message],
     hidden: Option<&[String]>,
+    masked: bool,
     folder: Option<&str>,
 ) -> Result<Zeroizing<Vec<u8>>, HistoryError> {
     #[derive(Serialize)]
@@ -664,6 +668,7 @@ fn encode(
         messages: &'a [Message],
         #[serde(skip_serializing_if = "Option::is_none")]
         hidden: Option<&'a [String]>,
+        masked: bool,
         #[serde(skip_serializing_if = "Option::is_none")]
         folder: Option<&'a str>,
     }
@@ -671,6 +676,7 @@ fn encode(
     let document = Document {
         messages,
         hidden,
+        masked,
         folder,
     };
     let mut buffer = Zeroizing::new(Vec::new());
@@ -696,6 +702,8 @@ struct StoredDocument {
     messages: Vec<StoredMessage>,
     #[serde(default)]
     hidden: Option<Vec<String>>,
+    #[serde(default)]
+    masked: Option<bool>,
     #[serde(default)]
     folder: Option<String>,
 }
@@ -746,6 +754,7 @@ fn decode_file(key: &HistoryKey, id: &SessionId, file: &[u8]) -> Result<SavedCha
     Ok(SavedChat {
         messages: decode(document.messages)?,
         hidden: document.hidden,
+        masked: document.masked.unwrap_or(true),
         folder: document.folder,
         stamp,
     })
@@ -1642,6 +1651,7 @@ mod tests {
                 &id(name),
                 &[Message::user(text)],
                 Some(&[]),
+                true,
                 Some("/bir/Belgeler"),
                 None,
             )
@@ -1732,7 +1742,7 @@ mod tests {
         store.save(&id("blank"), &[]).unwrap();
 
         let chat = store.load_chat(&id("old")).unwrap();
-        assert!(chat.hidden.is_none() && chat.folder.is_none());
+        assert!(chat.hidden.is_none() && chat.folder.is_none() && chat.masked);
         let list = store.summaries().unwrap();
         assert_eq!(list.chats.len(), 1);
         assert_eq!(list.chats[0].title, SECRET_TEXT);
@@ -1778,6 +1788,7 @@ mod tests {
                 &id("a"),
                 &[Message::user("iki")],
                 None,
+                true,
                 None,
                 Some(expected),
             )

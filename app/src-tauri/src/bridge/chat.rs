@@ -417,6 +417,8 @@ pub(super) struct Chat {
     pub(super) known: Mutex<Vec<Model>>,
     /// A new session found the saved model gone; the next message says so.
     pub(super) model_gone: AtomicBool,
+    /// A model found gone while going back to automatic could not be saved.
+    pub(super) gone: Mutex<Option<String>>,
     /// Raised when the folder or the key changes: an older session is dropped.
     epoch: AtomicU64,
     /// The page was loaded again, so the next use starts an empty conversation.
@@ -740,9 +742,12 @@ impl Bridge {
             session.new_chat().await.map_err(session_error)?;
         }
         if !session.with_provider() {
+            let gone = lock(&self.chat.gone).clone();
             let model = match settings.model {
-                Some(chosen) => Some(chosen.as_str().to_owned()),
-                None => self.automatic_now().await,
+                Some(chosen) if gone.as_deref() != Some(chosen.as_str()) => {
+                    Some(chosen.as_str().to_owned())
+                }
+                _ => self.automatic_now().await,
             };
             if let Some(model) = model {
                 session.set_model(model);
@@ -867,6 +872,7 @@ impl Bridge {
         self.chat.current(&mut slot);
         // Another key may see other models.
         lock(&self.chat.known).clear();
+        *lock(&self.chat.gone) = None;
         self.chat.model_gone.store(false, Ordering::SeqCst);
     }
 

@@ -175,9 +175,14 @@ export function createChat(
     changed: () => {
       // Another folder is another conversation in the core.
       const folder = folderBar.folder?.display ?? null;
-      if (shownFolder !== null && folder !== shownFolder && talked) {
-        clear();
-        say(tr.chat.newChatStarted);
+      if (shownFolder !== null && folder !== shownFolder) {
+        if (talked) {
+          clear();
+          say(tr.chat.newChatStarted);
+        } else {
+          // A saved conversation still being opened belongs to the old folder.
+          epoch++;
+        }
       }
       shownFolder = folder;
       enable();
@@ -337,7 +342,7 @@ export function createChat(
           options.enterProxy &&
           (() => void options.enterProxy!().then((saved) => saved && say(tr.proxy.savedRetry))),
         retry: () => {
-          if (current) return Promise.reject({ code: "busy_chat" });
+          if (current || holding) return Promise.reject({ code: "busy_chat" });
           if (!folderBar.folder) return Promise.reject({ code: "no_folder" });
           if (field.value === run.text) fill("");
           if (run.turn.empty) {

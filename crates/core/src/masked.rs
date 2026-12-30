@@ -93,6 +93,10 @@ impl HiddenWords {
         Ok(())
     }
 
+    pub(crate) fn with_list<T>(&self, read: impl FnOnce(&HideList) -> T) -> T {
+        read(&lock(&self.0))
+    }
+
     /// The list, only for showing it to the user.
     pub fn entries(&self) -> Vec<String> {
         lock(&self.0).entries().map(str::to_owned).collect()

@@ -114,6 +114,20 @@ fn tool_results(history: &[Message]) -> Vec<&str> {
 }
 
 #[test]
+fn a_hidden_name_is_not_offered_among_the_skills() {
+    let scratch = Scratch::new();
+    scratch.skill("ayse-yilmaz-dilekce", "description: Dilekçe.", "x");
+    let hidden = crate::masked::HiddenWords::default();
+    let tool = scratch.tool().hiding(hidden.clone());
+    assert!(load(&tool, "yok").contains("ayse-yilmaz-dilekce"));
+
+    hidden.add("Ayşe Yılmaz").unwrap();
+    let text = load(&tool, "yok");
+    assert!(text.starts_with("Bu adda bir skill yok."), "{text}");
+    assert!(!text.contains("ayse"), "{text}");
+}
+
+#[test]
 fn the_catalogue_lists_names_and_descriptions_only_and_never_changes() {
     let scratch = Scratch::new();
     scratch.skill("aaa", "description: Benim işim.", "GİZLİ-GÖVDE");

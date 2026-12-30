@@ -261,6 +261,29 @@ test("an opened conversation that arrives after the page moved on is dropped", a
   assert.ok(!ui.log.textContent.includes("eski konuşma"));
 });
 
+test("another folder drops a conversation that is still opening, also on an empty page", async () => {
+  const ui = await setup({ picked: { name: "Diger", display: "Belgelerim/Diger" } });
+  let finish;
+  ui.bridge.chatOpen = () => new Promise((resolve) => (finish = resolve));
+  await ui.click(ui.row("Birinci"));
+  await ui.click(ui.all("button").find((b) => b.getAttribute("aria-label") === tr.folder.change));
+  finish({ turns: [{ role: "user", text: "eski konuşma" }], otherFolder: null, oldFormat: false });
+  await settle();
+  assert.ok(!ui.log.textContent.includes("eski konuşma"));
+});
+
+test("retry waits while a saved conversation is opening", async () => {
+  const ui = await setup();
+  ui.fail.chatSend = "offline";
+  await ui.ask("soru");
+  delete ui.fail.chatSend;
+  ui.bridge.chatOpen = () => new Promise(() => {});
+  await ui.click(ui.row("Birinci"));
+  await ui.press(text.replaceConfirm);
+  await ui.press(tr.connection.retry);
+  assert.equal(ui.sends.length, 0);
+});
+
 test("settings: the switch keeps what was saved and offers to delete it", async () => {
   const app = await open({ signedIn: true, accepted: true, history: ON, chats: CHATS });
   await app.press(tr.settings.open);

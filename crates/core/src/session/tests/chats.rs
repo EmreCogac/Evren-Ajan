@@ -108,6 +108,75 @@ async fn a_reopened_conversation_in_a_new_run_still_hides_the_names() {
     assert_eq!(second.history().len(), 4);
 }
 
+/// Saves a conversation the way versions before the hidden names did.
+fn keep_old(folders: &Folders, id: &SessionId, text: &str) -> PathBuf {
+    let dir = folders.0.join("data").join(HISTORY_DIR);
+    let store = HistoryStore::open(&dir, Shared(folders.1.clone())).unwrap();
+    store.save(id, &[Message::user(text)]).unwrap();
+    dir.join(format!("session-{}.evh", id.as_str()))
+}
+
+#[tokio::test]
+async fn an_old_conversation_keeps_its_reminder_until_a_name_is_added() {
+    let (folders, server) = (Folders::new(), gateway().await);
+    let id = SessionId::new("eski").unwrap();
+    let file = keep_old(&folders, &id, "Zerrin icin yazi");
+    let before = fs::read(&file).unwrap();
+
+    let mut session = run_of(&folders, &server).await;
+    // A word left over from another chat is not this chat's names.
+    session.hide("Mehmet").unwrap();
+    assert!(session.open_chat(&id).await.unwrap().old_format);
+    session.keep_hidden_names();
+    session.new_chat().await.unwrap();
+    assert_eq!(fs::read(&file).unwrap(), before);
+
+    assert!(session.open_chat(&id).await.unwrap().old_format);
+    say(&mut session, "devam").await;
+    session.new_chat().await.unwrap();
+    assert!(session.open_chat(&id).await.unwrap().old_format);
+
+    session.hide("Zerrin").unwrap();
+    session.new_chat().await.unwrap();
+    let mut next = run_of(&folders, &server).await;
+    assert!(!next.open_chat(&id).await.unwrap().old_format);
+    assert_eq!(next.hidden_entries(), ["Mehmet", "Zerrin"]);
+}
+
+#[tokio::test]
+async fn a_masked_conversation_stays_masked_when_opened_with_masking_off() {
+    let (folders, server) = (Folders::new(), gateway().await);
+    let mut first = run_of(&folders, &server).await;
+    say(&mut first, &format!("Kimlik no {TCKN}")).await;
+    let masked = first.current_chat().unwrap().clone();
+    let old = SessionId::new("eski").unwrap();
+    keep_old(&folders, &old, "eski");
+
+    let mut config = folders.config(&server, PolicyConfig::for_tests(None, false));
+    config.settings = settings(true);
+    config.settings.masking = Some(false);
+    let mut session = AgentSession::start(config).await.unwrap();
+    say(&mut session, &format!("Kimlik no {TCKN}")).await;
+    let plain = session.current_chat().unwrap().clone();
+
+    session.open_chat(&masked).await.unwrap();
+    assert!(session.masking_active());
+    say(&mut session, "devam").await;
+    let last = bodies(&server).await.pop().unwrap();
+    assert!(!last.contains(TCKN), "{last}");
+
+    session.new_chat().await.unwrap();
+    assert!(!session.masking_active());
+    session.open_chat(&plain).await.unwrap();
+    assert!(!session.masking_active());
+    session.open_chat(&old).await.unwrap();
+    assert!(session.masking_active());
+    // Still marked after being written again.
+    session.new_chat().await.unwrap();
+    session.open_chat(&masked).await.unwrap();
+    assert!(session.masking_active());
+}
+
 #[tokio::test]
 async fn nothing_opens_when_the_names_do_not_fit_the_list() {
     let (folders, server) = (Folders::new(), gateway().await);

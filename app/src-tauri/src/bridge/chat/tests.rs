@@ -961,11 +961,22 @@ async fn a_refused_model_is_given_up_and_nothing_is_sent_again() {
     chat.plan([fails(400, "bad_request")]);
     assert_eq!(code(chat.ask("uzun").await.0), "unexpected");
     assert_eq!(chat.saved_model().as_deref(), Some("a"));
+    // A proxy or filter can answer 403 or 404 while the model is still there.
+    for status in [403, 404] {
+        chat.plan([fails(status, "blocked")]);
+        assert_eq!(code(chat.ask("engel").await.0), "unexpected", "{status}");
+    }
+    // Nor is the pick given up when the list cannot be read.
+    *lock(&chat.listed) = None;
+    chat.plan([fails(404, "blocked")]);
+    assert_eq!(code(chat.ask("engel").await.0), "unexpected");
+    assert_eq!(chat.saved_model().as_deref(), Some("a"));
 
+    chat.list(&[("glm-5.3", true)]);
     chat.plan([fails(404, "model_not_found")]);
     assert_eq!(code(chat.ask("yine").await.0), "model_gone");
     assert_eq!(chat.saved_model(), None);
-    assert_eq!(chat.requests().await.len(), 4);
+    assert_eq!(chat.requests().await.len(), 7);
     chat.ask("sonra").await.0.unwrap();
     assert_eq!(chat.asked_models().await.last().unwrap(), "glm-5.3");
 }
@@ -987,6 +998,22 @@ async fn a_model_that_left_the_list_is_reported_once() {
     assert_eq!(resets(&events), 1);
     assert_eq!(chat.saved_model(), None);
     assert_eq!(resets(&chat.ask("ikinci").await.1), 0);
+    assert_eq!(chat.asked_models().await, ["glm-5.3", "glm-5.3"]);
+}
+
+#[tokio::test]
+async fn a_gone_model_is_not_used_when_it_cannot_be_forgotten() {
+    let chat = chatting().await;
+    chat.list(&OFFERED);
+    chat.pick("a").await;
+    // A folder where the lock file goes: no choice can be saved.
+    let lock_file = chat.app.folder.0.join("settings.lock");
+    let _ = fs::remove_file(&lock_file);
+    fs::create_dir(&lock_file).unwrap();
+    chat.list(&[("glm-5.3", true)]);
+    chat.ask("ilk").await.0.unwrap();
+    chat.ask("ikinci").await.0.unwrap();
+    assert_eq!(chat.saved_model().as_deref(), Some("a"));
     assert_eq!(chat.asked_models().await, ["glm-5.3", "glm-5.3"]);
 }
 

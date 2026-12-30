@@ -191,16 +191,32 @@ struct Saving {
     stamp: Option<Stamp>,
     /// The folder the conversation was made in.
     folder: Option<String>,
-    /// Opened from a file that kept no hidden names.
+    /// Opened from a file that kept no hidden names, and none added since.
     old_format: bool,
-    /// The hidden names that are in the file.
+    /// The hide list as it was when the file was last read or written.
     names: Vec<String>,
 }
 
 impl Saving {
+    /// Whether the list changed in a way the file should take over. An old
+    /// file waits for a name the user adds: rewriting it with only the names
+    /// left over from other chats would end its reminder.
+    fn names_changed(&self, names: &[String]) -> bool {
+        if self.old_format {
+            names.iter().any(|name| !self.names.contains(name))
+        } else {
+            self.names != names
+        }
+    }
+
     /// Writes the conversation; an empty one makes no file. `true` when it had
     /// to go into a new file because another window wrote the old one.
-    fn write(&mut self, history: &[Message], hidden: &HiddenWords) -> Result<bool, HistoryError> {
+    fn write(
+        &mut self,
+        history: &[Message],
+        hidden: &HiddenWords,
+        masked: bool,
+    ) -> Result<bool, HistoryError> {
         if !history
             .iter()
             .any(|message| matches!(message, Message::User { .. }))
@@ -208,11 +224,12 @@ impl Saving {
             return Ok(false);
         }
         let names = hidden.entries();
-        // Until a name is added, an old file keeps its reminder.
-        let stored = (!self.old_format || !names.is_empty()).then_some(names.as_slice());
+        let old_format = self.old_format && !self.names_changed(&names);
+        let stored = (!old_format).then_some(names.as_slice());
         let save = |id: &SessionId, stamp| {
+            let folder = self.folder.as_deref();
             self.store
-                .save_chat(id, history, stored, self.folder.as_deref(), stamp)
+                .save_chat(id, history, stored, masked, folder, stamp)
         };
         let mut apart = false;
         let stamp = match save(&self.id, self.stamp) {
@@ -226,6 +243,7 @@ impl Saving {
             result => result?,
         };
         self.stamp = Some(stamp);
+        self.old_format = old_format;
         self.names = names;
         Ok(apart)
     }
@@ -239,11 +257,12 @@ fn persist(
     notices: &mut Vec<String>,
     history: &[Message],
     hidden: &HiddenWords,
+    masked: bool,
 ) -> Result<(), HistoryError> {
     let Some(current) = saving else {
         return Ok(());
     };
-    match current.write(history, hidden) {
+    match current.write(history, hidden, masked) {
         Ok(apart) => {
             if apart {
                 notices.push(SAVED_APART.to_owned());
@@ -371,6 +390,7 @@ fn tools(
     audit: &Arc<AuditLog>,
     skills: &SkillSet,
     client: &Arc<EvrenClient>,
+    hidden: &HiddenWords,
 ) -> Result<ToolRegistry, SessionError> {
     let files = FileContext::new(writes.workspace().clone(), Arc::clone(audit));
     let mut registry = ToolRegistry::new();
@@ -383,7 +403,7 @@ fn tools(
     }
     registry.register(Box::new(OcrTool::new(files, Arc::clone(client))))?;
     if let Some(skill) = SkillTool::new(skills.clone(), Arc::clone(audit)) {
-        registry.register(Box::new(skill))?;
+        registry.register(Box::new(skill.hiding(hidden.clone())))?;
     }
     Ok(registry)
 }
@@ -418,7 +438,7 @@ impl<A: Approver + Sync> AgentSession<A> {
         )
         .with_hidden_words(hidden.clone())
         .with_skills(skills.clone());
-        let registry = tools(&writes, &audit, &skills, &client)?;
+        let registry = tools(&writes, &audit, &skills, &client, &hidden)?;
         let agent = Agent::new(model, approver, registry);
         let mut session = Self {
             agent,
@@ -437,13 +457,18 @@ impl<A: Approver + Sync> AgentSession<A> {
             hidden,
             notices: Vec::new(),
         };
-        session.begin(Vec::new()).await?;
+        session.begin(Vec::new(), false).await?;
         Ok(session)
     }
 
     /// Starts a conversation with `history`: forgets the placeholders, applies
-    /// the switches as they are now and puts the memory notes in place.
-    async fn begin(&mut self, history: Vec<Message>) -> Result<(), SessionError> {
+    /// the switches as they are now and puts the memory notes in place. One
+    /// that was masked before stays masked, whatever the switch says now.
+    async fn begin(
+        &mut self,
+        history: Vec<Message>,
+        masked_before: bool,
+    ) -> Result<(), SessionError> {
         let memory = if self.memory_wanted() {
             match self.open_memory() {
                 Ok(store) => Some(store),
@@ -492,7 +517,7 @@ impl<A: Approver + Sync> AgentSession<A> {
             },
             None => None,
         };
-        let masked = self.masking().enabled;
+        let masked = masked_before || self.masking().enabled;
         let model = self.agent.model_mut();
         model.reset();
         model.set_enabled(masked);
@@ -606,7 +631,7 @@ impl<A: Approver + Sync> AgentSession<A> {
             || self.memory_active() != self.memory_wanted()
             || self.screen_in_use != screen_wanted;
         if differs && self.agent.history().is_empty() {
-            self.begin(Vec::new()).await?;
+            self.begin(Vec::new(), false).await?;
         }
         Ok(())
     }
@@ -648,11 +673,13 @@ impl<A: Approver + Sync> AgentSession<A> {
             hidden,
             ..
         } = self;
+        // It cannot change while the agent runs.
+        let masked = agent.model().enabled();
         // Once is enough for one answer.
         let mut told = false;
         let mut saving_observer = |event: AgentEvent<'_>| {
             if let AgentEvent::History(history) = &event
-                && let Err(error) = persist(saving, set_aside, notices, history, hidden)
+                && let Err(error) = persist(saving, set_aside, notices, history, hidden, masked)
                 && !told
             {
                 told = true;
@@ -671,22 +698,28 @@ impl<A: Approver + Sync> AgentSession<A> {
     }
 
     fn persist(&mut self) -> Result<(), HistoryError> {
+        let masked = self.masking_active();
         persist(
             &mut self.saving,
             &mut self.set_aside,
             &mut self.notices,
             self.agent.history(),
             &self.hidden,
+            masked,
         )
     }
 
     /// Writes the saved conversation again if the hide list changed since, so
     /// that opening it later hides the same names.
     pub fn keep_hidden_names(&mut self) {
-        let changed = self
-            .saving
-            .as_ref()
-            .is_some_and(|saving| saving.stamp.is_some() && saving.names != self.hidden.entries());
+        let names = self.hidden.entries();
+        let changed = self.saving.as_mut().is_some_and(|saving| {
+            // A name removed and added again counts as added.
+            if saving.old_format {
+                saving.names.retain(|name| names.contains(name));
+            }
+            saving.stamp.is_some() && saving.names_changed(&names)
+        });
         if changed && let Err(error) = self.persist() {
             self.notices.push(format!("Sohbet kaydedilemedi: {error}"));
         }
@@ -774,7 +807,7 @@ impl<A: Approver + Sync> AgentSession<A> {
     /// On an error the old conversation goes on as it was.
     pub async fn new_chat(&mut self) -> Result<(), SessionError> {
         self.keep_hidden_names();
-        self.begin(Vec::new()).await?;
+        self.begin(Vec::new(), false).await?;
         self.saving = None;
         self.set_aside = false;
         Ok(())
@@ -837,6 +870,7 @@ impl<A: Approver + Sync> AgentSession<A> {
         let SavedChat {
             messages,
             hidden,
+            masked,
             folder,
             stamp,
         } = chat;
@@ -844,9 +878,8 @@ impl<A: Approver + Sync> AgentSession<A> {
             return Err(SessionError::NoSavedChat);
         }
         let old_format = hidden.is_none();
-        let names = hidden.unwrap_or_default();
         self.hidden
-            .add_all(&names)
+            .add_all(&hidden.unwrap_or_default())
             .map_err(|_| SessionError::HiddenNames)?;
         let opened = Opened {
             count: messages.len(),
@@ -856,7 +889,7 @@ impl<A: Approver + Sync> AgentSession<A> {
                 .map(crate::history::folder_name),
             old_format,
         };
-        self.begin(messages).await?;
+        self.begin(messages, masked).await?;
         self.set_aside = false;
         self.saving = Some(Saving {
             store,
@@ -864,7 +897,8 @@ impl<A: Approver + Sync> AgentSession<A> {
             stamp: Some(stamp),
             folder,
             old_format,
-            names,
+            // Opening alone changes nothing in the file.
+            names: self.hidden.entries(),
         });
         Ok(opened)
     }
@@ -965,7 +999,7 @@ impl<A: Approver + Sync> AgentSession<A> {
             return Ok(Applied::Now);
         }
         if self.agent.history().is_empty() {
-            self.begin(Vec::new()).await?;
+            self.begin(Vec::new(), false).await?;
             return Ok(Applied::Now);
         }
         Ok(Applied::NextChat)
