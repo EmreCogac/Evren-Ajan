@@ -395,4 +395,6 @@ impl Tool for ScreenAct {
 }
 
 #[cfg(test)]
+mod hostile;
+#[cfg(test)]
 mod tests;
