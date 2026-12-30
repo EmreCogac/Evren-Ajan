@@ -196,10 +196,14 @@ pub struct AgentSession<A> {
     memory: Option<Arc<MemoryStore>>,
     /// Whether this conversation has the memory tools.
     memory_in_use: bool,
-    /// Whether this conversation has `screen_read`.
+    /// Whether this conversation has the screen tools.
     screen_in_use: bool,
     saving: Option<Saving>,
     notices: Vec<String>,
+}
+
+fn is_screen_tool(name: &str) -> bool {
+    name == screen::NAME || name == screen::act::NAME
 }
 
 /// The Turkish name of a tool, for the screen. Every registered tool has one.
@@ -224,6 +228,7 @@ pub fn tool_title(tool: &str) -> &str {
         "word_edit" => "Word belgesi düzenleme",
         "pdf_read" => "PDF okuma",
         "screen_read" => "Pencere okuma",
+        "screen_act" => "Pencerede tıklama ve yazma",
         "read_memory" => "Hafıza okuma",
         "search_memory" => "Hafızada arama",
         "save_memory" => "Hafızaya kaydetme",
@@ -365,9 +370,11 @@ impl<A: Approver + Sync> AgentSession<A> {
         // The other tools are set up once, so their definitions never change.
         let audit = Arc::clone(&self.audit);
         self.agent.change_tools(|registry| {
-            registry.retain(|name| !name.ends_with(MEMORY_TOOL_SUFFIX) && name != screen::NAME);
+            registry.retain(|name| !name.ends_with(MEMORY_TOOL_SUFFIX) && !is_screen_tool(name));
             if let Some(screen) = screen {
+                let act = screen.act_tool();
                 registry.register(Box::new(screen))?;
+                registry.register(Box::new(act))?;
             }
             match &memory {
                 Some(store) => tools::memory::register(registry, Arc::clone(store), audit),
@@ -466,7 +473,7 @@ impl<A: Approver + Sync> AgentSession<A> {
             evren_screen::AVAILABLE && self.policy.screen(self.settings.screen).enabled;
         if !screen_wanted && self.screen_in_use {
             self.agent
-                .change_tools(|registry| registry.retain(|name| name != screen::NAME));
+                .change_tools(|registry| registry.retain(|name| !is_screen_tool(name)));
             self.screen_in_use = false;
         }
         let differs = self.masking_active() != self.masking().enabled

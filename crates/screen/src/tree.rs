@@ -135,18 +135,40 @@ pub trait Node: Sized {
 /// Reads the tree below `root`, a window of the process `process`, until
 /// `deadline` or a limit.
 pub fn walk<N: Node>(root: &N, process: u32, deadline: Instant) -> Snapshot {
+    walk_with(root, process, deadline, true, &mut |_| {}).0
+}
+
+/// [`walk`] that also hands out each reported node, in the order of
+/// [`Snapshot::elements`], and says whether every element was looked at. With
+/// `values` false no content is read, so that long texts cannot use up the
+/// budget before the whole tree was seen.
+pub(crate) fn walk_with<N: Node>(
+    root: &N,
+    process: u32,
+    deadline: Instant,
+    values: bool,
+    keep: &mut dyn FnMut(&N),
+) -> (Snapshot, bool) {
     let mut walk = Walk {
         process,
         deadline,
+        values,
+        keep,
+        missed: false,
         visited: 0,
         bytes: 0,
         snapshot: Snapshot::default(),
     };
     walk.node(root, 0);
-    walk.snapshot
+    let complete = !walk.missed && walk.bytes < MAX_TEXT_BYTES;
+    (walk.snapshot, complete)
 }
 
-struct Walk {
+struct Walk<'a, N> {
+    values: bool,
+    keep: &'a mut dyn FnMut(&N),
+    /// Elements were left unseen.
+    missed: bool,
     process: u32,
     deadline: Instant,
     visited: usize,
@@ -154,7 +176,7 @@ struct Walk {
     snapshot: Snapshot,
 }
 
-impl Walk {
+impl<N: Node> Walk<'_, N> {
     fn full(&self) -> bool {
         self.visited >= MAX_VISITED
             || self.snapshot.elements.len() >= MAX_ELEMENTS
@@ -162,9 +184,14 @@ impl Walk {
             || Instant::now() >= self.deadline
     }
 
-    fn node<N: Node>(&mut self, node: &N, depth: usize) {
+    fn leave_out(&mut self) {
+        self.missed = true;
+        self.snapshot.cut = true;
+    }
+
+    fn node(&mut self, node: &N, depth: usize) {
         if self.full() {
-            self.snapshot.cut = true;
+            self.leave_out();
             return;
         }
         self.visited += 1;
@@ -186,8 +213,7 @@ impl Walk {
         let (value, states) = if password {
             (None, States::default())
         } else {
-            let value = role
-                .has_value()
+            let value = (self.values && role.has_value())
                 .then(|| node.value(MAX_VALUE_CHARS + 1))
                 .flatten()
                 .map(|value| self.clip(value, MAX_VALUE_CHARS))
@@ -200,6 +226,7 @@ impl Walk {
             && states == States::default()
             && role.is_frame();
         if !says_nothing {
+            (self.keep)(node);
             self.snapshot.elements.push(Element {
                 depth: depth as u8,
                 role,
@@ -214,17 +241,22 @@ impl Walk {
             return;
         }
         let room = MAX_VISITED - self.visited;
-        let children = node.children(room + 1);
+        let mut children = node.children(room + 1);
+        if children.len() > room {
+            children.truncate(room);
+            self.leave_out();
+        }
         if children.is_empty() {
             return;
         }
         if depth == MAX_DEPTH {
-            self.snapshot.cut = true;
+            self.leave_out();
             return;
         }
-        for child in &children {
+        for (index, child) in children.iter().enumerate() {
             self.node(child, depth + 1);
-            if self.full() {
+            if self.full() && index + 1 < children.len() {
+                self.leave_out();
                 break;
             }
         }

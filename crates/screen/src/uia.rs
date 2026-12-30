@@ -7,17 +7,30 @@
 //! whether it is a password box. No content is cached; it is asked element by
 //! element, only of those the walk found not to be password boxes.
 
-use std::time::Instant;
+use std::{
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    thread,
+    time::{Duration, Instant},
+};
 
 use uiautomation::{
     UIAutomation, UIElement,
-    patterns::UITextPattern,
-    types::{ControlType, Handle, TreeScope, UIProperty},
+    patterns::{
+        UIInvokePattern, UISelectionItemPattern, UITextPattern, UITogglePattern, UIValuePattern,
+    },
+    types::{ControlType, Handle, ToggleState, TreeScope, UIProperty},
+};
+use winsafe::{self as w, co};
+
+use crate::{
+    act::{self, ActError, Action, Answer, Described, Done},
+    tree::{self, Node, Role, Snapshot, States},
 };
 
-use crate::tree::{self, Node, Role, Snapshot, States};
-
-pub(crate) fn read(window: i64, process: u32, deadline: Instant) -> Option<Snapshot> {
+fn root(window: i64) -> Option<Element> {
     let automation = UIAutomation::new().ok()?;
     let request = automation.create_cache_request().ok()?;
     for property in [
@@ -36,10 +49,194 @@ pub(crate) fn read(window: i64, process: u32, deadline: Instant) -> Option<Snaps
     let root = automation
         .element_from_handle_build_cache(Handle::from(window as isize), &request)
         .ok()?;
-    Some(tree::walk(&Element(root), process, deadline))
+    Some(Element(root))
 }
 
+pub(crate) fn read(window: i64, process: u32, deadline: Instant) -> Option<Snapshot> {
+    Some(tree::walk(&root(window)?, process, deadline))
+}
+
+/// The element the user approved, found again in a fresh reading.
+pub(crate) struct Prepared {
+    element: Element,
+    process: u32,
+    wanted: Described,
+}
+
+pub(crate) fn prepare(
+    window: i64,
+    process: u32,
+    wanted: &Described,
+    deadline: Instant,
+) -> Result<Prepared, ActError> {
+    let root = root(window).ok_or(ActError::Failed)?;
+    let mut nodes = Vec::new();
+    let (snapshot, complete) =
+        tree::walk_with(&root, process, deadline, false, &mut |node: &Element| {
+            nodes.push(node.clone());
+        });
+    let index = act::pick(&snapshot, complete, wanted)?;
+    Ok(Prepared {
+        element: nodes.swap_remove(index),
+        process,
+        wanted: wanted.clone(),
+    })
+}
+
+impl Prepared {
+    /// Looks at the element once more and does the one thing asked. Anything
+    /// that fails before the pattern call certainly did nothing.
+    pub(crate) fn perform(&self, action: &Action, stop: &StopWatch) -> Answer {
+        let element = &self.element.0;
+        let gone = |_| ActError::Missing;
+        if element.get_process_id().ok() != Some(self.process) {
+            return Err(ActError::Missing);
+        }
+        if element.is_password().map_err(gone)? {
+            return Err(ActError::Password);
+        }
+        if element.get_name().map_err(gone)? != self.wanted.name
+            || self.element.live_role() != Some(self.wanted.role)
+        {
+            return Err(ActError::Missing);
+        }
+        if !element.is_enabled().map_err(gone)? {
+            return Err(ActError::Disabled);
+        }
+        if !action.fits(self.wanted.role) {
+            return Err(ActError::Unsupported);
+        }
+        let no = |_| ActError::Unsupported;
+        let go = || {
+            if stop.taken_over() {
+                Err(ActError::Stopped)
+            } else {
+                Ok(())
+            }
+        };
+        let sent = |result: uiautomation::Result<()>| match result {
+            Ok(()) => Ok(Done::Sent),
+            Err(_) => Err(ActError::Unclear),
+        };
+        match action {
+            Action::Press => {
+                let pattern: UIInvokePattern = element.get_pattern().map_err(no)?;
+                go()?;
+                sent(pattern.invoke())
+            }
+            Action::Choose => {
+                let pattern: UISelectionItemPattern = element.get_pattern().map_err(no)?;
+                go()?;
+                sent(pattern.select())
+            }
+            Action::Tick | Action::Untick => {
+                let wanted = if *action == Action::Tick {
+                    ToggleState::On
+                } else {
+                    ToggleState::Off
+                };
+                let pattern: UITogglePattern = element.get_pattern().map_err(no)?;
+                if pattern.get_toggle_state().map_err(no)? == wanted {
+                    return Ok(Done::Already);
+                }
+                go()?;
+                let done = sent(pattern.toggle())?;
+                // A three state box may need another step, which is not taken.
+                match pattern.get_toggle_state() {
+                    Ok(state) if state == wanted => Ok(done),
+                    _ => Err(ActError::Unclear),
+                }
+            }
+            Action::Write(text) => {
+                let pattern: UIValuePattern = element.get_pattern().map_err(no)?;
+                if pattern.is_readonly().map_err(no)? {
+                    return Err(ActError::Unsupported);
+                }
+                // Windows edit boxes show a line break only with both.
+                let text = text.replace('\n', "\r\n");
+                go()?;
+                sent(pattern.set_value(&text))
+            }
+        }
+    }
+}
+
+/// Esc or a moved pointer, looked at every few milliseconds. No hook: what
+/// happens and ends between two looks is missed, and nothing can stop a call
+/// that already reached the program.
+pub(crate) struct StopWatch {
+    start: (i32, i32),
+    seen: Arc<AtomicBool>,
+}
+
+fn pointer() -> Option<(i32, i32)> {
+    w::GetCursorPos().ok().map(|at| (at.x, at.y))
+}
+
+impl StopWatch {
+    pub(crate) fn start() -> Self {
+        let start = pointer().unwrap_or_default();
+        let seen = Arc::new(AtomicBool::new(false));
+        let flag = Arc::clone(&seen);
+        thread::spawn(move || {
+            loop {
+                if Self::now(start) {
+                    flag.store(true, Ordering::SeqCst);
+                    return;
+                }
+                thread::sleep(Duration::from_millis(10));
+            }
+        });
+        Self { start, seen }
+    }
+
+    /// A pointer that cannot be asked for, as on a locked screen, counts as
+    /// taken over.
+    fn now(start: (i32, i32)) -> bool {
+        let escape = w::GetAsyncKeyState(co::VK::ESCAPE);
+        pointer().is_none_or(|at| act::took_over(start, at, escape))
+    }
+
+    pub(crate) fn taken_over(&self) -> bool {
+        self.seen.load(Ordering::SeqCst) || Self::now(self.start)
+    }
+}
+
+#[derive(Clone)]
 struct Element(UIElement);
+
+fn role_of(kind: ControlType) -> Role {
+    match kind {
+        ControlType::Window => Role::Window,
+        ControlType::Button | ControlType::SplitButton => Role::Button,
+        ControlType::CheckBox => Role::CheckBox,
+        ControlType::RadioButton => Role::RadioButton,
+        ControlType::ComboBox => Role::ComboBox,
+        ControlType::Edit | ControlType::Spinner => Role::Edit,
+        ControlType::Document => Role::Document,
+        ControlType::Text => Role::Text,
+        ControlType::Hyperlink => Role::Link,
+        ControlType::Image => Role::Image,
+        ControlType::List => Role::List,
+        ControlType::ListItem => Role::ListItem,
+        ControlType::Menu | ControlType::MenuBar => Role::Menu,
+        ControlType::MenuItem => Role::MenuItem,
+        ControlType::Tab => Role::Tab,
+        ControlType::TabItem => Role::TabItem,
+        ControlType::Table | ControlType::DataGrid => Role::Table,
+        ControlType::DataItem => Role::Cell,
+        ControlType::Header | ControlType::HeaderItem => Role::Header,
+        ControlType::Tree => Role::Tree,
+        ControlType::TreeItem => Role::TreeItem,
+        ControlType::Slider => Role::Slider,
+        ControlType::ProgressBar => Role::Progress,
+        ControlType::ToolBar => Role::Toolbar,
+        ControlType::StatusBar => Role::StatusBar,
+        ControlType::TitleBar => Role::TitleBar,
+        ControlType::Group | ControlType::Pane => Role::Group,
+        _ => Role::Other,
+    }
+}
 
 impl Element {
     fn number(&self, property: UIProperty) -> Option<i32> {
@@ -48,6 +245,10 @@ impl Element {
 
     fn flag(&self, property: UIProperty) -> Option<bool> {
         self.0.get_property_value(property).ok()?.try_into().ok()
+    }
+
+    fn live_role(&self) -> Option<Role> {
+        self.0.get_control_type().ok().map(role_of)
     }
 }
 
@@ -61,39 +262,9 @@ impl Node for Element {
     }
 
     fn role(&self) -> Role {
-        let Ok(kind) = self.0.get_cached_control_type() else {
-            return Role::Other;
-        };
-        match kind {
-            ControlType::Window => Role::Window,
-            ControlType::Button | ControlType::SplitButton => Role::Button,
-            ControlType::CheckBox => Role::CheckBox,
-            ControlType::RadioButton => Role::RadioButton,
-            ControlType::ComboBox => Role::ComboBox,
-            ControlType::Edit | ControlType::Spinner => Role::Edit,
-            ControlType::Document => Role::Document,
-            ControlType::Text => Role::Text,
-            ControlType::Hyperlink => Role::Link,
-            ControlType::Image => Role::Image,
-            ControlType::List => Role::List,
-            ControlType::ListItem => Role::ListItem,
-            ControlType::Menu | ControlType::MenuBar => Role::Menu,
-            ControlType::MenuItem => Role::MenuItem,
-            ControlType::Tab => Role::Tab,
-            ControlType::TabItem => Role::TabItem,
-            ControlType::Table | ControlType::DataGrid => Role::Table,
-            ControlType::DataItem => Role::Cell,
-            ControlType::Header | ControlType::HeaderItem => Role::Header,
-            ControlType::Tree => Role::Tree,
-            ControlType::TreeItem => Role::TreeItem,
-            ControlType::Slider => Role::Slider,
-            ControlType::ProgressBar => Role::Progress,
-            ControlType::ToolBar => Role::Toolbar,
-            ControlType::StatusBar => Role::StatusBar,
-            ControlType::TitleBar => Role::TitleBar,
-            ControlType::Group | ControlType::Pane => Role::Group,
-            _ => Role::Other,
-        }
+        self.0
+            .get_cached_control_type()
+            .map_or(Role::Other, role_of)
     }
 
     fn name(&self) -> String {
