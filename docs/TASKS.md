@@ -471,6 +471,11 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Not: Pardus'ta dosya yöneticisinin bağladığı ağ klasörü yerel sanılıyor; çok büyük tablo pencereyi dondurabiliyor; Word onay sorusu kaybolacak kalın yazıyı söylemiyor.
   - Bitti sayılır: Bu klasörler reddediliyor; tabloda hücre sınırı var ve metin kaybolmuyor; onay sorusu kaybolacak biçimi söylüyor; testli.
 
+- [~] **T2.32** — Üretilen belgeleri gerçek LibreOffice'te açma sınaması — Ajan: claude-code/sonnet-5.6 · 2026-12-30
+  - Yer: `crates/mcp-office/tests/`, `.github/workflows/ci.yml`
+  - Bağımlı: T2.31
+  - Bitti sayılır: Araçların yazdığı xlsx, ods ve docx dosyaları CI'da LibreOffice ile açılıyor; değerler, formül sonuçları ve Türkçe harfler beklenenle aynı; testli.
+
 - [!] **T2.20** — Faz 2 kapanışı: doğrulama, güvenlik gözden geçirmesi, belge güncellemesi — Ajan: claude-code/opus-5.6 · 2026-12-30 · 575ea3f
   - Yer: `docs/PLAN.md`, `AGENTS.md`, `docs/TASKS.md`
   - Bağımlı: T2.1, T2.2, T2.3, T2.4, T2.5, T2.6, T2.7, T2.8, T2.9, T2.10, T2.11, T2.12, T2.13, T2.14, T2.15, T2.16, T2.17, T2.18, T2.19, T2.21, T2.22, T2.23, T2.24, T2.25, T2.26, T2.27, T2.28, T2.29, T2.30, T2.31
@@ -805,9 +810,19 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Not: T2.12 ve T2.17'de bulundu; takılan ya da belleği tüketen bir ayrıştırıcı bugün aynı süreçte kalıyor.
   - Bitti sayılır: Kötü niyetli dosya programı kapatamıyor; bellek ve süre sınırı aşılınca süreç durduruluyor. Alt süreç yalnızca programın kendisi, ağa ve dosyalara erişmeden, baytlarla çalışıyor; Windows ve Linux'ta testli.
 
+- [~] **T6.14** — Aynı sürümü ve yeni sürümü kaldırmadan üstüne kurma sınaması (MSI) — Ajan: claude-code/sonnet-5.6 · 2026-12-30
+  - Yer: `app/src-tauri/packaging/test-msi.ps1`, `docs/KILAVUZ.md`, `docs/BT_KILAVUZU.md`
+  - Bağımlı: T6.4
+  - Bitti sayılır: Aynı sürüm numaralı farklı bir MSI üstüne kurulunca dosyalar yenileniyor, tek kayıt kalıyor, kurum ayarı korunuyor; kılavuz sonuca göre düzeltilmiş.
+
+- [~] **T6.15** — Güvenlik düzeltmelerinin bağımsız yeniden incelemesi — Ajan: claude-code/sonnet-5.6 · 2026-12-30
+  - Yer: `docs/GUVENLIK_INCELEMESI.md`
+  - Bağımlı: T6.13, T7.6
+  - Bitti sayılır: `31e96d7` sonrasındaki değişiklikler, onları yazmayan bir ajan tarafından incelenmiş; bulgular düzeltilmiş ya da yazılmış.
+
 - [ ] **T6.12** — Faz 6 kapanışı: doğrulama, güvenlik gözden geçirmesi, belge güncellemesi
   - Yer: `docs/PLAN.md`, `AGENTS.md`, `docs/TASKS.md`
-  - Bağımlı: T6.1, T6.2, T6.3, T6.4, T6.5, T6.6, T6.7, T6.8, T6.9, T6.10, T6.11, T6.13
+  - Bağımlı: T6.1, T6.2, T6.3, T6.4, T6.5, T6.6, T6.7, T6.8, T6.9, T6.10, T6.11, T6.13, T6.14, T6.15
   - Bitti sayılır: İmzalı sürüm iki işletim sisteminde temiz makineye kurulmuş. CI yeşil; yeni ağ çağrısı, araç ve bağımlılıklar gözden geçirilmiş; faz tablosu güncel; insan onayı verilmiş.
 
 ---
