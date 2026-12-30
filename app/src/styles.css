@@ -606,7 +606,7 @@ dialog.approval[open] {
 }
 
 /* Open Mode: told apart by words and a heavy frame, not by colour alone. */
-.mode-banner.open {
+.mode-banner[data-mode="open"] {
   position: sticky;
   top: 0;
   z-index: 1;

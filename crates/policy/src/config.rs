@@ -136,7 +136,8 @@ impl PolicyConfig {
 
     /// This policy for a user whose saved consent is `accepted_warning`, the
     /// version of the warning they agreed to. A build without `open-providers`
-    /// ignores it and stays in Secure Mode.
+    /// ignores it and stays in Secure Mode. A program built without that
+    /// feature passes `None` itself, as Cargo may still give it to this crate.
     pub fn with_user_choice(&self, accepted_warning: Option<u32>) -> Self {
         let asked =
             cfg!(feature = "open-providers") && accepted_warning == Some(OPEN_WARNING_VERSION);

@@ -49,7 +49,7 @@ export function createModeControl(doc: Document, bridge: Bridge): ModeControl {
   const paint = (next: Status["mode"]) => {
     mode = next;
     const open = mode === "open";
-    banner.setAttribute("class", open ? "mode-banner open" : "mode-banner");
+    banner.setAttribute("data-mode", mode);
     info.replaceChildren(
       ...(open
         ? [

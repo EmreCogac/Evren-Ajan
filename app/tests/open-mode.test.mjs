@@ -35,12 +35,12 @@ test("a changed warning needs a new version, so that everyone is asked again", (
 const text = tr.openMode;
 const openBuild = { available: true, locked: false, provider: false };
 const signedIn = (more) => ({ signedIn: true, accepted: true, ...more });
-const banner = (app) => app.root.find("div").find((d) => d.getAttribute("class")?.startsWith("mode-banner"));
+const banner = (app) => app.root.find("div").find((d) => d.getAttribute("class") === "mode-banner");
 const secureBadges = (app) => app.root.find("summary").filter((s) => s.textContent === tr.status.badge);
 
 /** Never both badges, on whatever screen. */
 function shows(app, mode) {
-  assert.equal(banner(app).getAttribute("class").includes("open"), mode === "open");
+  assert.equal(banner(app).getAttribute("data-mode") === "open", mode === "open");
   assert.equal(banner(app).textContent.includes(text.badge + text.noProvider), mode === "open");
   if (mode === "open") assert.equal(secureBadges(app).length, 0);
   assert.equal(app.root.childNodes[0], banner(app), "the banner stays above the screen");

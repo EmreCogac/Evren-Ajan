@@ -110,9 +110,12 @@ where
         input: Arc::clone(&input),
     };
     // There is no provider yet, so EVREN answers in either mode.
-    let policy = settings
-        .policy
-        .with_user_choice(settings.choices.open_warning);
+    // This crate's own feature: the policy crate may have it without the program.
+    let consent = settings
+        .choices
+        .open_warning
+        .filter(|_| cfg!(feature = "open-providers"));
+    let policy = settings.policy.with_user_choice(consent);
     let mode = match policy.mode() {
         Mode::Secure => "Güvenli Mod",
         Mode::Open => "Açık Mod (sağlayıcı eklenmedi, her şey EVREN'e gider)",

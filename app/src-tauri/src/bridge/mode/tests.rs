@@ -20,10 +20,6 @@ fn write_settings(app: &App, contents: &str) {
     std::fs::write(settings_file(app), contents).unwrap();
 }
 
-async fn mode(app: &App) -> serde_json::Value {
-    json_of(app.bridge.status().await.unwrap())["mode"].clone()
-}
-
 /// What the next start would make of the saved file.
 fn after_restart(app: &App) -> Mode {
     let saved = UserSettings::load(&app.folder.0);
@@ -62,6 +58,10 @@ mod open_build {
     use super::*;
 
     const CURRENT: u64 = OPEN_WARNING_VERSION as u64;
+
+    async fn mode(app: &App) -> serde_json::Value {
+        json_of(app.bridge.status().await.unwrap())["mode"].clone()
+    }
 
     #[tokio::test]
     async fn only_the_current_warning_opens_and_both_switches_are_recorded() {

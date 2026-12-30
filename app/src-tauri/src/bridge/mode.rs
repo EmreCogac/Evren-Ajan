@@ -47,7 +47,10 @@ fn available() -> Result<(), CommandError> {
 impl Bridge {
     /// The policy with the user's choice as it is now.
     pub(super) fn policy_now(&self) -> PolicyConfig {
-        let accepted = if self.mode.left.load(Ordering::SeqCst) {
+        // Asked of this crate's feature too: in one build of the whole
+        // workspace the policy crate has the feature without the app having it.
+        let accepted = if !cfg!(feature = "open-providers") || self.mode.left.load(Ordering::SeqCst)
+        {
             None
         } else {
             lock(&self.choices).open_warning
