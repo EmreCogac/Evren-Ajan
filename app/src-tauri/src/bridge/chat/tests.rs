@@ -528,3 +528,54 @@ async fn bad_input_is_refused_before_anything_is_sent() {
         .await;
     assert_eq!(code(result), "no_folder");
 }
+
+#[tokio::test]
+async fn a_changed_proxy_password_gives_the_open_conversation_a_new_client() {
+    let mut chat = chatting().await;
+    chat.ask("eski soru").await.0.unwrap();
+    let other = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/v1/chat/completions"))
+        .respond_with(says("yeni istemciden"))
+        .mount(&other)
+        .await;
+    let url = format!("{}/v1", other.uri());
+    chat.app.bridge.connect = Arc::new(move |key| {
+        Ok(evren_client::client::EvrenClient::for_loopback(&url, key).expect("loopback mock"))
+    });
+    for save in [true, false] {
+        if save {
+            let secret = |text: &str| Zeroizing::new(text.to_owned());
+            chat.bridge()
+                .proxy_save(secret("kullanici"), secret("parola"))
+                .await
+                .unwrap();
+        } else {
+            chat.bridge().proxy_delete().await.unwrap();
+        }
+        let (_, events) = chat.ask("yeni soru").await;
+        assert_eq!(text_of(&events), "yeni istemciden");
+    }
+    // The conversation is still there.
+    let sent = other.received_requests().await.unwrap();
+    assert!(String::from_utf8_lossy(&sent[0].body).contains("eski soru"));
+}
+
+#[tokio::test]
+async fn the_proxy_password_is_not_changed_under_a_run() {
+    let chat = chatting().await;
+    chat.plan([writes("a.txt", "x")]);
+    chat.send("Yaz", async |bridge, event| {
+        if event["type"] == "approval" {
+            let secret = |text: &str| Zeroizing::new(text.to_owned());
+            let saved = bridge.proxy_save(secret("a"), secret("b")).await;
+            assert_eq!(code(saved), "busy_chat");
+            assert_eq!(code(bridge.proxy_delete().await), "busy_chat");
+            bridge.chat.gate.stop();
+        }
+    })
+    .await
+    .0
+    .unwrap();
+    assert!(chat.app.proxy.saved().is_none());
+}

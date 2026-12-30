@@ -137,7 +137,7 @@ export const tr = {
       no_credit: "Kredin bitmiş görünüyor. EVREN portalındaki Kredi Merkezi'ne bak, sonra tekrar dene.",
       busy: "EVREN şu anda yoğun. Biraz bekleyip tekrar dene.",
       proxy_auth:
-        "İnternet bağlantındaki vekil sunucu (proxy) kullanıcı adı ve parola istiyor. BT birimine sor.",
+        "Kurumunun vekil sunucusu (proxy) kullanıcı adı ve parola istiyor ya da kayıtlı olanları kabul etmiyor. Bu bilgileri BT birimi verir.",
       policy: "Güvenlik ayarları bu işleme izin vermiyor. BT birimine bildir.",
       no_folder: "Önce bir çalışma klasörü seç.",
       busy_chat: "Önceki yanıt henüz bitmedi. Biraz bekleyip tekrar dene.",
@@ -146,6 +146,28 @@ export const tr = {
       refused: "Bu işlem yapılamadı.",
       unexpected: "Beklenmeyen bir sorun oldu. Tekrar dene; sorun sürerse BT birimine bildir.",
     },
+  },
+
+  proxy: {
+    open: "Proxy bilgilerini gir",
+    change: "Proxy bilgilerini değiştir",
+    title: "Vekil sunucu (proxy) bilgileri",
+    from: "Kurumunun vekil sunucusu (proxy) internete çıkmak için kullanıcı adı ve parola istiyor. Bu bilgileri BT birimi verir.",
+    kept: "Bilgiler yalnızca bu bilgisayarın güvenli kasasında saklanır ve yalnızca kurumunun vekil sunucusuna gönderilir.",
+    username: "Proxy kullanıcı adı",
+    password: "Proxy parolası",
+    save: "Kaydet",
+    empty: "Bu alanı boş bırakma.",
+    saved: "Proxy bilgileri kaydedildi.",
+    savedRetry: "Proxy bilgileri kaydedildi. Mesajını yeniden gönderebilirsin.",
+    section: ["Vekil sunucu (proxy)", "Kurum proxy'sinin kullanıcı adı ve parolası"],
+    present: "Kayıtlı proxy bilgisi var.",
+    absent: "Kayıtlı proxy bilgisi yok.",
+    unused: "Bu bilgisayarda artık parola isteyen bir vekil sunucu ayarlı değil. Kayıtlı bilgileri silebilirsin.",
+    remove: "Sil",
+    removeTitle: "Proxy bilgileri silinsin mi?",
+    removeBody: "İnternete çıkmak için yeniden girmen gerekebilir.",
+    removed: "Proxy bilgileri silindi.",
   },
 
   status: {

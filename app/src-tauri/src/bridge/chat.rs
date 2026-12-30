@@ -290,7 +290,7 @@ impl Approver for Gate {
 type Session = AgentSession<Gate>;
 
 #[derive(Default)]
-struct Slot {
+pub(super) struct Slot {
     session: Option<Session>,
     /// [`Chat::epoch`] when the session was made.
     epoch: u64,
@@ -583,8 +583,25 @@ impl Bridge {
         Ok(())
     }
 
+    /// Gives an open conversation a client that knows of a change. Without
+    /// one the conversation is dropped, as its client is out of date.
+    pub(super) async fn replace_client(&self, slot: &mut Slot) {
+        self.chat.current(slot);
+        if slot.session.is_none() {
+            return;
+        }
+        let client = self.client().await;
+        let replaced = match (client, &mut slot.session) {
+            (Ok(client), Some(session)) => session.set_client(Arc::new(client)).is_ok(),
+            _ => false,
+        };
+        if !replaced {
+            slot.session = None;
+        }
+    }
+
     /// The session slot, for work that must not run beside a run.
-    async fn quiet(&self) -> Result<MutexGuard<'_, Slot>, CommandError> {
+    pub(super) async fn quiet(&self) -> Result<MutexGuard<'_, Slot>, CommandError> {
         if self.chat.gate.busy() {
             return Err(busy_chat());
         }

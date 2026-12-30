@@ -21,6 +21,7 @@ export function fakeBridge(state = {}) {
     clipboard: false,
     hidden: [],
     notHiddenAlone: [],
+    proxy: { needed: false, saved: false },
     ...state,
   };
   const calls = [];
@@ -87,6 +88,10 @@ export function fakeBridge(state = {}) {
         return { notHiddenAlone: fake.notHiddenAlone };
       }),
     hideRemove: (entry) => run("hideRemove", [entry], () => void (fake.hidden = fake.hidden.filter((e) => e !== entry))),
+    proxyStatus: () => run("proxyStatus", [], () => ({ ...fake.proxy })),
+    proxySave: (username, password) =>
+      run("proxySave", [username, password], () => void (fake.proxy = { ...fake.proxy, saved: true })),
+    proxyDelete: () => run("proxyDelete", [], () => void (fake.proxy = { ...fake.proxy, saved: false })),
   };
   // Chat part. A send stays open until the test ends it.
   const sends = [];

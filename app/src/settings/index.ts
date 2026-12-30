@@ -7,6 +7,7 @@ import { aboutSection } from "./about.ts";
 import { keySection } from "./key.ts";
 import { memorySection } from "./memory.ts";
 import { privacySection } from "./privacy.ts";
+import { proxySection } from "./proxy.ts";
 import { actions, type Section } from "./shared.ts";
 import { skillsSection } from "./skills.ts";
 
@@ -27,6 +28,7 @@ const SECTIONS = {
   skills: skillsSection,
   key: keySection,
   about: aboutSection,
+  proxy: proxySection,
 };
 
 export function openSettings(doc: Document, options: SettingsOptions): void {
@@ -46,15 +48,20 @@ export function openSettings(doc: Document, options: SettingsOptions): void {
     show([el(doc, "h1", {}, title), ...content, actions(doc, button(doc, tr.back, menu))]);
   };
 
+  const item = (name: keyof typeof SECTIONS, [label, hint]: readonly string[]) =>
+    el(doc, "li", {}, button(doc, label, () => open(name)), el(doc, "p", { class: "hint" }, hint));
+
   const menu = () => {
-    const names = Object.keys(SECTIONS) as (keyof typeof SECTIONS)[];
-    const items = names.map((name) => {
-      const [label, hint] = tr.settings.sections[name];
-      return el(doc, "li", {}, button(doc, label, () => open(name)), el(doc, "p", { class: "hint" }, hint));
-    });
+    const names = Object.keys(tr.settings.sections) as (keyof typeof tr.settings.sections)[];
+    const list = el(doc, "ul", { class: "menu" }, ...names.map((name) => item(name, tr.settings.sections[name])));
+    // Only where there is a proxy that takes a password, or one is still saved.
+    const addProxy = () => list.appendChild(item("proxy", tr.proxy.section));
+    options.bridge.proxyStatus().then(({ needed, saved }) => {
+      if (needed || saved) addProxy();
+    }, addProxy);
     show([
       el(doc, "h1", {}, tr.settings.title),
-      el(doc, "ul", { class: "menu" }, ...items),
+      list,
       actions(doc, button(doc, tr.back, () => options.onBack(status))),
     ]);
   };

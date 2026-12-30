@@ -3,6 +3,7 @@ import type { Bridge, ChatBridge, Status, Terms } from "./bridge.ts";
 import { connectionError } from "./components/connection-error.ts";
 import { el } from "./components/dom.ts";
 import { notice } from "./components/notice.ts";
+import { openProxyDialog } from "./components/proxy-dialog.ts";
 import { createScreens } from "./components/screens.ts";
 import { tr } from "./i18n/tr.ts";
 import { aboutScreen } from "./screens/about.ts";
@@ -49,6 +50,8 @@ export function startApp(doc: Document, root: HTMLElement, bridge: Bridge & Chat
     showMain();
   };
 
+  const onProxy = (retry: () => void) => void openProxyDialog(doc, bridge).then((saved) => saved && retry());
+
   /** Rejects with the command's error. */
   async function resume(): Promise<void> {
     const status = await bridge.status();
@@ -58,7 +61,9 @@ export function startApp(doc: Document, root: HTMLElement, bridge: Bridge & Chat
       terms = await bridge.termsGet();
     } catch (error) {
       const go = (step: StepName) => () => wizard(status).go(step);
-      show(connectionError(doc, error, { retry: resume, onChangeKey: go("paste"), onReadTerms: go("terms") }));
+      show(
+        connectionError(doc, error, { retry: resume, onChangeKey: go("paste"), onReadTerms: go("terms"), onProxy }),
+      );
       return;
     }
     if (terms.accepted) main(status);
@@ -66,7 +71,7 @@ export function startApp(doc: Document, root: HTMLElement, bridge: Bridge & Chat
   }
 
   const boot = () =>
-    resume().catch((error) => show(connectionError(doc, error, { retry: resume })));
+    resume().catch((error) => show(connectionError(doc, error, { retry: resume, onProxy })));
 
   show([el(doc, "h1", {}, tr.appName), notice(doc, tr.unofficial), el(doc, "p", { role: "status" }, tr.start.opening)]);
   return boot();

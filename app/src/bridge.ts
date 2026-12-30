@@ -37,6 +37,7 @@ export type SkillPreview = {
   exists: boolean;
 };
 export type HideList = { entries: string[]; active: boolean };
+export type ProxyStatus = { needed: boolean; saved: boolean };
 
 /** The same domain as the API. Shown to the user; `portal_open` has its own copy. */
 export const PORTAL_URL = "https://evren.ssyz.org.tr";
@@ -70,6 +71,10 @@ export type Bridge = {
   hideList(): Promise<HideList>;
   hideAdd(entry: string): Promise<{ notHiddenAlone: string[] }>;
   hideRemove(entry: string): Promise<void>;
+  proxyStatus(): Promise<ProxyStatus>;
+  /** The values only go to the core; nothing gives them back. */
+  proxySave(username: string, password: string): Promise<void>;
+  proxyDelete(): Promise<void>;
 };
 
 export const tauriBridge: Bridge = {
@@ -98,6 +103,9 @@ export const tauriBridge: Bridge = {
   hideList: () => invoke("hide_list"),
   hideAdd: (entry) => invoke("hide_add", { entry }),
   hideRemove: (entry) => invoke("hide_remove", { entry }),
+  proxyStatus: () => invoke("proxy_status"),
+  proxySave: (username, password) => invoke("proxy_save", { username, password }),
+  proxyDelete: () => invoke("proxy_delete"),
 };
 
 /* Chat, folder, approval, undo and saved conversations (contract part 2). */
