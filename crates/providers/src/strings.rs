@@ -13,3 +13,11 @@ pub const PROXY_LOGIN: &str = "Sağlayıcıya giderken vekil sunucu kullanıcı 
 pub const SETUP: &str = "Sağlayıcıya güvenli bağlantı hazırlanamadı. BT birimine bildir.";
 pub const BAD_ANSWER: &str = "Sağlayıcının yanıtı okunamadı. Lütfen tekrar dene.";
 pub const REFUSED: &str = "Sağlayıcı isteği kabul etmedi. Anahtarını ve model adını kontrol et.";
+pub const MODEL_NOT_FOUND: &str =
+    "Sağlayıcıda bu model bulunamadı. Model adını ve adresi kontrol et.";
+pub const NO_CREDIT: &str = "Sağlayıcı hesabında kredi kalmamış. Hesabını kontrol et.";
+pub const TOO_MANY_REQUESTS: &str =
+    "Sağlayıcıya çok fazla istek gitti. Biraz bekleyip tekrar dene.";
+pub const TOO_LONG: &str = "Konuşma bu model için fazla uzun. Yeni bir konuşma başlat.";
+pub const SERVER_TROUBLE: &str = "Sağlayıcının sunucusunda sorun var. Biraz sonra tekrar dene.";
+pub const INTERRUPTED: &str = "Sağlayıcının yanıtı yarıda kesildi. Lütfen tekrar dene.";
