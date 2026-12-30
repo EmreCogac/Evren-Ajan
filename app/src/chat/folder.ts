@@ -3,10 +3,16 @@ import type { ChatBridge, Drop, Folder } from "../bridge.ts";
 import { button } from "../components/button.ts";
 import { openDialog } from "../components/dialog.ts";
 import { el } from "../components/dom.ts";
+import { icon } from "../components/icons.ts";
 import { tr } from "../i18n/tr.ts";
 import { spell } from "./hidden.ts";
 
-export type FolderBar = { element: HTMLElement; readonly folder: Folder | null };
+export type FolderBar = {
+  element: HTMLElement;
+  /** The same folder as a small button next to the question field. */
+  chip: HTMLButtonElement;
+  readonly folder: Folder | null;
+};
 
 export function createFolderBar(
   doc: Document,
@@ -38,6 +44,8 @@ export function createFolderBar(
       failed(error);
     }
   });
+  const chip = el(doc, "button", { type: "button", class: "chip" });
+  chip.addEventListener("click", () => change.click());
   const element = el(
     doc,
     "div",
@@ -51,7 +59,10 @@ export function createFolderBar(
     name.textContent = next ? tr.folder.changed(spell(next.name)) : tr.folder.title;
     path.textContent = next ? spell(next.display) : "";
     scope.textContent = next ? tr.folder.scope : tr.folder.none;
-    change.textContent = next ? tr.folder.change : tr.folder.pick;
+    const action = next ? tr.folder.change : tr.folder.pick;
+    change.textContent = action;
+    chip.replaceChildren(icon(doc, "folder"), el(doc, "span", {}, next ? spell(next.name) : tr.folder.pick));
+    chip.setAttribute("title", action);
   }
 
   function set(next: Folder, announce = false) {
@@ -103,6 +114,7 @@ export function createFolderBar(
 
   return {
     element,
+    chip,
     get folder() {
       return folder;
     },

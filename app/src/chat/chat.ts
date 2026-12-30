@@ -5,6 +5,7 @@ import type { ScreenIndicator } from "../components/screen-indicator.ts";
 import { button } from "../components/button.ts";
 import { connectionError } from "../components/connection-error.ts";
 import { el, nextId } from "../components/dom.ts";
+import { icon, type IconName } from "../components/icons.ts";
 import { notice } from "../components/notice.ts";
 import { tr } from "../i18n/tr.ts";
 import { createFolderBar } from "./folder.ts";
@@ -19,6 +20,8 @@ const ANNOUNCE_CHARS = 1500;
 
 export type Chat = {
   element: HTMLElement;
+  /** Goes in the sidebar: starting over, then the working folder. */
+  sidebar: HTMLElement[];
   /** Empties the page: the core has ended the conversation. */
   reset(): void;
 };
@@ -86,11 +89,20 @@ export function createChat(
 
   // The question field.
   const id = nextId("question");
-  const field = el(doc, "textarea", { id, "aria-describedby": `${id}-hint` });
+  const field = el(doc, "textarea", { id, "aria-describedby": `${id}-hint`, placeholder: tr.chat.placeholder });
   field.setAttribute("rows", "2");
   const hint = el(doc, "p", { id: `${id}-hint`, class: "hint" }, tr.chat.hint);
-  const sendButton = button(doc, tr.chat.send, () => submit(), "primary");
-  const stopButton = button(doc, tr.chat.stop, () => stop(), "primary");
+  /** A round button that shows a picture and keeps its words for those who cannot see it. */
+  const round = (label: string, name: IconName, onPress: () => unknown) => {
+    const element = button(doc, "", onPress, "primary");
+    element.replaceChildren(icon(doc, name), el(doc, "span", { class: "icon-label" }, label));
+    element.setAttribute("aria-label", label);
+    element.setAttribute("title", label);
+    element.setAttribute("data-round", "");
+    return element;
+  };
+  const sendButton = round(tr.chat.send, "send", () => submit());
+  const stopButton = round(tr.chat.stop, "stop", () => stop());
   stopButton.setAttribute("hidden", "");
 
   /** Grows with the text where the browser cannot do it by itself. */
@@ -109,11 +121,17 @@ export function createChat(
     if (!event.repeat) submit();
   });
 
+  const greeting = el(
+    doc,
+    "div",
+    { class: "greeting" },
+    el(doc, "h2", {}, tr.chat.greeting),
+    el(doc, "p", {}, tr.chat.empty),
+  );
   const examples = el(
     doc,
     "div",
     { class: "examples" },
-    el(doc, "p", {}, tr.chat.empty),
     ...tr.chat.examples.map((example) =>
       button(doc, example, () => {
         fill(example);
@@ -121,7 +139,7 @@ export function createChat(
       }),
     ),
   );
-  log.appendChild(examples);
+  log.appendChild(greeting);
 
   const approvals = createApprovals(doc, {
     answer: (questionId, allow) => {
@@ -202,7 +220,7 @@ export function createChat(
       ended: false,
     };
     current = latest = run;
-    examples.remove();
+    begun();
     problems.replaceChildren();
     log.appendChild(run.question);
     log.appendChild(run.turn.element);
@@ -342,7 +360,8 @@ export function createChat(
 
   /** Empties the page for a conversation that starts over. */
   function clear() {
-    log.replaceChildren(examples);
+    log.replaceChildren(greeting);
+    empty(true);
     problems.replaceChildren();
     latest = null;
     keep.reset();
@@ -407,6 +426,7 @@ export function createChat(
     hold: (on) => (holding = on),
     hasTurns: () => latest !== null,
     restore: (turns: SavedTurn[]) => {
+      begun();
       log.replaceChildren();
       problems.replaceChildren();
       latest = null;
@@ -427,13 +447,25 @@ export function createChat(
     failed,
   });
 
+  /** Before the first question the field sits in the middle, under the greeting. */
+  function empty(on: boolean) {
+    element.setAttribute("data-empty", String(on));
+    if (on) examples.removeAttribute("hidden");
+    else examples.setAttribute("hidden", "");
+  }
+  function begun() {
+    greeting.remove();
+    empty(false);
+  }
+
   enable();
+  newChat.replaceChildren(icon(doc, "plus"), el(doc, "span", {}, tr.chat.newChat));
+  newChat.setAttribute("data-new", "");
 
   const element = el(
     doc,
     "section",
     { id: "chat", "aria-label": tr.start.chat },
-    folderBar.element,
     log,
     problems,
     undoLine,
@@ -442,18 +474,19 @@ export function createChat(
       doc,
       "div",
       { class: "composer" },
-      el(doc, "label", { for: id }, tr.chat.label),
+      el(doc, "label", { for: id, class: "icon-label" }, tr.chat.label),
       field,
-      el(doc, "div", { class: "composer-row" }, hint, sendButton, stopButton),
+      el(doc, "div", { class: "composer-row" }, folderBar.chip, hint, sendButton, stopButton),
     ),
-    el(doc, "div", { class: "actions" }, newChat),
+    examples,
     keep.element,
     announcer,
   );
+  empty(true);
   const reset = () => {
     clear();
     say(tr.chat.newChatStarted);
     void peekUndo();
   };
-  return { element, reset };
+  return { element, sidebar: [newChat, folderBar.element], reset };
 }

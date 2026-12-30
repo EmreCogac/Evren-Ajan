@@ -1,6 +1,7 @@
 /** One answer: its thinking, text and tool steps, in the order they arrive. */
 import type { ChatMessage, Id, ToolState } from "../bridge.ts";
 import { el } from "../components/dom.ts";
+import { icon, type IconName } from "../components/icons.ts";
 import { tr } from "../i18n/tr.ts";
 import { spell } from "./hidden.ts";
 import { createMarkdownView, type MarkdownView } from "./view.ts";
@@ -26,6 +27,11 @@ export function createTurn(
   const element = el(doc, "article", { class: "answer" }, el(doc, "h3", { class: "who" }, tr.chat.assistant));
   const answers: MarkdownView[] = [];
   const tools = new Map<Id, { line: HTMLElement; state: ToolState; label: string }>();
+  const paintStep = (line: HTMLElement, state: ToolState | "interrupted", text: string) => {
+    const name: IconName = state;
+    line.setAttribute("data-state", name);
+    line.replaceChildren(icon(doc, name), el(doc, "span", {}, text));
+  };
   let view: MarkdownView | null = null;
   let thought = "";
   let thinking: { box: HTMLDetailsElement; body: HTMLElement } | null = null;
@@ -93,7 +99,7 @@ export function createTurn(
       }
       step.state = state;
       step.label = tr.chat.tool(spell(title), spell(target));
-      step.line.textContent = label(state, step.label);
+      paintStep(step.line, state, label(state, step.label));
     },
     note(text) {
       endText();
@@ -103,7 +109,7 @@ export function createTurn(
     end(stopped) {
       endText();
       for (const step of tools.values()) {
-        if (step.state === "started") step.line.textContent = tr.chat.toolStopped(step.label);
+        if (step.state === "started") paintStep(step.line, "interrupted", tr.chat.toolStopped(step.label));
       }
       if (stopped) element.appendChild(el(doc, "p", { class: "hint" }, tr.chat.stopped));
     },

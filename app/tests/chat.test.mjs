@@ -20,7 +20,7 @@ async function setup(state = {}) {
     onReadTerms() {},
     frame: (run) => run(),
   });
-  doc.body.appendChild(chat.element);
+  for (const node of [...chat.sidebar, chat.element]) doc.body.appendChild(node);
   await settle();
 
   const all = (tag) => doc.body.find(tag);

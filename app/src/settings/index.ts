@@ -3,6 +3,7 @@ import type { Bridge, Status } from "../bridge.ts";
 import { button } from "../components/button.ts";
 import { el } from "../components/dom.ts";
 import type { ModeControl } from "../components/mode-badge.ts";
+import { icon } from "../components/icons.ts";
 import type { ScreenIndicator } from "../components/screen-indicator.ts";
 import { tr } from "../i18n/tr.ts";
 import { aboutSection } from "./about.ts";
@@ -58,8 +59,11 @@ export function openSettings(doc: Document, options: SettingsOptions): void {
     show([el(doc, "h1", {}, title), ...content, actions(doc, button(doc, tr.back, menu))]);
   };
 
-  const item = (name: keyof typeof SECTIONS, [label, hint]: readonly string[]) =>
-    el(doc, "li", {}, button(doc, label, () => open(name)), el(doc, "p", { class: "hint" }, hint));
+  const item = (name: keyof typeof SECTIONS, [label, hint]: readonly string[]) => {
+    const row = button(doc, label, () => open(name));
+    row.appendChild(icon(doc, "chevron"));
+    return el(doc, "li", {}, row, el(doc, "p", { class: "hint" }, hint));
+  };
 
   const menu = () => {
     const names = Object.keys(tr.settings.sections) as (keyof typeof tr.settings.sections)[];

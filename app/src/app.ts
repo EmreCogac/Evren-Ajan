@@ -19,7 +19,9 @@ export function startApp(doc: Document, root: HTMLElement, bridge: Bridge & Chat
   const screen = createScreenIndicator(doc, bridge);
   // Above every screen, so that Open Mode is never out of sight; below every
   // screen, so that work in another program is always seen.
-  const show = (content: Node[]) => screens([mode.banner, ...content, screen.bar]);
+  const frame = (content: Node[]) => screens([mode.banner, ...content, screen.bar]);
+  const show = (content: Node[]) =>
+    frame([el(doc, "main", { class: "page" }, el(doc, "div", { class: "column" }, ...content))]);
 
   // Esc stops work in another program. In a dialog it only closes the dialog,
   // which answers an approval question with no.
@@ -39,7 +41,7 @@ export function startApp(doc: Document, root: HTMLElement, bridge: Bridge & Chat
   mode.onSide = () => resetChat?.();
   const main = (status: Status) => {
     current = status;
-    const showMain = () => show(home!);
+    const showMain = () => frame(home!);
     home ??= startScreen(doc, {
       bridge,
       status,
