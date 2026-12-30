@@ -682,7 +682,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
 
 ### Kolay
 
-- [~] **T5.1** — Açık Moda geçiş uyarı metni — Ajan: claude-code/haiku-5.5 · 2026-12-30
+- [x] **T5.1** — Açık Moda geçiş uyarı metni — Ajan: claude-code/haiku-5.5 · 2026-12-30 · 0044667
   - Yer: `app/src/i18n/tr`
   - Bağımlı: T4.12
   - Bitti sayılır: "Verileriniz yurt dışındaki sunuculara gidebilir." cümlesi aynen yer alıyor.
@@ -708,7 +708,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
 
 ### Orta
 
-- [~] **T5.5** — Sağlayıcı soyutlaması ve `open-providers` Cargo feature'ı — Ajan: claude-code/sonnet-5.6 · 2026-12-30
+- [x] **T5.5** — Sağlayıcı soyutlaması ve `open-providers` Cargo feature'ı — Ajan: claude-code/sonnet-5.6 · 2026-12-30 · d8a4acc
   - Yer: `crates/core`, `crates/evren-client`, `crates/providers/`
   - Bağımlı: T4.12
   - Bitti sayılır: Varsayılan derlemede feature kapalı; EVREN davranışı değişmiyor; mevcut testler geçiyor.
@@ -723,7 +723,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T5.3, T5.4, T5.6
   - Bitti sayılır: Anahtarlar `keyring`'de; yalnızca kullanıcının eklediği sağlayıcının adresine izin; güvenli moda dönünce kapanıyor; testli.
 
-- [~] **T5.8** — Kamu derlemesinin feature'sız olduğunu CI'da doğrulama — Ajan: claude-code/sonnet-5.6 · 2026-12-30
+- [x] **T5.8** — Kamu derlemesinin feature'sız olduğunu CI'da doğrulama — Ajan: claude-code/sonnet-5.6 · 2026-12-30 · d8a4acc
   - Yer: `.github/workflows/`
   - Bağımlı: T5.5
   - Bitti sayılır: Her iki derleme CI'da; kamu derlemesine sağlayıcı kodu veya adresi girerse CI kırılıyor.
