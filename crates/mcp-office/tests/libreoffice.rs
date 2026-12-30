@@ -915,7 +915,21 @@ fn a_new_workbook_shows_what_was_meant() {
         let document = office.xml(&bytes, input, "fods");
         assert!(cell_is_bold(&document, MAIN, 0, 0), "header of {MAIN}");
         assert!(!cell_is_bold(&document, MAIN, 1, 0), "first row of {MAIN}");
-        assert_eq!(frozen_rows(&document, MAIN).as_deref(), Some("1"));
+        let view: Vec<String> = document
+            .all("config:config-item")
+            .into_iter()
+            .chain(document.all("config:config-item-map-entry"))
+            .filter_map(|e| {
+                let name = e.attr("config:name")?;
+                (name.contains("Split") || name == MAIN).then(|| format!("{name}={}", e.text()))
+            })
+            .collect();
+        assert_eq!(
+            frozen_rows(&document, MAIN).as_deref(),
+            Some("1"),
+            "{}: {view:?}",
+            input.extension()
+        );
         assert_eq!(orientation(&document, MAIN), "portrait");
         assert_eq!(orientation(&document, OTHER), "landscape");
         let (wide, narrow) = (
@@ -972,8 +986,8 @@ fn tables(document: &Element) -> Vec<Vec<Vec<String>>> {
                 .into_iter()
                 .map(|row| {
                     row.all("table:table-cell")
-                        .iter()
-                        .map(|c| c.text())
+                        .into_iter()
+                        .map(cell_text)
                         .collect()
                 })
                 .collect()
