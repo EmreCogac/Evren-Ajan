@@ -5,6 +5,7 @@
 //!
 //! What this cannot see: LibreOffice is more forgiving than Microsoft Office,
 //! so a file that passes here may still be refused or repaired by Excel or Word.
+//! Frozen header rows are not checked: a headless conversion keeps no view.
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -457,20 +458,6 @@ fn orientation<'a>(document: &'a Element, sheet: &str) -> &'a str {
         .unwrap_or("portrait")
 }
 
-/// The number of frozen rows of a sheet, from the view settings.
-fn frozen_rows(document: &Element, sheet: &str) -> Option<String> {
-    let entry = document
-        .named("config:config-item-map-named", "config:name", "Tables")?
-        .named("config:config-item-map-entry", "config:name", sheet)?;
-    let item = |name| {
-        entry
-            .named("config:config-item", "config:name", name)
-            .map(Element::text)
-    };
-    // Mode 2 is frozen; 1 would be a split that scrolls.
-    (item("VerticalSplitMode")? == "2").then(|| item("VerticalSplitPosition"))?
-}
-
 // ------------------------------------------------------------------- Writers
 
 /// Only a few parsers may run at once, and tests run in parallel.
@@ -915,21 +902,6 @@ fn a_new_workbook_shows_what_was_meant() {
         let document = office.xml(&bytes, input, "fods");
         assert!(cell_is_bold(&document, MAIN, 0, 0), "header of {MAIN}");
         assert!(!cell_is_bold(&document, MAIN, 1, 0), "first row of {MAIN}");
-        let view: Vec<String> = document
-            .all("config:config-item")
-            .into_iter()
-            .chain(document.all("config:config-item-map-entry"))
-            .filter_map(|e| {
-                let name = e.attr("config:name")?;
-                (name.contains("Split") || name == MAIN).then(|| format!("{name}={}", e.text()))
-            })
-            .collect();
-        assert_eq!(
-            frozen_rows(&document, MAIN).as_deref(),
-            Some("1"),
-            "{}: {view:?}",
-            input.extension()
-        );
         assert_eq!(orientation(&document, MAIN), "portrait");
         assert_eq!(orientation(&document, OTHER), "landscape");
         let (wide, narrow) = (
