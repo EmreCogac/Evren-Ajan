@@ -10,10 +10,12 @@ const CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self'; \
                    connect-src ipc: http://ipc.localhost; base-uri 'none'; \
                    form-action 'none'; frame-ancestors 'none'";
 
-const COMMANDS: [&str; 41] = [
+const COMMANDS: [&str; 43] = [
     "app_info",
     "status",
     "settings_set",
+    "open_mode_on",
+    "open_mode_off",
     "link_open",
     "portal_open",
     "clipboard_key_find",
@@ -209,6 +211,18 @@ fn every_command_the_page_calls_is_registered() {
     for name in called {
         assert!(COMMANDS.contains(&name), "{name} is not registered");
     }
+}
+
+#[test]
+fn the_warning_text_and_the_core_agree_on_its_version() {
+    let texts = read("../src/i18n/tr.ts").replace('\r', "");
+    let block = texts.split_once("\n  openMode: {").expect("openMode").1;
+    let block = block.split_once("\n  },").unwrap().0;
+    let version = format!(
+        "\n    version: {},",
+        evren_policy::config::OPEN_WARNING_VERSION
+    );
+    assert!(block.contains(&version), "{version}");
 }
 
 #[test]

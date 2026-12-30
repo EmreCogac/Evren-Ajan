@@ -9,6 +9,7 @@ mod folder;
 mod host;
 mod links;
 mod memory;
+mod mode;
 mod proxy;
 mod settings;
 mod skills;
@@ -158,6 +159,7 @@ pub struct Bridge {
     /// The terms text last handed to the interface: the only one that can be accepted.
     shown: Mutex<Option<TermsPrompt>>,
     chat: chat::Chat,
+    mode: mode::ModeSwitch,
 }
 
 /// Records what the terms flow showed and never accepts.
@@ -252,6 +254,7 @@ impl Bridge {
             previewed: Mutex::new(None),
             shown: Mutex::new(None),
             chat: chat::Chat::default(),
+            mode: mode::ModeSwitch::default(),
         }
     }
 

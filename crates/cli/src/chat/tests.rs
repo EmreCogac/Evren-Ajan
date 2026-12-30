@@ -368,3 +368,30 @@ fn a_read_emptied_by_ctrl_c_does_not_end_the_input() {
     assert_eq!(lines, ["devam"]);
     assert_eq!(call, 3);
 }
+
+#[tokio::test]
+async fn the_header_shows_the_mode_and_there_is_no_switch() {
+    let sandbox = Sandbox::new();
+    let server = gateway().await;
+    let client = || {
+        EvrenClient::for_loopback(
+            &format!("{}/v1", server.uri()),
+            ApiKey::new("evren_llm_test").unwrap(),
+        )
+        .unwrap()
+    };
+    // Consent saved by the app: only an open build on a permitting machine
+    // shows it.
+    let mut settings = sandbox.settings();
+    settings.policy = PolicyConfig::permitting_open_for_tests(false);
+    settings.choices.open_warning = Some(evren_policy::config::OPEN_WARNING_VERSION);
+    let script = Arc::new(Script::new(&[]));
+    let input = Arc::new(Typed(Mutex::new(Default::default())));
+    chat(Arc::clone(&script), input, client(), settings)
+        .await
+        .unwrap();
+    let shown = script.shown();
+    let open = cfg!(feature = "open-providers");
+    assert_eq!(shown.contains("Açık Mod"), open, "{shown}");
+    assert_eq!(shown.contains("Güvenli Mod · "), !open, "{shown}");
+}

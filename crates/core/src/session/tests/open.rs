@@ -98,3 +98,25 @@ async fn another_model_sees_only_masked_text_and_gets_no_evren_features() {
     assert!(audit.contains("list_files"));
     assert!(!audit.contains(TCKN) && !audit.contains("kimlik "));
 }
+
+#[tokio::test]
+async fn leaving_open_mode_ends_only_a_conversation_with_another_provider() {
+    let (folders, server) = (Folders::new(), gateway().await);
+    let open = PolicyConfig::open_for_tests(false);
+    let mut session = AgentSession::start(folders.config(&server, open.clone()))
+        .await
+        .unwrap();
+    let secure = open.with_user_choice(None);
+    assert!(
+        session.apply_mode(secure.clone()),
+        "an EVREN conversation stays"
+    );
+    let model = ScriptedModel::new([says("x")]);
+    assert!(session.use_provider(Box::new(model)).await.is_err());
+
+    assert!(session.apply_mode(open.clone()));
+    let model = ScriptedModel::new([says("x")]);
+    session.use_provider(Box::new(model)).await.unwrap();
+    assert!(session.apply_mode(open));
+    assert!(!session.apply_mode(secure));
+}
