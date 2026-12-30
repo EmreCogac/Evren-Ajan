@@ -1,6 +1,9 @@
 //! What other model providers ("Açık Mod") share. Built only with the
 //! `open-providers` feature; no provider and no address is known here.
 //!
+//! [`openai`] and [`anthropic`] speak those two protocols with any server; the
+//! address, key and model id come from the caller.
+//!
 //! A provider implements [`ProviderModel`]. It gets text that is already
 //! masked and reaches the network only through
 //! [`evren_policy::http::open::OpenHttpClient`].
@@ -11,8 +14,12 @@ use evren_policy::http::{HttpError, open::ProviderAddress};
 use serde_json::Value;
 use zeroize::Zeroizing;
 
+pub mod anthropic;
 #[cfg(any(test, feature = "test-util"))]
 pub mod mock;
+mod net;
+pub mod openai;
+mod sse;
 pub mod strings;
 
 /// See [`strings`].
@@ -28,6 +35,12 @@ pub const BUILD_STRINGS: &[&str] = &[
     strings::SETUP,
     strings::BAD_ANSWER,
     strings::REFUSED,
+    strings::MODEL_NOT_FOUND,
+    strings::NO_CREDIT,
+    strings::TOO_MANY_REQUESTS,
+    strings::TOO_LONG,
+    strings::SERVER_TROUBLE,
+    strings::INTERRUPTED,
 ];
 
 const MAX_KEY_BYTES: usize = 1024;
@@ -42,6 +55,14 @@ pub enum ProviderError {
     ProxyLogin,
     Setup,
     BadAnswer,
+    ModelNotFound,
+    NoCredit,
+    TooManyRequests,
+    /// The conversation does not fit the model.
+    TooLong,
+    ServerTrouble,
+    /// The connection broke or stalled before the answer was complete.
+    Interrupted,
     /// The provider answered with this HTTP status.
     Refused(u16),
 }
@@ -56,6 +77,12 @@ impl ProviderError {
             Self::ProxyLogin => strings::PROXY_LOGIN,
             Self::Setup => strings::SETUP,
             Self::BadAnswer => strings::BAD_ANSWER,
+            Self::ModelNotFound => strings::MODEL_NOT_FOUND,
+            Self::NoCredit => strings::NO_CREDIT,
+            Self::TooManyRequests => strings::TOO_MANY_REQUESTS,
+            Self::TooLong => strings::TOO_LONG,
+            Self::ServerTrouble => strings::SERVER_TROUBLE,
+            Self::Interrupted => strings::INTERRUPTED,
             Self::Refused(_) => strings::REFUSED,
         }
     }
