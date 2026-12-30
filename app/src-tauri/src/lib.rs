@@ -7,7 +7,8 @@ use std::sync::Arc;
 
 use bridge::{
     Bridge, ChatEnd, ChatEvent, ChatLine, CommandError, Dropped, Folder, HideAdded, HideList,
-    KeyFound, ModelInfo, QuotaInfo, Record, Sink, SkillList, SkillPreview, Status, Target, Terms,
+    KeyFound, ModelInfo, ProxyStatus, QuotaInfo, Record, Sink, SkillList, SkillPreview, Status,
+    Target, Terms,
 };
 use tauri::ipc::Channel;
 use tauri::webview::{DownloadEvent, NewWindowResponse, PageLoadEvent};
@@ -256,6 +257,27 @@ async fn hide_remove(bridge: State<'_, Bridge>, entry: String) -> Result<(), Com
     Ok(())
 }
 
+#[tauri::command]
+async fn proxy_status(bridge: State<'_, Bridge>) -> Result<ProxyStatus, CommandError> {
+    bridge.proxy_status().await
+}
+
+#[tauri::command]
+async fn proxy_save(
+    bridge: State<'_, Bridge>,
+    username: String,
+    password: String,
+) -> Result<(), CommandError> {
+    bridge
+        .proxy_save(Zeroizing::new(username), Zeroizing::new(password))
+        .await
+}
+
+#[tauri::command]
+async fn proxy_delete(bridge: State<'_, Bridge>) -> Result<(), CommandError> {
+    bridge.proxy_delete().await
+}
+
 /// The window may only ever show the bundled start page.
 fn is_app_page(url: &Url) -> bool {
     let (scheme, host) = if cfg!(windows) {
@@ -327,7 +349,10 @@ pub fn run() {
             chat_forget,
             hide_list,
             hide_add,
-            hide_remove
+            hide_remove,
+            proxy_status,
+            proxy_save,
+            proxy_delete
         ])
         // A page that was loaded again owns neither the run nor its questions.
         .on_page_load(|webview, payload| {

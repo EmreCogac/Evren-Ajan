@@ -40,6 +40,9 @@
     "allow-chat-forget",
     "allow-hide-list",
     "allow-hide-add",
-    "allow-hide-remove"
+    "allow-hide-remove",
+    "allow-proxy-status",
+    "allow-proxy-save",
+    "allow-proxy-delete"
   ]
 }

@@ -389,6 +389,20 @@ impl<A: Approver + Sync> AgentSession<A> {
         self.agent.model_mut().inner_mut().set_model_id(model);
     }
 
+    /// Sends every request from now on through `client`, for example after the
+    /// proxy credentials changed. The conversation and the tools stay.
+    pub fn set_client(&mut self, client: Arc<EvrenClient>) -> Result<(), SessionError> {
+        let files = FileContext::new(self.writes.workspace().clone(), Arc::clone(&self.audit));
+        let ocr = OcrTool::new(files, Arc::clone(&client));
+        // Tools are sent in name order, so the definitions stay the same.
+        self.agent.change_tools(|registry| {
+            registry.retain(|name| name != "ocr");
+            registry.register(Box::new(ocr))
+        })?;
+        self.agent.model_mut().inner_mut().set_client(client);
+        Ok(())
+    }
+
     /// Whether this conversation is being saved.
     pub fn is_saving(&self) -> bool {
         self.saving.is_some()

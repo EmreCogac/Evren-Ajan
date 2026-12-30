@@ -122,7 +122,11 @@ jobs:
           set -eu
           ./target/release/evren-ajan-app &
           app=$!
-          xdotool search --sync --onlyvisible --name 'Evren Ajan' > /dev/null
+          # xdotool fails when a window vanishes while it looks, so ask again.
+          until xdotool search --onlyvisible --name 'Evren Ajan' > /dev/null; do
+            kill -0 "$app"
+            sleep 1
+          done
           sleep 10
           kill -0 "$app"
           import -window root "$RUNNER_TEMP/app.png"

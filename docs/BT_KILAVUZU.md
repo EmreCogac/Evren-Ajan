@@ -310,7 +310,14 @@ değişkenleri ve Windows sistem proxy'si yok sayılır.
   `danger_accept_invalid_certs`, `use_env_proxy`, `no_proxy`, `proxy_password` gibi bilinmeyen
   anahtarlar reddedilir ve dosya geçersiz olur.
 
-<!-- T3.22: proxy kimlik bilgisi -->
+Proxy kullanıcı adı ve parola istiyorsa kullanıcı bunu bir hata iletisiyle görür (metinler 9.
+bölümde). Uygulamada iletinin yanındaki **Proxy bilgilerini gir** düğmesi bir kullanıcı adı ve gizli
+parola alanı açar; bilgiler sonradan **Ayarlar → Vekil sunucu (proxy)** altından değiştirilebilir
+veya silinebilir. Komut satırında `evren-ajan proxy` kaydeder, `evren-ajan proxy sil` siler. Bilgiler
+`policy.toml` veya başka bir dosyaya yazılmaz; yalnızca o kullanıcının güvenli kasasında (Windows'ta
+Kimlik Bilgisi Yöneticisi, Linux'ta GNOME Anahtarlığı veya KWallet) durur ve yalnızca `https://`
+proxy'ye gönderilir. `http://` proxy'de bilgi sorulmaz, kaydedilmez ve gönderilmez. Bilgileri
+kullanıcıya BT birimi vermelidir.
 
 Kendi kök sertifikanızı kullanmak için PEM dosyasını yönetici klasörünün içine, örneğin
 `C:\ProgramData\evren-ajan\corp-ca.pem` veya `/etc/evren-ajan/corp-ca.pem` konumuna koyun ve
@@ -430,6 +437,8 @@ Bunlar programın kaynak kodundaki tam iletilerdir; kullanıcıya değiştirilme
 | Policy güvenilmez (`Untrusted`) | `Yönetici ayarlarının güvenilir bir yönetici tarafından konulduğu doğrulanamadı. Güvenli Mod kilitli. BT birimine bildir.` |
 | Policy/CA/proxy istemcisi kurulamadı (`ClientSetup`) | `Güvenli bağlantı hazırlanamadı. BT birimine bildir.` |
 | EVREN'e ulaşılamıyor (`Connection`) | `EVREN'e erişilemiyor. Anahtarını kontrol et veya bağlantıyı test et. Sorun sürerse BT birimine veya amirine bildir.` |
+| Proxy kimlik bilgisi istiyor veya kabul etmiyor (`proxy_auth`, uygulama) | `Kurumunun vekil sunucusu (proxy) kullanıcı adı ve parola istiyor ya da kayıtlı olanları kabul etmiyor. Bu bilgileri BT birimi verir.` |
+| Aynı durum, komut satırı | `Vekil sunucu (proxy) kullanıcı adı ve parola istiyor. Bu bilgileri uygulamadaki düğmeyle ya da komut satırında "evren-ajan proxy" ile gir; bilmiyorsan BT birimine sor.` |
 | İzin verilmeyen adres (`DestinationDenied`) | `Güvenlik kuralı bu adrese bağlantıya izin vermiyor.` |
 | İzin verilmeyen istek (`RequestDenied`) | `Güvenlik kuralı bu isteğe izin vermiyor.` |
 | Yönlendirme durduruldu (`RedirectDenied`) | `HTTP yönlendirmesi durduruldu.` |

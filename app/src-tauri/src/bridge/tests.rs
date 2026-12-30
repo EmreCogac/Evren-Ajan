@@ -7,6 +7,8 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 use evren_policy::config::SwitchState;
 use settings::Rules;
 
+use evren_client::keystore::ProxyStoreError;
+
 use super::*;
 
 const KEY: &str = "evren_llm_test-key";
@@ -74,6 +76,59 @@ impl Drop for Folder {
     }
 }
 
+#[derive(Default)]
+pub(super) struct FakeProxy {
+    not_needed: std::sync::atomic::AtomicBool,
+    saved: Mutex<Option<(String, String)>>,
+    pub broken: Mutex<Option<ProxyStoreError>>,
+}
+
+impl FakeProxy {
+    pub(super) fn set_needed(&self, needed: bool) {
+        self.not_needed.store(!needed, Ordering::Relaxed);
+    }
+
+    pub(super) fn saved(&self) -> Option<(String, String)> {
+        lock(&self.saved).clone()
+    }
+
+    /// Makes the next calls fail.
+    pub(super) fn fail(&self, error: ProxyStoreError) {
+        *lock(&self.broken) = Some(error);
+    }
+
+    fn check(&self) -> Result<(), ProxyStoreError> {
+        lock(&self.broken).map_or(Ok(()), Err)
+    }
+}
+
+impl host::Proxy for FakeProxy {
+    fn needed(&self) -> bool {
+        !self.not_needed.load(Ordering::Relaxed)
+    }
+
+    fn is_saved(&self) -> Result<bool, ProxyStoreError> {
+        self.check()?;
+        Ok(lock(&self.saved).is_some())
+    }
+
+    fn save(&self, username: &str, password: &str) -> Result<(), ProxyStoreError> {
+        self.check()?;
+        // The rule of the real store.
+        if username.contains(':') {
+            return Err(ProxyStoreError::Invalid);
+        }
+        *lock(&self.saved) = Some((username.to_owned(), password.to_owned()));
+        Ok(())
+    }
+
+    fn delete(&self) -> Result<(), ProxyStoreError> {
+        self.check()?;
+        *lock(&self.saved) = None;
+        Ok(())
+    }
+}
+
 impl App {
     pub(super) fn saved_key(&self) -> Option<String> {
         lock(&self.keys.saved).clone()
@@ -92,6 +147,7 @@ pub(super) struct App {
     pub bridge: Bridge,
     keys: Arc<FakeKeys>,
     pub folder: Folder,
+    pub proxy: Arc<FakeProxy>,
     /// Every address handed to the browser.
     pub opened: Arc<Mutex<Vec<String>>>,
     /// What the fake clipboard holds, and how often it was read.
@@ -102,6 +158,7 @@ pub(super) struct App {
 fn host(opened: &Arc<Mutex<Vec<String>>>) -> Host {
     let opened = Arc::clone(opened);
     Host {
+        proxy: Arc::new(FakeProxy::default()),
         clipboard: Arc::new(|| None),
         home: None,
         vault: Arc::new(|| Err(KeyStoreError::Failed)),
@@ -122,6 +179,8 @@ pub(super) fn app(server: &MockServer) -> App {
     let clipboard: Arc<Mutex<Option<String>>> = Arc::default();
     let clipboard_reads: Arc<AtomicU32> = Arc::default();
     let mut host = host(&opened);
+    let proxy = Arc::new(FakeProxy::default());
+    host.proxy = Arc::clone(&proxy) as Arc<dyn host::Proxy>;
     let (content, reads) = (Arc::clone(&clipboard), Arc::clone(&clipboard_reads));
     host.clipboard = Arc::new(move || {
         reads.fetch_add(1, Ordering::Relaxed);
@@ -150,6 +209,7 @@ pub(super) fn app(server: &MockServer) -> App {
         bridge,
         keys,
         folder,
+        proxy,
         opened,
         clipboard,
         clipboard_reads,

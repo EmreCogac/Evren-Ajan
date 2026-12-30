@@ -40,6 +40,9 @@ fn main() {
             "hide_list",
             "hide_add",
             "hide_remove",
+            "proxy_status",
+            "proxy_save",
+            "proxy_delete",
         ]));
     if let Err(error) = tauri_build::try_build(attributes) {
         panic!("tauri build failed: {error:#}");
