@@ -471,7 +471,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Not: Pardus'ta dosya yöneticisinin bağladığı ağ klasörü yerel sanılıyor; çok büyük tablo pencereyi dondurabiliyor; Word onay sorusu kaybolacak kalın yazıyı söylemiyor.
   - Bitti sayılır: Bu klasörler reddediliyor; tabloda hücre sınırı var ve metin kaybolmuyor; onay sorusu kaybolacak biçimi söylüyor; testli.
 
-- [ ] **T2.20** — Faz 2 kapanışı: doğrulama, güvenlik gözden geçirmesi, belge güncellemesi
+- [!] **T2.20** — Faz 2 kapanışı: doğrulama, güvenlik gözden geçirmesi, belge güncellemesi — Ajan: claude-code/opus-5.6 · 2026-12-30 · 575ea3f
   - Yer: `docs/PLAN.md`, `AGENTS.md`, `docs/TASKS.md`
   - Bağımlı: T2.1, T2.2, T2.3, T2.4, T2.5, T2.6, T2.7, T2.8, T2.9, T2.10, T2.11, T2.12, T2.13, T2.14, T2.15, T2.16, T2.17, T2.18, T2.19, T2.21, T2.22, T2.23, T2.24, T2.25, T2.26, T2.27, T2.28, T2.29, T2.30, T2.31
   - Bitti sayılır: `PLAN.md` Faz 2 örnek görevi (ortalama hesapla, yeni sütuna yaz) maskeli veriyle uçtan uca gösterilmiş. CI yeşil; yeni ağ çağrısı, araç ve bağımlılıklar gözden geçirilmiş; faz tablosu güncel; Faz 3 görevleri gözden geçirilmiş; insan onayı verilmiş.
@@ -671,7 +671,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T4.9, T4.10
   - Bitti sayılır: Eklemeden önce içerik ve güven uyarısı gösteriliyor; yalnızca yerel dosyadan ekleniyor; yerleşik skiller silinemiyor; testli.
 
-- [ ] **T4.12** — Faz 4 kapanışı: doğrulama, güvenlik gözden geçirmesi, belge güncellemesi
+- [!] **T4.12** — Faz 4 kapanışı: doğrulama, güvenlik gözden geçirmesi, belge güncellemesi — Ajan: claude-code/opus-5.6 · 2026-12-30 · 575ea3f
   - Yer: `docs/PLAN.md`, `AGENTS.md`, `docs/TASKS.md`
   - Bağımlı: T4.1, T4.2, T4.3, T4.4, T4.5, T4.6, T4.7, T4.8, T4.9, T4.10, T4.11, T4.13
   - Bitti sayılır: Hazır skillerin her biri arayüzden bir örnek belge üretmiş. CI yeşil; yeni ağ çağrısı, araç ve bağımlılıklar gözden geçirilmiş; faz tablosu güncel; Faz 5 görevleri gözden geçirilmiş; insan onayı verilmiş.
@@ -728,7 +728,7 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Bağımlı: T5.5
   - Bitti sayılır: Her iki derleme CI'da; kamu derlemesine sağlayıcı kodu veya adresi girerse CI kırılıyor.
 
-- [ ] **T5.9** — Faz 5 kapanışı: doğrulama, güvenlik gözden geçirmesi, belge güncellemesi
+- [!] **T5.9** — Faz 5 kapanışı: doğrulama, güvenlik gözden geçirmesi, belge güncellemesi — Ajan: claude-code/opus-5.6 · 2026-12-30 · 575ea3f
   - Yer: `docs/PLAN.md`, `AGENTS.md`, `docs/TASKS.md`
   - Bağımlı: T5.1, T5.2, T5.3, T5.4, T5.5, T5.6, T5.7, T5.8
   - Bitti sayılır: Kamu derlemesinde Açık Mod'un erişilemez olduğu gösterilmiş. CI yeşil; yeni ağ çağrısı, araç ve bağımlılıklar gözden geçirilmiş; faz tablosu güncel; Faz 6 görevleri gözden geçirilmiş; insan onayı verilmiş.
@@ -855,7 +855,7 @@ Kullanıcı isteği (2026-12-25). Ekran görüntüsü modele **gönderilmez**; y
   - Bağımlı: T7.4
   - Bitti sayılır: Pencere başlığında, düğme adında ve metinde gizli talimat bulunan örneklerle onay, izin listesi ve maskeleme aşılamıyor; testli.
 
-- [ ] **T7.8** — Faz 7 kapanışı: doğrulama, güvenlik gözden geçirmesi, belge güncellemesi
+- [!] **T7.8** — Faz 7 kapanışı: doğrulama, güvenlik gözden geçirmesi, belge güncellemesi — Ajan: claude-code/opus-5.6 · 2026-12-30 · 575ea3f
   - Yer: `docs/PLAN.md`, `AGENTS.md`, `docs/TASKS.md`
   - Bağımlı: T7.1, T7.2, T7.3, T7.4, T7.5, T7.6, T7.7
   - Bitti sayılır: Dosyası olmayan örnek bir programda uçtan uca iş gösterilmiş; CI yeşil; güvenlik gözden geçirmesi yapılmış; faz tablosu güncel; insan onayı verilmiş.
