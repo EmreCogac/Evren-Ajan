@@ -604,3 +604,29 @@ dialog.approval[open] {
 .approval .actions {
   margin-top: var(--space-3);
 }
+
+/* Open Mode: told apart by words and a heavy frame, not by colour alone. */
+.mode-banner.open {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  margin-bottom: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border: 3px solid var(--warning);
+  border-left-width: 0.8rem;
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+}
+
+.mode-banner p {
+  margin: 0;
+}
+
+.mode-banner .hint:empty {
+  display: none;
+}
+
+.mode-slot:empty {
+  display: none;
+}

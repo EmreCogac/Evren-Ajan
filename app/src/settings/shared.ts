@@ -2,6 +2,7 @@ import type { Bridge, Status, Switch } from "../bridge.ts";
 import { button } from "../components/button.ts";
 import { openDialog } from "../components/dialog.ts";
 import { el, nextId } from "../components/dom.ts";
+import type { ModeControl } from "../components/mode-badge.ts";
 import { notice } from "../components/notice.ts";
 import { tr } from "../i18n/tr.ts";
 
@@ -9,6 +10,7 @@ export type Section = {
   doc: Document;
   bridge: Bridge;
   status: () => Status;
+  mode: ModeControl;
   setStatus: (status: Status) => void;
   onChangeKey: () => void;
   onSignedOut: () => void;
