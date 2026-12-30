@@ -22,6 +22,34 @@ aracı (`evren-ajan`). Bu kılavuzda geçen `<sürüm>` yerine indirdiğiniz sü
   Program izin verilmeyen adreslere bağlantı kurmaz. Anahtar kullanıcının kendi EVREN anahtarıdır;
   kullanım şartlarını kullanıcı kendisi onaylar, program onun adına kabul etmez.
 
+### 1.1 Programın denetlemediği Windows davranışları
+
+Yukarıdaki sınırlar programın kendi kodu içindir. Aşağıdakiler Windows'un bir parçasıdır; program
+bunları denetlemez, gerçek ağ trafiği de ölçülmemiştir.
+
+- **WebView2:** Arayüzü Microsoft Edge WebView2 Runtime gösterir. Kendi güncelleme ve tanılama
+  trafiği vardır. Tanılama onayı Windows'un "Tanılama verileri" ayarına bağlıdır; Microsoft'a göre
+  "gerekli" veriler bu ayardan bağımsız toplanır
+  ([açıklama](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/data-privacy)).
+- **Çökme dökümleri:** Program çökerse Windows Hata Bildirimi bellek dökümü alabilir veya
+  gönderebilir. Döküm sohbet metni ve dosya içeriği taşıyabilir.
+
+Grup ilkesiyle yapılabilecekler:
+
+| Amaç | İlke veya kayıt defteri değeri |
+|---|---|
+| WebView2 güncellemesi | `Administrative Templates > Microsoft Edge Update > Microsoft Edge WebView2 Runtime > Update policy override`; `HKLM\SOFTWARE\Policies\Microsoft\EdgeUpdate`, `Update{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}` (REG_DWORD; `0` güncelleme kapalı) |
+| Tanılama verisi | `Windows Components > Data Collection and Preview Builds > Allow Diagnostic Data` (kapatma seçeneği yalnızca Enterprise, Education ve Server sürümlerinde geçerlidir) |
+| Hata bildirimi | `HKLM\Software\Microsoft\Windows\Windows Error Reporting`, `Disabled` (REG_DWORD; `1` kapalı) |
+| Yerel döküm dosyası | `HKLM\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps` anahtarını tanımlamayın; bu özellik başta kapalıdır. Açıksa hata bildirimi kapalı olsa da döküm yazılabilir |
+
+WebView2 güncellemesini kapatmak güvenlik düzeltmelerini de durdurur; önermiyoruz. Trafiği kurum
+güvenlik duvarında ölçüp kararınızı ona göre verin. Kaynaklar:
+[Edge Update ilkeleri](https://learn.microsoft.com/en-us/deployedge/microsoft-edge-update-policies),
+[Diagnostic Data ilkesi](https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-system#allowtelemetry),
+[WER ayarları](https://learn.microsoft.com/en-us/windows/win32/wer/wer-settings),
+[yerel dökümler](https://learn.microsoft.com/en-us/windows/win32/wer/collecting-user-mode-dumps).
+
 ## 2. Kurulum
 
 ### 2.1 Windows (MSI)

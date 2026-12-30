@@ -15,8 +15,13 @@
 //! (what was already sent cannot be taken back), and a removed one is sent
 //! readable again, earlier messages included. Either change alters the bytes
 //! from the first affected message, which costs the prompt cache once.
+//!
+//! The tool definitions are not messages. The only part of them that comes from
+//! the user's own files is the skill catalogue (see `with_skills`),
+//! which the list reaches in the same way and at the same moment.
 
 use std::{
+    borrow::Cow,
     collections::HashSet,
     sync::{Arc, Mutex, MutexGuard, PoisonError},
 };
@@ -31,6 +36,7 @@ use crate::{
     agent::{ChatModel, Delta, ModelError, ModelTurn},
     context::{DEFAULT_CONTEXT_BYTES, fit},
     message::{Message, ToolCall},
+    skills::{Catalogue, SkillSet},
 };
 
 /// Added to the system message. It must never change between turns.
@@ -81,6 +87,8 @@ pub struct MaskedModel<M> {
     session: Mutex<Option<Session>>,
     /// The user's own words to hide. Locked after `session`, never before.
     hidden: HiddenWords,
+    /// What the list must also reach in the tool definitions.
+    skills: Option<Catalogue>,
     /// Ids of the calls in the latest answer that must not run.
     refused: Mutex<HashSet<String>>,
 }
@@ -98,6 +106,7 @@ impl<M: ChatModel> MaskedModel<M> {
             context_bytes: DEFAULT_CONTEXT_BYTES,
             session: Mutex::default(),
             hidden: HiddenWords::default(),
+            skills: None,
             refused: Mutex::default(),
         }
     }
@@ -111,6 +120,12 @@ impl<M: ChatModel> MaskedModel<M> {
     /// Uses a list kept by the caller instead of an empty one of its own.
     pub fn with_hidden_words(mut self, hidden: HiddenWords) -> Self {
         self.hidden = hidden;
+        self
+    }
+
+    /// The skills whose names and descriptions the tool definitions carry.
+    pub(crate) fn with_skills(mut self, skills: SkillSet) -> Self {
+        self.skills = Some(Catalogue::new(skills));
         self
     }
 
@@ -314,6 +329,10 @@ impl<M: ChatModel> ChatModel for MaskedModel<M> {
             return self.inner.complete(messages, tools_json, on_delta).await;
         }
         let masked = self.mask_request(messages);
+        let tools_json = match &self.skills {
+            Some(skills) => skills.hiding(tools_json, &lock(&self.hidden.0)),
+            None => Cow::Borrowed(tools_json),
+        };
         // Placeholders can be longer than what they replace.
         let request = fit(&masked, tools_json.len(), self.context_bytes)
             .map_err(|_| ModelError(TOO_LARGE))?;
@@ -322,7 +341,7 @@ impl<M: ChatModel> ChatModel for MaskedModel<M> {
         let mut reasoning = StreamRestorer::new();
         let result = self
             .inner
-            .complete(&request, tools_json, &mut |delta| {
+            .complete(&request, &tools_json, &mut |delta| {
                 let mut guard = lock(&self.session);
                 let session = guard.get_or_insert_with(Session::new);
                 match delta {

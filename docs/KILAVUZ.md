@@ -66,6 +66,8 @@ Yardımcı bir dosyayı değiştirmek, silmek ya da geri alınamayan bir işlem 
 5. Onaylamak istiyorsan “İzin ver” düğmesine bas. Bu düğme, çift tıklamayla yanlışlıkla onaylanmasın diye kısa bir an tıklanamaz; hazır olunca bas.
 6. Soruyu kapatmak (Esc dahil) ret demektir. Hiçbir şey yapılmaz. Soru geçerliliğini kaybettiyse “Onay sorusu artık geçerli değil (süre dolmuş ya da işlem durmuş olabilir). Hiçbir şey onaylanmadı.” yazar.
 
+Yardımcı doğrudan yalnızca düz metin dosyaları yazar (txt, md, csv, json gibi); çift tıklanınca bir şey çalıştırabilecek dosyaları ve CSV içine formül yazmaz. Tablo ve yazı için Excel ve Word dosyası oluşturmasını iste.
+
 ## 6. Kişisel veriler
 
 “Kişisel verileri gizle” ayarı başta açıktır. Açıkken yazdıkların EVREN'e gönderilmeden önce bazı bilgiler kodlarla değiştirilir (örneğin `[[TCKN_1_c3fa]]`); yanıt ekrana gelirken gerçek değerler geri konur.
