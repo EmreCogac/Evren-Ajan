@@ -607,9 +607,15 @@ Bu liste oluşturulmadan önce tamamlananlar (görev açılmadı): GitHub reposu
   - Not: Kullanıcı isteği (2026-12-30). Logo, ad, yazı tipi dosyası veya çizim kopyalanmaz; yalnızca düzen ve sadelik örnek alınır.
   - Bitti sayılır: Sol menü, ortada sohbet, altta yuvarlak yazı kutusu var; gayriresmi uyarısı ve Güvenli Mod her zaman görünüyor; açık ve koyu temada yazılar okunaklı; klavye ve ekran okuyucu ile kullanılıyor; testli.
 
+- [~] **T3.25** — Sohbet geçmişi: listeleme, açma, silme — Ajan: claude-code/sonnet-5.6 · 2026-12-30
+  - Yer: `crates/core/src/history.rs`, `crates/core/src/session.rs`, `crates/policy/src/config.rs`, `app/src-tauri/src/`, `app/src/`
+  - Bağımlı: T1.26, T3.24
+  - Not: Kullanıcı isteği (2026-12-30). Bugün yalnızca en son saklanan sohbet açılabiliyor.
+  - Bitti sayılır: Geçmiş kapalı başlıyor, kullanıcı bir kez açınca sohbetler kendiliğinden şifreli saklanıyor; sol menüde başlık ve tarihle listeleniyor, açılıyor, tek tek veya toplu siliniyor; kurum kapatabiliyor; sağlayıcı (Açık Mod) sohbetleri saklanmıyor; gizleme listesi sohbetle geri geliyor; testli.
+
 - [ ] **T3.19** — Faz 3 kapanışı: doğrulama, güvenlik gözden geçirmesi, belge güncellemesi
   - Yer: `docs/PLAN.md`, `AGENTS.md`, `docs/TASKS.md`
-  - Bağımlı: T3.1, T3.2, T3.3, T3.4, T3.5, T3.6, T3.7, T3.8, T3.9, T3.10, T3.11, T3.12, T3.13, T3.14, T3.15, T3.16, T3.17, T3.18, T3.20, T3.21, T3.22, T3.23, T3.24
+  - Bağımlı: T3.1, T3.2, T3.3, T3.4, T3.5, T3.6, T3.7, T3.8, T3.9, T3.10, T3.11, T3.12, T3.13, T3.14, T3.15, T3.16, T3.17, T3.18, T3.20, T3.21, T3.22, T3.23, T3.24, T3.25
   - Bitti sayılır: Teknik olmayan bir test kullanıcısı yardım almadan kurulumu bitirip bir Excel işi yaptırmış. CI yeşil; yeni ağ çağrısı, araç ve bağımlılıklar gözden geçirilmiş; faz tablosu güncel; Faz 4 görevleri gözden geçirilmiş; insan onayı verilmiş.
 
 ---
