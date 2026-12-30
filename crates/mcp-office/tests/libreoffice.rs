@@ -896,8 +896,13 @@ fn a_new_workbook_shows_what_was_meant() {
                 ("A5", "  iki\nsatır \"tırnak\", virgül"),
             ],
         );
-        // A reference takes over the number format of the cell it points at.
-        shown.expect(OTHER, &[("A1", "Başlık İğ"), ("A2", "60.00")]);
+        // For xlsx, LibreOffice gives a reference the number format of the
+        // cell it points at; an ods cell keeps the plain format it has.
+        let referred = match format {
+            Format::Xlsx => "60.00",
+            Format::Ods => "60",
+        };
+        shown.expect(OTHER, &[("A1", "Başlık İğ"), ("A2", referred)]);
 
         let document = office.xml(&bytes, input, "fods");
         assert!(cell_is_bold(&document, MAIN, 0, 0), "header of {MAIN}");
