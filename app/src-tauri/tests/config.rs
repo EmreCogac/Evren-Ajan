@@ -348,7 +348,7 @@ fn rust_dependencies_are_the_expected_ones() {
     "x11",
 ] }"#;
     assert!(manifest.replace('\r', "").contains(features));
-    // The one feature passes "Açık Mod" on to the core. It is not a default.
+    // The one feature turns "Açık Mod" on, in the core and here. It is not a default.
     let manifest = manifest.replace('\r', "");
     let (_, own) = manifest.split_once("[features]\n").expect("[features]");
     let own: Vec<&str> = own
@@ -356,7 +356,10 @@ fn rust_dependencies_are_the_expected_ones() {
         .take_while(|line| !line.starts_with('['))
         .filter(|line| !line.is_empty() && !line.starts_with('#'))
         .collect();
-    assert_eq!(own, [r#"open-providers = ["evren-core/open-providers"]"#]);
+    assert_eq!(
+        own,
+        [r#"open-providers = ["evren-core/open-providers", "dep:evren-providers"]"#]
+    );
 }
 
 #[test]
