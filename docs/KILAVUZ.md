@@ -19,9 +19,45 @@ Gerekenler:
 - İnternet bağlantısı.
 - EVREN anahtarı (`evren_llm_` ile başlar). Anahtarı EVREN portalından kendin alırsın; portalın adresini kurumundan, BT biriminden ya da EVREN'in duyurularından öğrenirsin.
 
-Programın kurulum paketi (Windows için kurulum dosyası, Pardus için paket) henüz yayımlanmadı. Bu yüzden şu an için kurulum adımları yok; paket çıkınca bu bölüme eklenecek.
+Henüz hiçbir sürüm yayımlanmadı; GitHub'daki Releases sayfasında indirilebilir dosya yoktur. Aşağıdaki adımlar ilk sürüm yayımlandığında geçerli olacak. O zamana kadar kurulum yapma.
 
 <!-- T6.7/T6.8: kurulum adımları -->
+
+### Windows (MSI)
+
+1. **Dosyayı nereden al:** Projenin GitHub "Releases" sayfasından: <https://github.com/EmreCogac/Evren-Ajan/releases>. E-posta, mesaj ya da paylaşım sitesinden gelen dosyayı kurma.
+2. **Dosyanın adı:** `evren-ajan-gayriresmi_<sürüm>_x64.msi`. Sürüm numarası dosya adında yazar.
+3. **Uyarı:** Dosya kod imzalı değildir, bu yüzden Windows bir uyarı gösterebilir. Uyarı dosyanın zararlı olduğu anlamına gelmez; ama dosyanın gerçekten bu projeden geldiğini sen de kontrol etmelisin:
+   - Dosyayı yukarıdaki Releases sayfasından mı indirdin?
+   - Dosyanın özeti, sürümle birlikte yayımlanan `SHA256SUMS` dosyasındakiyle aynı mı? (Nasıl bakılır: [BT kılavuzu 3](BT_KILAVUZU.md).)
+
+   İkisine de "evet" diyemiyorsan kurma; BT birimine sor.
+4. **Kurulum:** Dosyaya çift tıkla. Program bu bilgisayarın tüm kullanıcılarına kurulur (makine geneli); yönetici yetkisi istenirse BT biriminden yardım iste.
+5. **WebView2:** Windows 11'de gereken Microsoft Edge WebView2 Runtime hazır gelir. Program açılmaz ve "Evren Ajan açılamadı" yazarsa BT biriminden bu bileşeni kurmasını iste ([BT kılavuzu 2.1](BT_KILAVUZU.md)).
+6. **Güncelleme:** Yeni sürümün dosyasına çift tıkla; eski sürümün üstüne kurulur. Daha eski bir sürüme dönmek reddedilir. Sürüm numarası aynıysa (aynı dosyayı yeniden kuruyorsan) önce eski sürümü kaldır, sonra kur; aynı sürümün üstüne kurulum otomatik testte denenmedi.
+7. **Kaldırma:** Başlat menüsündeki "Evren Ajan (gayriresmi) kaldır" kısayolunu kullan ya da Windows Ayarlar > Uygulamalar listesinden programı seç. Kaldırma program dosyalarını ve kısayolları siler; ayarlarını, anahtarını ve kayıtlı konuşmalarını silmez. Hepsini silmek için [gizlilik beyanı](GIZLILIK.md) bölüm 2'ye bak.
+
+### Pardus / Debian (.deb)
+
+1. **Dosyayı nereden al:** Yukarıdaki Releases sayfasından. Dosyanın adı `evren-ajan-gayriresmi_<sürüm>_amd64.deb`.
+2. **Desteklenen sürümler:** Pardus 23 ve 25, Debian 12 ve 13. Pardus 21'de program çalışmaz ([BT kılavuzu 2.2](BT_KILAVUZU.md)).
+3. **Özet kontrolü:** `.deb` dosyasının yanına sürümün `SHA256SUMS` dosyasını koy, klasörde bir terminal aç ve yaz:
+
+   ```
+   sha256sum --check --ignore-missing SHA256SUMS
+   ```
+
+   Çıktıda `OK` yazmalı. `FAILED` yazarsa kurma; dosyayı yeniden indir ([SURUM.md](SURUM.md)).
+4. **Kurulum:** Aynı klasörde şunu yaz; sudo şifreni sorabilir:
+
+   ```
+   sudo apt-get install --yes ./evren-ajan-gayriresmi_<sürüm>_amd64.deb
+   ```
+
+   `--no-install-recommends` ekleme. Anahtarın saklanması için `gnome-keyring` (ya da KWallet) gerekir; BT birimi kurar.
+5. **WebKitGTK:** Program açılmaz ve "WebKitGTK 4.1" yazarsa BT biriminden `libwebkit2gtk-4.1-0` paketini kurmasını iste ([BT kılavuzu 2.2](BT_KILAVUZU.md)).
+6. **Güncelleme:** Yeni `.deb` dosyasıyla aynı komut. Yeniden kurmak için komuta `--reinstall` ekle.
+7. **Kaldırma:** `sudo apt-get remove --yes evren-ajan-gayriresmi`. Belgeleri de silmek için `remove` yerine `purge` yaz. Ayarların ve anahtarın silinmesi için [gizlilik beyanı](GIZLILIK.md) bölüm 2'ye bak.
 
 ## 3. İlk açılış: kurulum sihirbazı
 
@@ -79,6 +115,8 @@ Yardımcı doğrudan yalnızca düz metin dosyaları yazar (txt, md, csv, json g
 - **Çıktıyı bir insan kontrol eder:** Program taslak üretir ve hata yapabilir. Göndereceğin ya da imzalayacağın her belgeyi kendin okuyup kontrol et.
 - “Gizlilik” bölümünde “Maskeleme neyi tanımaz?” başlığı ve “Bunları gizlemek için aşağıdaki listeye ekle.” notu da vardır. Maskeyi kapatırsan program önce sorar: “Maskeleme kapatılsın mı?” Kapatmak istemiyorsan “Vazgeç”; yine de kapatmak istiyorsan “Yine de kapat” düğmesine bas.
 
+Verilerin hangi durumda, kime gittiğini ve bilgisayarda nerede saklandığını, nasıl silineceğini [gizlilik beyanı](GIZLILIK.md) ayrıntılı anlatır.
+
 ## 7. Hafıza
 
 Hafıza başta kapalıdır. Açmak zorunda değilsin.
@@ -124,7 +162,7 @@ tıklamasını ya da yazmasını sağlar. Kapalı olarak gelir. Linux ve Pardus'
   Şifre kutuları okunmaz, resim alınmaz.
 - **Onay:** Her okuma, tıklama ve yazma için sana sorulur; tıklama ve yazma geri alınamaz.
   Onayladıktan sonra fareyi bırak: işlem, fare kısa bir süre durunca başlar. Başladıktan sonra fare
-  oynarsa yapılmaz; fare iki saniye içinde hiç durmazsa da yapılmaz.
+  oynarsa ya da tıklanırsa yapılmaz; fare iki saniye içinde hiç durmazsa da yapılmaz.
   Boşluk ve Enter tuşlarını da bırak: iki saniye içinde bırakılmazsa işlem yapılmaz.
 - **Pencere değişirse:** Sen onaylayana kadar penceredeki kutular ya da listeler değişmişse (örneğin
   program başka bir kayda geçmişse) işlem yapılmaz. Düz yazı olarak gösterilen bilgiler her zaman
@@ -158,7 +196,7 @@ tıklamasını ya da yazmasını sağlar. Kapalı olarak gelir. Linux ve Pardus'
 
 **İnternet olmadan çalışır mı?** Hayır. Yapay zekâ EVREN'de olduğu için internet gerekir. Bağlantı yoksa “Bağlantı sorunu” ekranı çıkar.
 
-**Her şeyi nasıl kaldırırım?** Programın kurulum paketi henüz yayımlanmadığı için otomatik bir kaldırma aracı da yok. Şimdilik şunları kendin yapabilirsin:
+**Her şeyi nasıl kaldırırım?** Programı kaldırma adımları için bkz. 2. bölüm. Programı kaldırmak ayarlarını, anahtarını ve kayıtlı konuşmalarını silmez. Hepsini silmek için şunları kendin yapabilirsin ([gizlilik beyanı](GIZLILIK.md) bölüm 2):
 
 1. “Ayarlar” > “Anahtar” > “Anahtarı sil” ile anahtarı sil; onay sorusunda “Sil” düğmesine bas. Anahtar işletim sisteminin güvenli kasasından silinir.
 2. “Ayarlar” > “Hafıza” bölümünde “Tüm kayıtları sil” ve onayda “Hepsini sil” ile hafızayı sil.

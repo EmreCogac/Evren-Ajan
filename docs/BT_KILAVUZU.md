@@ -390,7 +390,7 @@ oluşturur):
 - Windows: `%LOCALAPPDATA%\evren-ajan` (yalnızca mutlak `LOCALAPPDATA` kabul edilir).
 - Linux: `$XDG_DATA_HOME/evren-ajan`; tanımlı değilse `~/.local/share/evren-ajan`.
 
-Bu klasörde/sunlarda tutulanlar:
+Bu klasörde tutulanlar:
 
 - `settings.toml`: kullanıcının maskeleme/hafıza/ekran yardımcısı seçimleri; yalnızca mantıksal
   değerler, sır yoktur. Bozuk, okunamayan veya Unix'te başkalarının yazabildiği dosya "seçim yok"
@@ -454,7 +454,8 @@ ve `policy.toml` dosyasını **silmez**.
      kayıtları sil", kayıtlı sohbetleri varsa uygulama/araçtaki silme yolu ile kaldırın.
   2. Gerekirse Windows Kimlik Bilgisi Yöneticisi'nde `evren-ajan` hizmetine ait girdileri
      (EVREN anahtarı ve `evren-history-key-v1...` şifreleme anahtarları) silin.
-  3. Kullanıcı kayıt klasörünü silin: `%LOCALAPPDATA%\evren-ajan`.
+  3. Kullanıcı kayıt klasörünü silin: `%LOCALAPPDATA%\evren-ajan`. WebView2'nin bu program için
+     oluşturduğu `%LOCALAPPDATA%\app.evrenajan.desktop` klasörünü de silin.
   4. Yönetici olarak `C:\ProgramData\evren-ajan` klasörünü (policy ve sertifika) silin.
 - **Linux:** `sudo apt-get remove --yes evren-ajan-gayriresmi` program dosyalarını, kısayolu,
   simgeyi ve belgeleri kaldırır; `/etc/evren-ajan` yerinde kalır. Tamamen temizlemek için:
