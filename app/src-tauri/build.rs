@@ -41,8 +41,6 @@ fn main() {
             "approval_answer",
             "undo_peek",
             "undo",
-            "chat_keep",
-            "chat_continue",
             "chat_list",
             "chat_open",
             "chat_delete",

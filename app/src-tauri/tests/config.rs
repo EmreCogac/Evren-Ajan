@@ -10,7 +10,7 @@ const CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self'; \
                    connect-src ipc: http://ipc.localhost; base-uri 'none'; \
                    form-action 'none'; frame-ancestors 'none'";
 
-const COMMANDS: [&str; 57] = [
+const COMMANDS: [&str; 55] = [
     "app_info",
     "status",
     "settings_set",
@@ -50,8 +50,6 @@ const COMMANDS: [&str; 57] = [
     "approval_answer",
     "undo_peek",
     "undo",
-    "chat_keep",
-    "chat_continue",
     "chat_list",
     "chat_open",
     "chat_delete",

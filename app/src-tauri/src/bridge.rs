@@ -31,7 +31,7 @@ use evren_policy::config::{AdminPolicyError, PolicyConfig};
 use evren_policy::settings::{UserSettings, data_dir};
 
 pub use chat::{
-    ChatEnd, ChatEvent, ChatLine, Chats, DeletedChat, HideAdded, HideList, OpenedChat, Sink, Target,
+    ChatEnd, ChatEvent, Chats, DeletedChat, HideAdded, HideList, OpenedChat, Sink, Target,
 };
 pub use clipboard::KeyFound;
 pub use folder::{Dropped, Folder};

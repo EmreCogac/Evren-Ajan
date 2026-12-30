@@ -890,24 +890,6 @@ impl Bridge {
         }
     }
 
-    pub async fn chat_keep(&self) -> Result<(), CommandError> {
-        let mut slot = self.quiet().await?;
-        self.open_session(&mut slot).await?;
-        let session = self.prepare(&mut slot).await?;
-        Self::evren_only(session)?;
-        session.start_saving().map_err(session_error)
-    }
-
-    pub async fn chat_continue(&self) -> Result<Vec<ChatLine>, CommandError> {
-        let mut slot = self.quiet().await?;
-        self.open_session(&mut slot).await?;
-        let session = self.prepare(&mut slot).await?;
-        Self::evren_only(session)?;
-        session.resume_latest().await.map_err(session_error)?;
-        self.note_pending(session);
-        Ok(lines(session.history()))
-    }
-
     fn session_keys(&self) -> session::Keys {
         session::Keys::Vault(Arc::new(LazyVault(Arc::clone(&self.host.vault))))
     }

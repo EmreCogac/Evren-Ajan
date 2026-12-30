@@ -6,8 +6,8 @@ mod startup;
 use std::sync::Arc;
 
 use bridge::{
-    Bridge, ChatEnd, ChatEvent, ChatLine, Chats, CommandError, DeletedChat, Dropped, Folder,
-    HideAdded, HideList, KeyFound, ModelInfo, OpenedChat, ProviderForm, ProviderHost, ProviderInfo,
+    Bridge, ChatEnd, ChatEvent, Chats, CommandError, DeletedChat, Dropped, Folder, HideAdded,
+    HideList, KeyFound, ModelInfo, OpenedChat, ProviderForm, ProviderHost, ProviderInfo,
     ProxyStatus, QuotaInfo, Record, ScreenStatus, ScreenWindow, Sink, SkillList, SkillPreview,
     Status, Target, Terms,
 };
@@ -294,17 +294,6 @@ async fn undo(bridge: State<'_, Bridge>) -> Result<Target, CommandError> {
     bridge.undo().await
 }
 
-// The page's two commands from before the history; removed with its new sidebar.
-#[tauri::command]
-async fn chat_keep(bridge: State<'_, Bridge>) -> Result<(), CommandError> {
-    bridge.chat_keep().await
-}
-
-#[tauri::command]
-async fn chat_continue(bridge: State<'_, Bridge>) -> Result<Vec<ChatLine>, CommandError> {
-    bridge.chat_continue().await
-}
-
 #[tauri::command]
 async fn chat_list(bridge: State<'_, Bridge>) -> Result<Chats, CommandError> {
     bridge.chat_list().await
@@ -481,8 +470,6 @@ pub fn run() {
             approval_answer,
             undo_peek,
             undo,
-            chat_keep,
-            chat_continue,
             chat_list,
             chat_open,
             chat_delete,
