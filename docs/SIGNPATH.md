@@ -2,6 +2,7 @@
 
 Bu belge bir hazırlık notudur; başvuruyu **proje sahibi** kendisi gönderir. Hiçbir hesap açılmadı, hiçbir şey gönderilmedi.
 Koşullar 2026-12-29 tarihinde okunmuştur. Kaynaklar aşağıdadır. Koşullar değişebilir; göndermeden önce sayfayı yeniden kontrol et.
+2026-12-30 güncellemesi yalnızca depo kanıtlarını yeniler (iş akışı, MSI/.deb tanımları, gizlilik beyanı, kurulum kılavuzu); koşul metni bu güncellemede yeniden okunmadı.
 
 Not: Koşullar sayfasının özgün metniyle karşılaştırıldı (2026-12-29); aşağıdakiler özet çeviridir.
 
@@ -19,19 +20,19 @@ Durum: **Karşılanıyor** = kanıtı var; **Karşılanmıyor** = eksik; **Bilin
 | 3 | Sahibine veya ilgililerine ait tescilli kod yok; sistem kütüphaneleri serbest | Karşılanıyor (depo içeriği) | `reference/opencode` MIT lisanslı bir submodule'dür, kopyalanmaz (`NOTICE`). Sahibin başka kapalı kodu olup olmadığı bu depodan bilinemez. |
 | 4 | Aktif olarak bakımı yapılıyor | Bilinemez | Commit geçmişi var (356 commit). Bakımın sürdüğü sahibin beyanıdır. |
 | 5 | İmzalanacak biçimde sürümlenmiş (released) | **Karşılanmıyor** | `gh release list` boş; `git tag` boş. Henüz sürüm yok. |
-| 6 | İşlevsellik indirme sayfasında veya mağaza girişinde belgeli | **Karşılanmıyor** | `README.md`: "Bugün çalıştırılabilir bir uygulama yoktur." İndirme sayfası yok. |
+| 6 | İşlevsellik indirme sayfasında veya mağaza girişinde belgeli | **Karşılanmıyor** | `README.md` artık ne yapabildiğini ve durumunu anlatıyor (bölüm "Neler yapabiliyor?"). İndirilebilir sürüm yok: `git tag` boş, `gh release list` çıktı vermedi. Kurulum adımları `docs/KILAVUZ.md` §2'de, sürüm çıkınca geçerli. |
 | 7 | Ekip projenin kaynak deposunu yönetir; yalnızca kendi kaynaktan derlenen ikilileri imzalar | Karşılanıyor (büyük ölçüde) | Depo `EmreCogac/Evren-Ajan`, herkese açık. Yönetici yetkisi `EmreCogac`'ta. |
-| 8 | Derleme CI'dan doğrulanabilir biçimde yapılır | **Kısmen** | `.github/workflows/release.yml` (T6.6) paketleri GitHub'da derler ve taslak sürüm hazırlar; imza adımı ve ilk sürüm henüz yok. |
+| 8 | Derleme CI'dan doğrulanabilir biçimde yapılır | **Kısmen** | `.github/workflows/release.yml` MSI ve `.deb` dosyalarını derler, `SHA256SUMS` yazar, kurulum testlerini çalıştırır, Sigstore kaynak belgesi (provenance) ekler ve taslak sürüm oluşturur. Bu bir kod imzası değildir. SignPath imza adımı yok; etiket ve sürüm yok; iş akışı bu güncellemede çalıştırılmadı. |
 | 9 | Ekipteki tüm üyeler için çok faktörlü doğrulama (MFA) | Bilinemez | Ekipte iki hesap var: biri yönetici, biri yazma yetkili. MFA ayarı yalnızca GitHub hesap ayarlarında görülür. |
 | 10 | Roller tanımlı: Yazarlar, Gözden geçirenler, Onaylayanlar | **Karşılanmıyor** | Yazılı rol tanımı yok. Commit'lerin 355/356'sı tek kişiden. İkinci bir gözden geçiren/onaylayan gerekir veya sahip bunu açıkça yazmalı. |
 | 11 | Ana sayfada ve sürüm sayfasında "Code signing policy" bölümü, izin verilen cümle ile | **Karşılanmıyor** | `README.md` içinde bu bölüm yok. Taslak bölüm 3'te. |
-| 12 | Gizlilik politikası veya standart beyan | **Karşılanmıyor** | `README.md` "Güvenlik ve gizlilik ilkeleri" başlığı ilkeleri anlatır, politika değildir. `app/src/settings/privacy.ts` gizleme listesi arayüzüdür. Güvenli Mod verileri EVREN'e gönderdiği için bunu anlatan bir politika şart; ayrıca kurulum sırasında gösterilmesi ve kapatma seçeneği isteniyor. |
+| 12 | Gizlilik politikası veya standart beyan | **Kısmen** | `docs/GIZLILIK.md` yazıldı; `README.md` ve `docs/KILAVUZ.md` §6 ona bağlı. Yayımlanmış bir adres yok ve sahibin gözden geçirmesi gerekiyor. Koşulun istediği kurulum sırasında gösterim ve kapatma seçeneği için karar sahibindedir: Güvenli Mod kapatılamaz (`docs/KILAVUZ.md` §11). |
 | 13 | Güvenlik açığı arayan/sömüren araç yok | Karşılanıyor (plana göre) | `docs/PLAN.md` böyle bir özellik içermez. Faz 7 ekran yardımcısı açıkça onaylı tıklama ve yazmadır. |
-| 14 | Kurulum ve kaldırma eşleşir; sistem değişiklikleri uyarılır | Değerlendirilemez | Kurulum paketi (MSI, T6.9) henüz yok. |
-| 15 | İkilide ürün adı ve sürüm metaverisi | Değerlendirilemez | Derlenmiş ikili yok. |
+| 14 | Kurulum ve kaldırma eşleşir; sistem değişiklikleri uyarılır | Bilinemez | MSI ve `.deb` tanımlı (`app/src-tauri/packaging/`); `test-msi.ps1` ve `test-deb.sh` CI'da kurulum, onarım, yükseltme ve kaldırmayı sınar. Bu güncellemede bu testlerin sonucu görülmedi. Kullanıcı belgesi: `docs/BT_KILAVUZU.md` §2, §8. |
+| 15 | İkilide ürün adı ve sürüm metaverisi | Değerlendirilemez | `app/src-tauri/packaging/release.conf.json`: ürün adı "Evren Ajan (gayriresmi)"; `app/src-tauri/tauri.conf.json`: sürüm 0.1.0. Derlenmiş ikili bu güncellemede incelenmedi. |
 | 16 | Her sürüm için manuel imza onayı | Bilinemez (süreç) | Sahibin işleyişine bağlı. Henüz tanımlı değil. |
 | 17 | Gizlilik ve güvenlik sorunlarında SignPath ile işbirliği | Bilinemez (süreç) | Sahibin iletişim kanalı tanımlanmalı. |
-| 18 | Çalıştırılabilir programlar için doğrulanabilir tanınırlık | **Karşılanmıyor** | Henüz sürüm ve kullanıcı yok. |
+| 18 | Çalıştırılabilir programlar için doğrulanabilir tanınırlık | **Karşılanmıyor** | Henüz sürüm ve kullanıcı yok. Sigstore kaynak belgesi bir kod imzası değildir ve bu koşulu karşılamaz. |
 
 Ek bilgi (koşul değil): sertifika SignPath Foundation adına düzenlenir ve yayıncı olarak o görünür. SignPath başvuruyu kendi takdirinde kabul eder; itiraz ya da tahkim mekanizması yoktur (kaynak: about, apply sayfaları).
 
@@ -66,7 +67,7 @@ Türkçe anlamı:
 >
 > ## Code signing policy
 >
-> Free code signing provided by SignPath.io, certificate by SignPath Foundation
+> [Yalnızca başvuru kabul edilirse yazılacak metin; bugün geçerli değil:] Free code signing provided by SignPath.io, certificate by SignPath Foundation
 >
 > This project is an unofficial, independent open-source project. It is not an official product of any government institution, SSB, or the EVREN platform.
 >
