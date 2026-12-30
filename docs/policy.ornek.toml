@@ -18,6 +18,11 @@ masking = "on"
 # Hafıza varsayılan olarak kapalıdır; yönetici kullanıcı adına açamaz.
 memory = "off"
 
+# Sohbet geçmişi: "off" konuşmaların bu bilgisayara kaydedilmesini ve açılmasını
+# yasaklar ve kilitler, "allow" kullanıcıya bırakır. Geçmiş varsayılan olarak
+# kapalıdır; yönetici kullanıcı adına açamaz. Silmek her zaman mümkündür.
+history = "off"
+
 # Ekran yardımcısı: "off" yasaklar ve kilitler, "allow" kullanıcıya bırakır.
 # Ekran yardımcısı varsayılan olarak kapalıdır.
 screen = "off"

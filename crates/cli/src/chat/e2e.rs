@@ -278,7 +278,8 @@ async fn the_class_average_stays_private_and_can_be_undone() {
         .await;
         assert!(shown.contains(&format!("Geri alındı: {name}")), "{shown}");
         assert!(shown.contains("onay verilmedi"), "{shown}");
-        assert!(shown.contains("Gizleme listesi kaydedilmez"), "{shown}");
+        assert!(shown.contains("mesajlık sohbet açıldı"), "{shown}");
+        assert!(shown.contains("bu sohbetin adlarıyla güncel"), "{shown}");
         assert_eq!(fs::read(&file).unwrap(), original, "{extension}");
 
         let bodies = sent(&server).await;

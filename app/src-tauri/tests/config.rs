@@ -10,7 +10,7 @@ const CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self'; \
                    connect-src ipc: http://ipc.localhost; base-uri 'none'; \
                    form-action 'none'; frame-ancestors 'none'";
 
-const COMMANDS: [&str; 54] = [
+const COMMANDS: [&str; 57] = [
     "app_info",
     "status",
     "settings_set",
@@ -52,6 +52,9 @@ const COMMANDS: [&str; 54] = [
     "undo",
     "chat_keep",
     "chat_continue",
+    "chat_list",
+    "chat_open",
+    "chat_delete",
     "chat_forget",
     "hide_list",
     "hide_add",
@@ -258,6 +261,7 @@ fn no_command_takes_a_path_or_a_host() {
                 "version: u64",
                 "masking: Option<bool>",
                 "memory: Option<bool>",
+                "history: Option<bool>",
                 // The screen helper's switch.
                 "on: bool",
                 // The answer to a question Rust asked.

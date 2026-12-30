@@ -36,7 +36,7 @@ use thiserror::Error;
 use crate::{
     agent::{Agent, AgentError, AgentEvent, Observer},
     evren::EvrenModel,
-    history::{HistoryError, HistoryStore, KeyVault, SessionId},
+    history::{ChatList, HistoryError, HistoryStore, KeyVault, SavedChat, SessionId, Stamp},
     masked::{HiddenWords, HideStatus, MaskedModel},
     mcp::{self, McpError},
     memory::{
@@ -68,6 +68,8 @@ const SKILLS_DIR: &str = "skills";
 /// What the audit log names when saved conversations are touched.
 const HISTORY_TARGET: &str = "kayıtlı sohbetler";
 const MEMORY_TARGET: &str = "hafıza";
+/// Said once when a conversation had to be saved apart from the file it came from.
+const SAVED_APART: &str = "Bu sohbet başka bir pencerede de değiştirildi. Bu penceredeki konuşma ayrı bir sohbet olarak kaydedildi.";
 /// What every memory tool's name ends with.
 const MEMORY_TOOL_SUFFIX: &str = "_memory";
 
@@ -150,6 +152,10 @@ pub enum SessionError {
     Locked(&'static str),
     #[error(transparent)]
     Settings(#[from] SettingsError),
+    #[error(
+        "Bu sohbette gizlenen adlar gizleme listesine sığmıyor, bu yüzden sohbet açılmadı. Listeden birkaç sözcük çıkarıp tekrar dene."
+    )]
+    HiddenNames,
 }
 
 impl From<McpError> for SessionError {
@@ -180,6 +186,89 @@ pub enum Applied {
 struct Saving {
     store: HistoryStore,
     id: SessionId,
+    /// What the file looked like when it was last read or written here; `None`
+    /// before the first write.
+    stamp: Option<Stamp>,
+    /// The folder the conversation was made in.
+    folder: Option<String>,
+    /// Opened from a file that kept no hidden names.
+    old_format: bool,
+    /// The hidden names that are in the file.
+    names: Vec<String>,
+}
+
+impl Saving {
+    /// Writes the conversation; an empty one makes no file. `true` when it had
+    /// to go into a new file because another window wrote the old one.
+    fn write(&mut self, history: &[Message], hidden: &HiddenWords) -> Result<bool, HistoryError> {
+        if !history
+            .iter()
+            .any(|message| matches!(message, Message::User { .. }))
+        {
+            return Ok(false);
+        }
+        let names = hidden.entries();
+        // Until a name is added, an old file keeps its reminder.
+        let stored = (!self.old_format || !names.is_empty()).then_some(names.as_slice());
+        let save = |id: &SessionId, stamp| {
+            self.store
+                .save_chat(id, history, stored, self.folder.as_deref(), stamp)
+        };
+        let mut apart = false;
+        let stamp = match save(&self.id, self.stamp) {
+            Err(HistoryError::ChangedElsewhere) => {
+                let id = SessionId::generate()?;
+                let stamp = save(&id, None)?;
+                self.id = id;
+                apart = true;
+                stamp
+            }
+            result => result?,
+        };
+        self.stamp = Some(stamp);
+        self.names = names;
+        Ok(apart)
+    }
+}
+
+/// Writes the conversation if it is being saved. One that was deleted in the
+/// meantime is not brought back.
+fn persist(
+    saving: &mut Option<Saving>,
+    set_aside: &mut bool,
+    notices: &mut Vec<String>,
+    history: &[Message],
+    hidden: &HiddenWords,
+) -> Result<(), HistoryError> {
+    let Some(current) = saving else {
+        return Ok(());
+    };
+    match current.write(history, hidden) {
+        Ok(apart) => {
+            if apart {
+                notices.push(SAVED_APART.to_owned());
+            }
+            Ok(())
+        }
+        Err(error) => {
+            if error == HistoryError::Gone {
+                *saving = None;
+                *set_aside = true;
+            }
+            Err(error)
+        }
+    }
+}
+
+/// What opening a saved conversation found.
+#[derive(Debug, Eq, PartialEq)]
+pub struct Opened {
+    /// How many messages it has.
+    pub count: usize,
+    /// The name of the folder it was made in, if that is not this session's.
+    pub other_folder: Option<String>,
+    /// It was saved without the hidden names, so the user has to add them again.
+    pub old_format: bool,
 }
 
 /// The agent of one chat window: one folder, one model, any number of
@@ -199,6 +288,9 @@ pub struct AgentSession<A> {
     /// Whether this conversation has the screen tools.
     screen_in_use: bool,
     saving: Option<Saving>,
+    /// This conversation was deleted from the history and stays unsaved.
+    set_aside: bool,
+    hidden: HiddenWords,
     notices: Vec<String>,
 }
 
@@ -324,7 +416,7 @@ impl<A: Approver + Sync> AgentSession<A> {
             SessionModel::Evren(EvrenModel::new(Arc::clone(&client), model)),
             policy.masking(settings.masking).enabled,
         )
-        .with_hidden_words(hidden)
+        .with_hidden_words(hidden.clone())
         .with_skills(skills.clone());
         let registry = tools(&writes, &audit, &skills, &client)?;
         let agent = Agent::new(model, approver, registry);
@@ -341,6 +433,8 @@ impl<A: Approver + Sync> AgentSession<A> {
             memory_in_use: false,
             screen_in_use: false,
             saving: None,
+            set_aside: false,
+            hidden,
             notices: Vec::new(),
         };
         session.begin(Vec::new()).await?;
@@ -491,7 +585,9 @@ impl<A: Approver + Sync> AgentSession<A> {
     /// [`Self::set_masking`] and [`Self::set_memory`]: more protection works at
     /// once, less only from an empty or the next conversation.
     pub async fn apply_settings(&mut self, settings: UserSettings) -> Result<(), SessionError> {
+        let history_was_on = self.history_switch().enabled;
         self.settings = settings;
+        self.follow_history(history_was_on);
         if self.masking().enabled {
             self.agent.model_mut().set_enabled(true);
         }
@@ -539,27 +635,128 @@ impl<A: Approver + Sync> AgentSession<A> {
         input: &str,
         observer: &mut impl Observer,
     ) -> Result<(), AgentError> {
-        let saving = &self.saving;
+        if self.saves_by_itself()
+            && let Err(error) = self.begin_saving()
+        {
+            observer.on_event(AgentEvent::SaveFailed(history_cause(error)));
+        }
+        let Self {
+            agent,
+            saving,
+            set_aside,
+            notices,
+            hidden,
+            ..
+        } = self;
+        // Once is enough for one answer.
+        let mut told = false;
         let mut saving_observer = |event: AgentEvent<'_>| {
             if let AgentEvent::History(history) = &event
-                && let Some(saving) = saving
-                && let Err(error) = saving.store.save(&saving.id, history)
+                && let Err(error) = persist(saving, set_aside, notices, history, hidden)
+                && !told
             {
+                told = true;
                 observer.on_event(AgentEvent::SaveFailed(error));
             }
             observer.on_event(event);
         };
-        self.agent.run(input, &mut saving_observer).await
+        agent.run(input, &mut saving_observer).await
     }
 
     /// Call it after a run was cancelled, so that the conversation stays valid
     /// and saved.
     pub fn interrupted(&mut self) -> Result<(), HistoryError> {
         self.agent.close_interrupted_calls();
-        match &self.saving {
-            Some(saving) => saving.store.save(&saving.id, self.agent.history()),
-            None => Ok(()),
+        self.persist()
+    }
+
+    fn persist(&mut self) -> Result<(), HistoryError> {
+        persist(
+            &mut self.saving,
+            &mut self.set_aside,
+            &mut self.notices,
+            self.agent.history(),
+            &self.hidden,
+        )
+    }
+
+    /// Writes the saved conversation again if the hide list changed since, so
+    /// that opening it later hides the same names.
+    pub fn keep_hidden_names(&mut self) {
+        let changed = self
+            .saving
+            .as_ref()
+            .is_some_and(|saving| saving.stamp.is_some() && saving.names != self.hidden.entries());
+        if changed && let Err(error) = self.persist() {
+            self.notices.push(format!("Sohbet kaydedilemedi: {error}"));
         }
+    }
+
+    /// Whether conversations are saved without being asked for.
+    pub fn history_switch(&self) -> SwitchState {
+        self.policy.history(self.settings.history)
+    }
+
+    fn saves_by_itself(&self) -> bool {
+        self.history_switch().enabled && !self.with_provider() && !self.set_aside
+    }
+
+    /// Takes over a switched history: on saves this conversation too, off stops
+    /// saving and deletes nothing.
+    fn follow_history(&mut self, was_on: bool) {
+        let on = self.history_switch().enabled;
+        if was_on && !on {
+            self.saving = None;
+        }
+        if was_on || !on {
+            return;
+        }
+        self.set_aside = false;
+        if self.with_provider() || self.agent.history().is_empty() {
+            return;
+        }
+        let saved = self
+            .begin_saving()
+            .map_err(history_cause)
+            .and_then(|()| self.persist());
+        if let Err(error) = saved {
+            self.notices.push(format!("Sohbet kaydedilemedi: {error}"));
+        }
+    }
+
+    /// Gives this conversation a file, written with its next change.
+    fn begin_saving(&mut self) -> Result<(), SessionError> {
+        if self.saving.is_some() {
+            return Ok(());
+        }
+        let saving = audited_as(&self.audit, "start_history", HISTORY_TARGET, || {
+            Ok(Saving {
+                store: self.history_store()?,
+                id: SessionId::generate()?,
+                stamp: None,
+                folder: Some(self.folder_name_stored()),
+                old_format: false,
+                names: Vec::new(),
+            })
+        })?;
+        self.saving = Some(saving);
+        Ok(())
+    }
+
+    fn folder_name_stored(&self) -> String {
+        self.writes
+            .workspace()
+            .root()
+            .to_string_lossy()
+            .into_owned()
+    }
+
+    fn history_not_forbidden(&self) -> Result<(), SessionError> {
+        let state = self.history_switch();
+        if state.locked && !state.enabled {
+            return Err(SessionError::Locked(state.explanation));
+        }
+        Ok(())
     }
 
     /// The file [`Self::undo`] would change, without changing it.
@@ -573,52 +770,115 @@ impl<A: Approver + Sync> AgentSession<A> {
         self.writes.undo()
     }
 
-    /// Starts an empty, unsaved conversation. The hide list and the undo
-    /// history stay. On an error the old conversation goes on as it was.
+    /// Starts an empty conversation. The hide list and the undo history stay.
+    /// On an error the old conversation goes on as it was.
     pub async fn new_chat(&mut self) -> Result<(), SessionError> {
+        self.keep_hidden_names();
         self.begin(Vec::new()).await?;
         self.saving = None;
+        self.set_aside = false;
         Ok(())
     }
 
-    /// Starts saving this conversation, encrypted, on this computer. Does
-    /// nothing when it is saved already.
+    /// Saves this conversation from now on, encrypted, on this computer, also
+    /// with the history switched off. Does nothing when it is saved already.
     pub fn start_saving(&mut self) -> Result<(), SessionError> {
         self.keep_saved_with_evren()?;
+        self.history_not_forbidden()?;
+        self.set_aside = false;
         if self.saving.is_some() {
             return Ok(());
         }
-        let saving = audited(&self.audit, || {
-            let saving = Saving {
-                store: self.history_store()?,
-                id: SessionId::generate()?,
-            };
-            saving.store.save(&saving.id, self.agent.history())?;
-            Ok(saving)
-        })?;
-        self.saving = Some(saving);
+        self.begin_saving()?;
+        if let Err(error) = self.persist() {
+            self.saving = None;
+            return Err(error.into());
+        }
         Ok(())
     }
 
-    /// Continues the newest saved conversation and returns how many messages it
-    /// has. Saving goes on.
-    pub async fn resume_latest(&mut self) -> Result<usize, SessionError> {
+    /// The id of this conversation in the history, once it is there.
+    pub fn current_chat(&self) -> Option<&SessionId> {
+        let saving = self.saving.as_ref()?;
+        saving.stamp.map(|_| &saving.id)
+    }
+
+    /// Continues the newest saved conversation. Saving goes on.
+    pub async fn resume_latest(&mut self) -> Result<Opened, SessionError> {
         self.keep_saved_with_evren()?;
-        let (store, id, history) = audited(&self.audit, || {
-            let store = self.history_store()?;
-            for id in self.newest_first(&store)? {
-                let history = store.load(&id)?;
-                // Saving switched on before the first message leaves an empty one.
-                if !history.is_empty() {
-                    return Ok((store, id, history));
-                }
+        self.history_not_forbidden()?;
+        self.keep_hidden_names();
+        let store = self.history_store()?;
+        for id in self.newest_first(&store)? {
+            let chat = store.load_chat(&id)?;
+            // Saving switched on before the first message left an empty one.
+            if !chat.messages.is_empty() {
+                return self.open_chat(&id).await;
             }
-            Err(SessionError::NoSavedChat)
+        }
+        Err(SessionError::NoSavedChat)
+    }
+
+    /// Continues one saved conversation in the same file. The names that were
+    /// hidden in it are hidden again before anything can be sent. The working
+    /// folder stays as it is.
+    pub async fn open_chat(&mut self, id: &SessionId) -> Result<Opened, SessionError> {
+        self.keep_saved_with_evren()?;
+        self.history_not_forbidden()?;
+        self.keep_hidden_names();
+        let (store, chat) = audited_as(&self.audit, "open_history", id.as_str(), || {
+            let store = self.history_store()?;
+            if !store.contains(id) {
+                return Err(SessionError::NoSavedChat);
+            }
+            let chat = store.load_chat(id)?;
+            Ok((store, chat))
         })?;
-        let count = history.len();
-        self.begin(history).await?;
-        self.saving = Some(Saving { store, id });
-        Ok(count)
+        let SavedChat {
+            messages,
+            hidden,
+            folder,
+            stamp,
+        } = chat;
+        if messages.is_empty() {
+            return Err(SessionError::NoSavedChat);
+        }
+        let old_format = hidden.is_none();
+        let names = hidden.unwrap_or_default();
+        self.hidden
+            .add_all(&names)
+            .map_err(|_| SessionError::HiddenNames)?;
+        let opened = Opened {
+            count: messages.len(),
+            other_folder: folder
+                .as_deref()
+                .filter(|folder| *folder != self.folder_name_stored())
+                .map(crate::history::folder_name),
+            old_format,
+        };
+        self.begin(messages).await?;
+        self.set_aside = false;
+        self.saving = Some(Saving {
+            store,
+            id: id.clone(),
+            stamp: Some(stamp),
+            folder,
+            old_format,
+            names,
+        });
+        Ok(opened)
+    }
+
+    /// Deletes one saved conversation. `true` when it was this one, which is
+    /// then replaced by an empty one.
+    pub async fn delete_chat(&mut self, id: &SessionId) -> Result<bool, SessionError> {
+        let current = self.current_chat() == Some(id);
+        remove_chat(&self.data_dir, &self.keys, &self.audit, id)?;
+        if current {
+            self.saving = None;
+            self.new_chat().await?;
+        }
+        Ok(current)
     }
 
     /// Records that the user asked to delete all saved conversations. Nothing
@@ -634,10 +894,7 @@ impl<A: Approver + Sync> AgentSession<A> {
     }
 
     fn history_store(&self) -> Result<HistoryStore, SessionError> {
-        Ok(HistoryStore::open(
-            self.data_dir.join(HISTORY_DIR),
-            self.keys.vault()?,
-        )?)
+        open_history(&self.data_dir, &self.keys)
     }
 
     fn newest_first(&self, store: &HistoryStore) -> Result<Vec<SessionId>, SessionError> {
@@ -844,6 +1101,7 @@ impl<A: Approver + Sync> HistoryDeletion<'_, A> {
         // Saving on would bring the conversation straight back.
         if result.is_ok() {
             session.saving = None;
+            session.set_aside = true;
         }
         result
     }
@@ -860,13 +1118,45 @@ impl<A: Approver + Sync> Drop for HistoryDeletion<'_, A> {
     }
 }
 
-/// Runs something that starts saving or reading saved conversations, only once
-/// it is on record.
-fn audited<T>(
+fn open_history(data_dir: &Path, keys: &Keys) -> Result<HistoryStore, SessionError> {
+    Ok(HistoryStore::open(
+        data_dir.join(HISTORY_DIR),
+        keys.vault()?,
+    )?)
+}
+
+/// What the saved conversations show in a list. Not recorded: nothing of a
+/// conversation is read into one. The caller applies the policy.
+pub fn list_chats(data_dir: &Path, keys: &Keys) -> Result<ChatList, SessionError> {
+    Ok(open_history(data_dir, keys)?.summaries()?)
+}
+
+/// Deletes one saved conversation, on record. Works without its key and with
+/// the history forbidden.
+pub fn remove_chat(
+    data_dir: &Path,
+    keys: &Keys,
     audit: &AuditLog,
-    action: impl FnOnce() -> Result<T, SessionError>,
-) -> Result<T, SessionError> {
-    audited_as(audit, "start_history", HISTORY_TARGET, action)
+    id: &SessionId,
+) -> Result<(), SessionError> {
+    audited_as(audit, "delete_history", id.as_str(), || {
+        let store = open_history(data_dir, keys)?;
+        let there = store.contains(id);
+        store.delete(id)?;
+        if there {
+            Ok(())
+        } else {
+            Err(SessionError::NoSavedChat)
+        }
+    })
+}
+
+fn history_cause(error: SessionError) -> HistoryError {
+    match error {
+        SessionError::History(error) => error,
+        // The audit log could not be written.
+        _ => HistoryError::Io(io::ErrorKind::Other),
+    }
 }
 
 fn audited_as<T>(

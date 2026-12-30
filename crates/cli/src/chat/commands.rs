@@ -40,6 +40,9 @@ pub(super) async fn run<A: Approver + Sync>(
         "/çık" | "/cik" | "/exit" => return Outcome::Quit,
         "/yardım" | "/yardim" => console.say(HELP),
         "/yeni" => match session.new_chat().await {
+            Ok(()) if session.history_switch().enabled && !session.with_provider() => {
+                console.say("Yeni sohbet. Sohbet geçmişi açık olduğu için kaydedilir.");
+            }
             Ok(()) => console.say("Yeni sohbet. Kaydetmek istersen /kaydet yaz."),
             Err(error) => console.say(&error.to_string()),
         },
@@ -64,6 +67,8 @@ pub(super) async fn run<A: Approver + Sync>(
         "/beceriler" => skills(console, session),
         _ => console.say("Bilinmeyen komut. /yardım yazabilirsin."),
     }
+    session.keep_hidden_names();
+    show_notices(console, session);
     Outcome::Continue
 }
 
@@ -104,11 +109,25 @@ pub(super) fn history_problem(console: &impl Console, error: &SessionError) {
 
 async fn resume<A: Approver + Sync>(console: &impl Console, session: &mut AgentSession<A>) {
     match session.resume_latest().await {
-        Ok(count) => {
-            console.say(&format!("{count} mesajlık sohbet açıldı."));
+        Ok(opened) => {
+            console.say(&format!("{} mesajlık sohbet açıldı.", opened.count));
+            if let Some(folder) = &opened.other_folder {
+                console.say(&format!(
+                    "Bu sohbet başka bir klasörde yapılmıştı: {}. Çalışma klasörü değişmedi.",
+                    printable(folder)
+                ));
+            }
+            if !opened.old_format {
+                if !session.hidden_entries().is_empty() {
+                    console.say(
+                        "Gizleme listesi bu sohbetin adlarıyla güncel. Görmek için /gizle yaz.",
+                    );
+                }
+                return;
+            }
             let kept = session.hidden_entries().len();
             console.say(&format!(
-                "Gizleme listesi kaydedilmez{}. Bu sohbette gizlemek istediğin adlar varsa /gizle ile ekle.",
+                "Bu sohbetle gizleme listesi kaydedilmemiş{}. Bu sohbette gizlemek istediğin adlar varsa /gizle ile ekle.",
                 if kept == 0 {
                     String::new()
                 } else {
@@ -145,7 +164,9 @@ fn show_hidden<A: Approver + Sync>(console: &impl Console, session: &AgentSessio
     if entries.is_empty() {
         return console.say("Gizleme listesi boş. Eklemek için: /gizle Ad Soyad");
     }
-    console.say("Gizlenen sözcükler (bu program açık kaldığı sürece, kaydedilmez):");
+    console.say(
+        "Gizlenen sözcükler (liste ayrıca kaydedilmez; saklanan sohbet kendi adlarını hatırlar):",
+    );
     for entry in entries {
         console.say(&format!("  {}", printable(&entry)));
     }

@@ -47,6 +47,8 @@ pub struct SettingsError(#[from] io::Error);
 pub struct UserSettings {
     pub masking: Option<bool>,
     pub memory: Option<bool>,
+    /// Whether conversations are saved by themselves.
+    pub history: Option<bool>,
     pub screen: Option<bool>,
     /// The version of the Open Mode warning the user agreed to; absent means
     /// Secure Mode. See [`crate::config::PolicyConfig::with_user_choice`].
@@ -93,6 +95,7 @@ impl UserSettings {
         for (name, choice) in [
             ("masking", self.masking),
             ("memory", self.memory),
+            ("history", self.history),
             ("screen", self.screen),
         ] {
             if let Some(value) = choice {
@@ -252,6 +255,7 @@ mod tests {
             let settings = UserSettings {
                 masking,
                 memory,
+                history: masking,
                 screen: memory,
                 open_warning: masking.map(u32::from),
             };
@@ -301,6 +305,7 @@ mod tests {
         let settings = UserSettings {
             masking: Some(false),
             memory: None,
+            history: None,
             screen: None,
             open_warning: None,
         };
@@ -338,6 +343,7 @@ mod tests {
         let start = UserSettings {
             masking: Some(false),
             memory: Some(false),
+            history: None,
             screen: None,
             open_warning: None,
         };
