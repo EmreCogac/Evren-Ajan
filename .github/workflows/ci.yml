@@ -51,6 +51,12 @@ jobs:
       - name: Run tests
         run: cargo test --all-targets
 
+      # The real helper on a real window that the test opens itself.
+      - name: Read and operate a test window
+        if: runner.os == 'Windows'
+        timeout-minutes: 10
+        run: cargo test -p evren-screen --test windows -- --ignored --nocapture
+
       - name: No provider code in the public dependency trees
         run: node .github/scripts/check-public-build.mjs tree
 
@@ -169,6 +175,7 @@ jobs:
   open:
     name: open build
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - name: Checkout
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2

@@ -74,7 +74,7 @@ $radio.Text = 'Secenek'
 add $radio
 $form.WindowState = 'Minimized'
 $timer = New-Object Windows.Forms.Timer
-$timer.Interval = 60000
+$timer.Interval = 180000
 $timer.add_Tick({{ $form.Close() }})
 $timer.Start()
 [Windows.Forms.Application]::Run($form)
